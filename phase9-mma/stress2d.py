@@ -40,9 +40,11 @@ def cst_B(nodes, tris):
 
 
 class StressMeasure:
-    def __init__(self, B, D, edof, ndof, q=0.5, P=8.0):
+    def __init__(self, B, D, edof, ndof, q=0.5, P=8.0, M=M):
         self.B, self.D, self.edof, self.ndof, self.q, self.P = B, D, edof, ndof, q, P
         self.DB = np.einsum('ij,ejk->eik', D, B)                # (ne, 3, 6)
+        self.M = M
+
 
     def evaluate(self, rho, u):
         """Returns sig_PN, element stresses sig_e and vm_e, d sig_PN/du (ndof),
@@ -51,14 +53,14 @@ class StressMeasure:
         ue = u[self.edof]                                       # (ne, 6)
         s = np.einsum('eik,ek->ei', self.DB, ue)                # (ne, 3) element stress
         
-        vm = np.sqrt(np.einsum('ei,ij,ej->e', s, M, s) + 1e-12)
+        vm = np.sqrt(np.einsum('ei,ij,ej->e', s, self.M, s) + 1e-12)
         sig = rho**q*vm                                         # relaxed stress
         pn = np.sum(sig**P)**(1/P)                              # p-norm
         
         w = (sig/pn)**(P - 1)
         
 
-        DMs = np.einsum('eik,ij,ej->ek', self.DB, M, s)
+        DMs = np.einsum('eik,ij,ej->ek', self.DB, self.M, s)
         g = DMs * (w*rho**q/vm)[:, None]
 
 
