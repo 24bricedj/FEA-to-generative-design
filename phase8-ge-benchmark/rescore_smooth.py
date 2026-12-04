@@ -4,6 +4,13 @@ properly against the GE winner.
 
     python optimize_ge.py                # -> ge_result.vtu   (do this first)
     python rescore_smooth.py [h]         # h = re-mesh size in mm (default 1.0)
+    python rescore_smooth.py 1.0 ../phase9-mma/ge_stress_result.vtu
+                                         # score any density result (Phase 9 too)
+
+The surface encloses the result's own volume (sum of rho*V): for the Phase 8
+run that IS the winner's volume, for a min-mass run it's whatever the
+optimizer chose. Outputs are named after the input (ge_result -> ge_smooth.*,
+anything else -> <name>_smooth.*).
 
 Pipeline
   1. element density -> nodal density (volume-weighted average; keep nodes = 1)
@@ -21,6 +28,7 @@ Pipeline
 
 Needs:  pip install pyvista tetgen
 """
+import os
 import sys
 import time
 import numpy as np
@@ -113,14 +121,17 @@ def nodal_average(nodes, tets, V, field):
     return num/np.maximum(den, 1e-30)
 
 
-def main(h=1.0):
+def main(h=1.0, src="ge_result.vtu"):
     t0 = time.time()
+    stem = os.path.splitext(os.path.basename(src))[0]
+    out = "ge_smooth" if stem == "ge_result" else stem.replace("_result", "") + "_smooth"
     # ---- 1. nodal density
-    res = meshio.read("ge_result.vtu")
+    res = meshio.read(src)
     nodes, tets = res.points, res.cells_dict["tetra"]
     rho, keep = res.cell_data["rho"][0], res.cell_data["keep"][0] > 0.5
     C = np.concatenate([np.ones((len(tets), 4, 1)), nodes[tets]], axis=2)
     V = np.abs(np.linalg.det(C))/6
+    target = float((rho*V).sum())                      # the design's own volume
     rn = nodal_average(nodes, tets, V, rho)
     rn[np.unique(tets[keep])] = 1.0                    # keep regions fully solid
     grid = pv.UnstructuredGrid({pv.CellType.TETRA: tets}, nodes)
@@ -128,7 +139,7 @@ def main(h=1.0):
 
     # ---- 2-3. closed surface at the winner's volume
     img = voxel_density(grid, 0.75)
-    surf, t = surface_at_volume(img, WINNER_VOLUME)
+    surf, t = surface_at_volume(img, target)
     print(f"marching cubes at rho = {t:.3f}: {surf.n_cells} triangles, "
           f"volume {surf.volume:.0f} mm^3, open edges = {surf.n_open_edges} (0 = watertight)")
 
@@ -141,8 +152,8 @@ def main(h=1.0):
           f"open edges = {surf.n_open_edges}")
 
     # ---- 5. the printable file
-    surf.save("ge_smooth.stl")
-    print(f"saved ge_smooth.stl  ({time.time()-t0:.0f}s)")
+    surf.save(out + ".stl")
+    print(f"saved {out}.stl  ({time.time()-t0:.0f}s)")
 
     # ---- 6. fine re-mesh
     nodes, tets = remesh(surf, h)
@@ -187,12 +198,13 @@ def main(h=1.0):
     print(f"peak von Mises, >3 mm from interfaces: {peak_away:.0f} MPa  "
           f"<- compare: winner {WINNER_STRESS:.0f} MPa, yield 903 MPa")
 
-    meshio.write("ge_smooth_result.vtu", meshio.Mesh(
+    meshio.write(out + "_result.vtu", meshio.Mesh(
         nodes, [("tetra", tets)],
         point_data={**{f"vm_{n}": stress[n] for n in names},
                     "dist_to_interface": d_if}))
-    print(f"saved ge_smooth_result.vtu  ({time.time()-t0:.0f}s total)")
+    print(f"saved {out}_result.vtu  ({time.time()-t0:.0f}s total)")
 
 
 if __name__ == "__main__":
-    main(float(sys.argv[1]) if len(sys.argv) > 1 else 1.0)
+    main(float(sys.argv[1]) if len(sys.argv) > 1 else 1.0,
+         sys.argv[2] if len(sys.argv) > 2 else "ge_result.vtu")
