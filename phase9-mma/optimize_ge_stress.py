@@ -4,7 +4,8 @@ The GE bracket the way GE posed it:
     minimize   mass
     subject to peak von Mises <= SIG_LIM   in all four load cases
 
-    python optimize_ge_stress.py          (needs ../phase8-ge-benchmark/ge_envelope.msh)
+    python optimize_ge_stress.py          (needs ../phase8-ge-benchmark/ge_envelope_ref1.msh:
+                                           cd ../phase8-ge-benchmark && python mesh_ge.py 2.5 1.0)
 
 Everything here is a piece you built and verified:
   loads + supports       rbe3_force / rbe3_moment_z, bolts fixed   (Phase 8, validated vs OptiStruct)
@@ -42,11 +43,11 @@ from mma_constrained import MMAConstrained                        # noqa: E402
 from scipy.spatial import cKDTree                                 # noqa: E402
 
 YIELD = 903.0                  # MPa, Ti-6Al-4V
-SIG_LIM = 650.0                # MPa on the 2.5 mm optimization mesh (see the README note)
+SIG_LIM = 706.0                # MPa; ref2 limit, on the 1 mm bolt+pin refined mesh (ge_envelope_ref1)
 WINNER_VOLUME = 77102.1        # mm^3 (345 g)
 PENAL, Q, P_NORM, RMIN = 3.0, 0.5, 8.0, 7.5
 MOVE, NIT = 0.05, 300
-EXCLUDE = 5.0                  # mm from bolt / pin nodes
+EXCLUDE = 3.0                  # mm from bolt / pin nodes
 
 
 class AdjointSolver(FastSolver):
@@ -80,7 +81,7 @@ class AdjointSolver(FastSolver):
         return U, U.copy()
 
 
-def main(fname=os.path.join(GE, "ge_envelope.msh")):
+def main(fname=os.path.join(GE, "ge_envelope_ref1.msh")):
     t0 = time.time()
     nodes, tets, sets, faces = read_mesh_3d(fname)
     keep = read_element_sets(fname)["keep"]

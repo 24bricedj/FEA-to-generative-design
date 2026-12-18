@@ -26,9 +26,11 @@ import gmsh
 STEP = "data/ge_bracket_rotated_nonds.step"
 PIN_Y, PIN_Z, PIN_R = -56.85, 44.62, 9.55    # pin axis (along x) and hole radius
 LUGS = [(-63.6, -55.9), (-92.1, -84.5)]      # x-extent of the two clevis lugs
+REF_IN, REF_OUT = 6.0, 14.0                  # interface refinement: fine to 6 mm, back to h by 14 mm
 
 
-def main(h=2.5, ring=4.0, fname="ge_envelope.msh"):
+def main(h=2.5, hb=None, ring=4.0, fname="ge_envelope.msh"):
+    """h = element size in the bulk; hb = element size at the bolt and pin faces (None = uniform h)."""
     gmsh.initialize()
     gmsh.option.setNumber("General.Terminal", 0)
     gmsh.open(STEP)
@@ -79,7 +81,19 @@ def main(h=2.5, ring=4.0, fname="ge_envelope.msh"):
     gmsh.model.addPhysicalGroup(2, pin_s, name="pin")
 
     gmsh.option.setNumber("Mesh.MeshSizeMax", h)
-    gmsh.option.setNumber("Mesh.MeshSizeMin", h/3)
+    gmsh.option.setNumber("Mesh.MeshSizeMin", h/3 if hb is None else min(hb, h/3))
+    if hb is not None:
+        # graded size: hb out to REF_IN mm from the bolt + pin faces, ramping to h by REF_OUT mm
+        fd = gmsh.model.mesh.field.add("Distance")
+        gmsh.model.mesh.field.setNumbers(fd, "SurfacesList", bolt_s + pin_s)
+        gmsh.model.mesh.field.setNumber(fd, "Sampling", 40)
+        ft = gmsh.model.mesh.field.add("Threshold")
+        gmsh.model.mesh.field.setNumber(ft, "InField", fd)
+        gmsh.model.mesh.field.setNumber(ft, "SizeMin", hb)
+        gmsh.model.mesh.field.setNumber(ft, "SizeMax", h)
+        gmsh.model.mesh.field.setNumber(ft, "DistMin", REF_IN)
+        gmsh.model.mesh.field.setNumber(ft, "DistMax", REF_OUT)
+        gmsh.model.mesh.field.setAsBackgroundMesh(ft)
     gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 12)
     gmsh.model.mesh.generate(3)
     gmsh.write(fname)
@@ -93,4 +107,8 @@ def main(h=2.5, ring=4.0, fname="ge_envelope.msh"):
 
 
 if __name__ == "__main__":
-    main(float(sys.argv[1]) if len(sys.argv) > 1 else 2.5)
+    # python mesh_ge.py 2.5            -> uniform 2.5 mm, ge_envelope.msh
+    # python mesh_ge.py 2.5 1.0        -> 1.0 mm at the bolt + pin faces, ge_envelope_ref1.msh
+    h = float(sys.argv[1]) if len(sys.argv) > 1 else 2.5
+    hb = float(sys.argv[2]) if len(sys.argv) > 2 else None
+    main(h, hb, fname="ge_envelope.msh" if hb is None else f"ge_envelope_ref{hb:g}.msh")

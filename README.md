@@ -44,8 +44,9 @@ The broader thesis is unchanged — build every layer from first principles to u
 | 6 | Manufacturing-constrained generative design (AM overhang, feature size) | Complete |
 | 7 | Arbitrary meshes and 3D topology optimization (Gmsh input, tetrahedra, multigrid, multi-load) | Complete |
 | 8 | GE jet-engine bracket benchmark (validation against OptiStruct and the competition winner) | Complete |
-| 9 | General optimizer (MMA), density filter, stress constraints | In progress |
-| 10 | ML acceleration (neural reparameterization / PINN surrogates) | Planned |
+| 9 | General optimizer (MMA), density filter, stress constraints (GE bracket, min mass s.t. stress) | Complete |
+| 10 | Printable output (Heaviside projection, protected joints, manufacturing constraints) | In progress |
+| 11 | ML acceleration (neural reparameterization / PINN surrogates) | Planned |
  
 ---
  
@@ -751,34 +752,133 @@ Requires `pyvista` and `tetgen` in addition to the Phase 7 packages.
  
 ---
  
-## Phase 9: General Optimizer and Stress Constraints (in progress)
+## Phase 9: General Optimizer and Stress Constraints
  
-The optimality-criteria update from Phase 5 handles exactly one constraint (volume). GE's real question — the lightest part that doesn't yield — needs a stress constraint, so this phase replaces it with the **Method of Moving Asymptotes** (Svanberg, 1987), the general-purpose optimizer used in structural optimization.
+The OC update used through Phase 8 solves one problem: minimize compliance with the volume fixed. It redistributes a set amount of material and relies on two facts about that problem: there is a single volume constraint, met by bisecting one multiplier, and adding material never increases compliance, so the gradient is never positive. GE's real question, the lightest part that doesn't yield, breaks both. Mass becomes the objective, peak stress becomes the constraint, and adding material in one place can raise the stress somewhere else. This phase replaces OC with the **Method of Moving Asymptotes** (Svanberg, 1987), adds a consistent density filter, and builds a stress constraint whose gradient is verified against finite differences. Then it poses the GE bracket the way GE did.
+ 
+**Headline:** under the same solver and the same scoring rule, the stress-constrained GE bracket is **387 g with a 481 MPa peak**, against the winner's **345 g and 847 MPa**: 12% heavier, 43% lower peak stress, and about twice as stiff in every load case.
  
 ### MMA
  
 A plain tangent-line model of compliance is useless to minimize: it falls forever, so the minimizer jumps as far as it can, into the region where the line is most wrong. MMA instead approximates each function with reciprocal terms, q/(ρ − L) for decreasing functions like compliance and p/(U − ρ) for increasing ones like volume, matched to the true value and slope at the current design. With L = 0 the approximation of a 1/ρ function is exact, which is why this form suits structures. The asymptotes L and U bracket every variable and act as a built-in, per-element move limit: they pull in (×0.7) for elements that oscillate and push out (×1.2) for elements moving steadily.
  
-Because the approximation is separable, each element's update is closed-form, ρ = (U + sL)/(1 + s) with s = √(λp/q), and the multiplier λ is found by bisection on the volume — the same structure as OC, which turns out to be a special case of this family.
+Because the approximation is separable, each element's update is closed-form, ρ = (U + sL)/(1 + s) with s = √(λp/q), and the multiplier λ is found by bisection on the volume. That is the same structure as OC, which turns out to be a special case of this family. The general version (`mma_constrained.py`) splits every gradient into its positive part (into p) and negative part (into q), so the objective and the constraint can each have slopes of either sign. That is what lets the optimizer add or remove material as needed, and removing mass is exactly what drives the stress up to the limit.
  
 **Validation:** on the 2D MBB beam with identical sensitivities, MMA reaches **c = 202.41 against OC's 202.77** (0.18%) with the same topology.
  
 ### Density filter
  
-MMA takes gradients literally, and the Phase 5 sensitivity filter is a heuristic — its smoothed gradient isn't the derivative of anything, which showed up as elements bouncing at the move limit long after compliance had settled. The density filter instead runs the physics on filtered densities, ρ̃ = Wρ, and chains the gradient back exactly with the transpose, ∂c/∂ρ = Wᵀ ∂c/∂ρ̃ — forward with W, backward with Wᵀ, the same structure as backpropagation. Because the filter is linear, the filtered volume is exactly (WᵀV)·ρ, so MMA needs no changes. A dot-product test, (Wx)·g = x·(Wᵀg) for random vectors, confirms the transpose to machine precision.
+MMA takes gradients literally, and the Phase 5 sensitivity filter is a heuristic: its smoothed gradient isn't the derivative of anything, which showed up as elements bouncing at the move limit long after compliance had settled. The density filter instead runs the physics on filtered densities, ρ̃ = Wρ, and chains the gradient back exactly with the transpose, ∂c/∂ρ = Wᵀ ∂c/∂ρ̃. Forward with W, backward with Wᵀ: the same structure as backpropagation. Because the filter is linear, the filtered volume is exactly (WᵀV)·ρ, so MMA needs no changes. A dot-product test, (Wx)·g = x·(Wᵀg) for random vectors, confirms the transpose to machine precision.
  
-MMA with the density filter gives c = 212.3 on the same problem — about 5% higher and grayer, a well-documented effect of blurring member edges over the filter radius. It is the consistent-gradient foundation the stress constraint needs.
+Averaging over the radius r_min is what prevents checkerboards and mesh dependence: it sets a minimum feature size in millimeters, independent of the mesh. The price is gray edges. MMA with the density filter gives c = 212.3 on the same problem, about 5% higher and grayer, because member edges are blurred over the filter radius. Removing that gray band is the first job of Phase 10.
  
-### Next
+### Stress constraints
  
-Stress constraints: relaxed element stresses (σ = ρ̃^q σ_solid with q < 1, so gray material can't hide stress), a smooth p-norm aggregate in place of one constraint per element, and an adjoint solve for its gradient, verified against finite differences. Then the GE bracket again, posed as GE posed it: minimum mass subject to peak stress below 903 MPa with a safety factor.
+The requirement is "every element's von Mises stress ≤ σ_lim". Three ideas turn that into something an optimizer can use:
+ 
+1. **Relaxation.** An almost-empty element still reports the stress of solid material at its strain, so a void element could block the whole design (the "singular optimum" problem). The constraint uses σ_e = ρ̃_e^q σ_vm,e with q = 0.5, so stress fades with density and gray material can't hide or invent stress.
+2. **Aggregation.** Hundreds of thousands of separate constraints would each need their own adjoint solve. A p-norm, σ_PN = (Σ σ_e^P)^(1/P) with P = 8, folds them into one smooth function that approaches the max as P grows. For several load cases the per-case p-norms are combined with one more p-norm.
+3. **Correction.** A p-norm with P = 8 is not the true max, so each iteration rescales it by c_k = max σ_e / σ_PN (damped between iterations) so that the constraint the optimizer sees tracks the real peak.
+ 
+The gradient needs one adjoint solve per load case, K λ = ∂σ_PN/∂u, reusing the stiffness matrix and multigrid preconditioner from the forward solve. Verified against central finite differences:
+ 
+| Check | Worst relative error |
+|:---|:---:|
+| 3D von Mises matrix M3 vs the formula | 1.0e-14 |
+| 3D: ∂σ_PN/∂u | 2.8e-9 |
+| 3D: ∂σ_PN/∂ρ, full chain (filter, relaxation, adjoint) | 2.7e-5 |
+| 2D: ∂σ_PN/∂ρ, elements with large slopes | ~1e-7 |
+ 
+In 2D, elements with tiny slopes (around 1e-3, against a p-norm around 100) disagree by up to about 1e-2. That disagreement is round-off in the finite difference, not the adjoint: perturbing all elements along a random direction instead of one element at a time gives agreement to about 1e-6.
+ 
+### 2D benchmark: the L-bracket
+ 
+The L-bracket is the classic stress test because its re-entrant corner concentrates stress, and a stiffness-optimized design keeps material right up to that corner. Aluminum (E = 70 GPa), 200 N on the free arm, limit 200 MPa (a 1.4 safety factor on 6061-T6's ~275 MPa yield), 14,856 triangles.
+ 
+| Design | Volume | Compliance | Peak von Mises |
+|:---|:---:|:---:|:---:|
+| A: minimize volume s.t. peak stress ≤ 200 MPa | 0.311 | 206.7 | **200 MPa** |
+| B: minimize compliance at A's volume | 0.311 | 187.3 | 350 MPa |
+ 
+At the same volume, the stiffness design is 10% stiffer but 75% over the stress limit. It runs a straight member along the top edge right into the re-entrant corner, and the peak sits exactly there. The stress design drops that member and leaves the corner with angled members instead, so no load path turns sharply at the corner. It gives up a little stiffness for a part that meets the limit everywhere.
+ 
+![Stress-constrained vs stiffness-optimized L-bracket](images/stress_vs_compliance.png)
+ 
+### The GE bracket, posed as GE posed it
+ 
+```
+minimize   mass
+subject to peak von Mises ≤ σ_lim   in all four load cases
+```
+ 
+Same envelope, loads, supports and validated solver as Phase 8. The limit is σ_lim = 706 MPa, a 1.28 safety factor on the 903 MPa yield. Stress is measured on design elements more than a set distance from any bolt or pin node. Fully fixed bolt seats and a pin load shared out as nodal forces are idealizations that create artificial stress singularities right at the interfaces. A constraint on an artifact can never be satisfied, so those elements are left out. Every result is re-scored on a smooth, re-meshed part (h = 1 mm), with the peak reported more than 3 mm from any interface.
+ 
+| Run | Optimizer mesh | Mass | Peak >3 mm (fine mesh) | Compliance vs winner (ver/hor/dia/tor) |
+|:---|:---|:---:|:---:|:---:|
+| 650 MPa, 5 mm exclusion | uniform 2.5 mm | 390 g | 782 MPa | 0.44–0.61× |
+| 706 MPa, 5 mm exclusion | uniform 2.5 mm | 368 g | 1,020 MPa | 0.46–0.66× |
+| 650 MPa, mirror-symmetric | uniform 2.5 mm | 405 g | 966 MPa | 0.43–0.60× |
+| 706 MPa, bolts 3 mm / pin 5 mm | uniform 2.5 mm | 400 g | 547 MPa | 0.42/0.58/0.51/0.50 |
+| 706 MPa, bolts 3 / pin 5 | 1 mm near bolts (347k tets) | 401 g | 511 MPa | 0.42/0.58/0.50/0.54 |
+| **706 MPa, bolts 3 / pin 3 (final)** | **1 mm near bolts and pin (392k tets)** | **387 g** | **481 MPa** | **0.43/0.60/0.53/0.52** |
+ 
+The final run converged in 127 iterations (about 4.2 hours, with checkpoint and resume). At the end, the optimizer's own peaks are 614 / 706 / 545 / 627 MPa, so the horizontal case is the one holding the design.
+ 
+![Final GE bracket, peak von Mises over the four load cases](images/ge_ref2_stress.png)
+ 
+The red rings at the bolt bosses are the support singularity, inside the 3 mm exclusion. Everywhere else the part sits under about 480 MPa.
+ 
+### What the runs taught
+ 
+1. **Set the exclusion distance in element sizes, not millimeters.** A singular spike smears over one or two elements. On the uniform 2.5 mm mesh, a single element in the 3–5 mm band next to a fixed bolt read about 30% high (706 MPa coarse against about 550 MPa fine). Refining the mesh near the interfaces is what made the optimizer's stresses agree with the fine re-score.
+2. **One element can hold the whole design hostage.** The p-norm with its correction factor enforces the single largest element. In one run, every element read 572 MPa or less except one gray sliver near the pin (ρ = 0.86, 5.2 mm from the pin) at 706 MPa, and the whole design stopped there.
+3. **With a singularity, the maximum sits on the edge of the exclusion zone.** Stress keeps rising toward the bolt, so the largest measured stress is always the one closest to the cutoff. In the final run, all ten highest-stress elements have centroids 3.0–3.2 mm from a bolt, just above the washer face. The optimizer thins material right up to the line it was told to measure from. The reported peak therefore depends on where that line is drawn, which is a modeling choice. The real fix is better joint modeling (washer contact, bolt preload), not a cleverer cutoff.
+ 
+### Scoring the winner by the same rule
+ 
+Phase 8 compared against the winner's published 865 MPa, which comes from OptiStruct on MIT's mesh. For a fair comparison the winner is scored here with the exact rule used for my designs (`score_566.py`): the same solver, nodal averaging, and distance from the bolt and pin nodes.
+ 
+| Case | Peak, my solver | Peak, OptiStruct | Difference | Peak at >0 / 3 / 4 / 5 mm (mine) |
+|:---|:---:|:---:|:---:|:---:|
+| Vertical | 717 | 680 | +5% | 717 / 717 / 717 / 717 |
+| Horizontal | 684 | 686 | −0.3% | 684 / 684 / 684 / 684 |
+| 42° | 510 | 510 | 0% | 510 / 510 / 510 / 501 |
+| Torsion | 847 | 865 | −2% | 847 / 847 / 847 / 847 |
+ 
+Two results come out of this. First, the stresses now match OptiStruct too, not just the displacements (Phase 8); the remaining few percent come from element type and stress averaging. Second, the winner's peaks do not depend on the cutoff at all. Its thick bolt bosses keep the stress at the joints low, so its 865 MPa is a real member stress, not a support artifact.
+ 
+| | Mass | Peak, same solver and rule | Stiffness |
+|:---|:---:|:---:|:---:|
+| Winner (design 566) | 345 g | 847 MPa | 1× |
+| Phase 9 final | 387 g | 481 MPa | 1.7–2.3× stiffer |
+ 
+The Phase 9 design trades 12% more mass for a 43% lower peak and roughly double the stiffness. A fair mass-for-mass verdict would need equal peak stress, which means sweeping σ_lim.
+ 
+### Honest limitations
+ 
+- **Gray material.** The density filter leaves a gray band where intermediate densities count fully toward mass but carry little load (stiffness goes as ρ³). It hides a large share of the margin; Phase 10 removes it with projection.
+- **The cutoff decides where the peak goes.** See finding 3. The optimizer measures element-centroid stress and the re-score measures nodal stress on smoothed geometry. On the steep curve next to a singularity those differ, so the two agree well in the body of the part and less well at the cutoff.
+- **Joint modeling.** Bolts are modeled as fully fixed seats. Real joints have washers, friction, contact and preload, which spread the load and make the stress at the joint finite.
+- **Run time.** The final GE run takes about four hours on a laptop.
  
 ### Running Phase 9
  
 ```bash
 cd phase9-mma
-python check_density_filter.py   # dot-product test for the transpose
-python optimize_mma.py           # OC vs MMA vs MMA + density filter on the MBB beam
+python check_density_filter.py           # dot-product test for the transpose
+python optimize_mma.py                   # OC vs MMA vs MMA + density filter on the MBB beam
+python check_stress_grad.py              # 2D stress gradient vs finite differences
+python check_stress_grad_3d.py           # 3D: M3, d/du and the full d/drho chain
+python mesh_lbracket.py 1.0
+python optimize_stress.py lbracket.msh   # stress-constrained vs stiffness-optimized L-bracket
+ 
+cd ../phase8-ge-benchmark
+python mesh_ge.py 2.5 1.0                # GE envelope, refined to 1 mm at bolts and pin
+python score_566.py                      # the winner scored by our rule
+cd ../phase9-mma
+python optimize_ge_stress.py             # GE: min mass s.t. 706 MPa (~4 h)
+cd ../phase8-ge-benchmark
+python rescore_smooth.py 1.0 ../phase9-mma/ge_stress_result.vtu   # smooth STL, fine re-mesh, re-score
 ```
  
 ---
