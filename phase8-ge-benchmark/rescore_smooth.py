@@ -80,8 +80,11 @@ def surface_at_volume(img, target):
 def remesh(surf, h):
     """Fill the closed surface with quality tets (TetGen). maxvolume ~ h^3/5
     gives tets about h on a side; minratio/mindihedral reject slivers."""
+    # explicit TetGen switches: p = mesh a closed surface, q1.5/10 = radius-edge
+    # ratio <= 1.5 and dihedral angles >= 10 deg, a = max tet volume, Q = quiet.
+    # (The keyword form ignored maxvolume: h = 0.7 and h = 1.0 gave the same mesh.)
     tg = tetgen.TetGen(surf.triangulate())
-    tg.tetrahedralize(order=1, mindihedral=10, minratio=1.5, maxvolume=h**3/5, quality=True)
+    tg.tetrahedralize(switches=f"pq1.5/10a{h**3/5:.6f}Q")
     g = tg.grid
     return np.asarray(g.points), g.cells_dict[pv.CellType.TETRA]
 
@@ -121,7 +124,53 @@ def nodal_average(nodes, tets, V, field):
     return num/np.maximum(den, 1e-30)
 
 
-def main(h=1.0, src="ge_result.vtu"):
+def tri_quality(surf):
+    """Per-triangle quality: area / area of the equilateral triangle on its longest
+    edge. 1 = equilateral, ~0 = a sliver."""
+    tri = surf.faces.reshape(-1, 4)[:, 1:]
+    P = surf.points[tri]
+    A = 0.5*np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1)
+    Lm = np.max([np.linalg.norm(P[:, a] - P[:, b], axis=1) for a, b in [(0, 1), (1, 2), (0, 2)]], axis=0)
+    return A/(Lm**2*np.sqrt(3)/4)
+
+
+def clean_solid(img, t, r_close=0.0, t_min=0.0, sigma=0.5):
+    """Geometry clean-up on the solid S = {rho >= t}, then ONE smooth field.
+
+      r_close  closing (grow r, shrink r): inside corners get a fillet of radius r,
+               holes and gaps narrower than 2r fill in
+      t_min    minimum wall: an opening by t_min/2 (shrink, then grow) deletes every
+               feature thinner than t_min, so  thin = S - opening(S)  finds them;
+               those parts are grown by delta = t_min/2 to bring them up to t_min
+      sigma    the finished solid's 0/1 indicator is blurred by sigma (mm) and its
+               0.5 level is the surface: one smooth field, so no kinks or creases
+               (the earlier version took max() of two fields and left a crease)
+
+    Distances by the Euclidean distance transform on the voxel grid. Returns the
+    volume added (mm^3); img["rho"] becomes the smooth field, iso-level 0.5."""
+    from scipy import ndimage
+    hv = img.spacing[0]
+    dims = img.dimensions[::-1]                                 # (z, y, x)
+    S = img["rho"].reshape(dims) >= t
+    v0 = S.sum()
+    edt = ndimage.distance_transform_edt
+    if r_close > 0:
+        grown = edt(~S)*hv <= r_close
+        S = edt(grown)*hv > r_close
+    if t_min > 0:
+        r = t_min/2
+        opened = edt(~(edt(S)*hv > r))*hv <= r                  # shrink by r, then grow by r
+        thin = S & ~opened
+        S = S | (edt(~thin)*hv <= r)                             # grow the thin parts by t_min/2
+        print(f"  minimum wall {t_min} mm: {thin.sum()*hv**3:.0f} mm^3 of thin material found and thickened")
+    img["rho"] = ndimage.gaussian_filter(S.astype(float), sigma=sigma/hv).ravel()
+    return (S.sum() - v0)*hv**3
+
+
+def make_part(src, e_surf=0.8, r_fillet=0.0, h_vox=0.75, blur=0.0, t_min=0.0, project=True):
+    """Steps 1-5: density field -> closed, smooth, evenly triangulated STL."""
+    import pyacvd
+    import pymeshfix
     t0 = time.time()
     stem = os.path.splitext(os.path.basename(src))[0]
     out = "ge_smooth" if stem == "ge_result" else stem.replace("_result", "") + "_smooth"
@@ -137,24 +186,80 @@ def main(h=1.0, src="ge_result.vtu"):
     grid = pv.UnstructuredGrid({pv.CellType.TETRA: tets}, nodes)
     grid.point_data["rho"] = rn
 
-    # ---- 2-3. closed surface at the winner's volume
+    # ---- 2-3. closed surface at the design's volume
     img = voxel_density(grid, 0.75)
     surf, t = surface_at_volume(img, target)
     print(f"marching cubes at rho = {t:.3f}: {surf.n_cells} triangles, "
           f"volume {surf.volume:.0f} mm^3, open edges = {surf.n_open_edges} (0 = watertight)")
+    if h_vox < 0.75 or r_fillet > 0 or blur > 0 or t_min > 0:     # finer voxels
+        img = voxel_density(grid, h_vox)
+        if blur > 0:
+            # Gaussian blur of the density (width `blur` mm) removes the sub-mm
+            # wrinkles the voxel surface leaves behind; those wrinkles' sharp
+            # inward folds were what made the raw peak climb without converging.
+            from scipy import ndimage
+            d = img.dimensions[::-1]
+            img["rho"] = ndimage.gaussian_filter(img["rho"].reshape(d), sigma=blur/h_vox).ravel()
+            surf, t = surface_at_volume(img, target)
+            print(f"density blurred {blur} mm: iso-level {t:.3f} keeps the volume at {surf.volume:.0f} mm^3")
+            out = out + f"_b{blur:g}"
+        if r_fillet > 0 or t_min > 0:
+            dv = clean_solid(img, t, r_fillet, t_min)
+            print(f"closing r = {r_fillet} mm, minimum wall {t_min} mm: adds {dv:.0f} mm^3 ({dv*4.47e-3:.1f} g)")
+            out = out + f"_c{r_fillet:g}_w{t_min:g}"
+            t = 0.5
+        surf = img.contour([t], scalars="rho", method="flying_edges")
+        print(f"surface on {h_vox} mm voxels: volume {surf.volume:.0f} mm^3")
+        # keep the smooth field: the part's TRUE surface is {rho = t}; the STL is
+        # only a faceted copy of it (submodel_converge.py projects onto it)
+        img.field_data["iso"] = [t]
+        img.save(out + "_field.vti")
 
-    # ---- 4. smooth (volume-preserving), then thin out the triangles
+    # ---- 4. smooth (volume-preserving), then re-triangulate EVENLY
+    # Decimation left near-flat sliver triangles (quality ~0.007, e.g. on the pin
+    # bore); TetGen keeps input facets, so each sliver became a near-zero-volume
+    # tet whose nodal stress read millions of MPa. ACVD clustering spreads the
+    # vertices evenly over the surface (target edge e_surf), and MeshFix repairs
+    # anything left non-manifold, so the STL is clean for printing AND for FEA.
     surf = surf.smooth_taubin(n_iter=40, pass_band=0.05)
-    surf = surf.decimate(0.6, volume_preservation=True).clean()
+    n_pts = int(surf.area/(np.sqrt(3)/2*e_surf**2))
+    clus = pyacvd.Clustering(surf)
+    clus.subdivide(2)
+    clus.cluster(n_pts)
+    mf = pymeshfix.MeshFix(clus.create_mesh())
+    mf.repair()
+    surf = pv.wrap(mf.mesh).clean()
     surf = surf.compute_normals(consistent_normals=True, auto_orient_normals=True,
                                 cell_normals=True, point_normals=False)
-    print(f"smoothed + decimated: {surf.n_cells} triangles, volume {surf.volume:.0f} mm^3, "
-          f"open edges = {surf.n_open_edges}")
+    q = tri_quality(surf)
+    print(f"even surface (edge ~{e_surf} mm): {surf.n_cells} triangles, volume {surf.volume:.0f} mm^3, "
+          f"open edges = {surf.n_open_edges}, worst triangle quality {q.min():.2f}")
 
-    # ---- 5. the printable file
+    # ---- 5. put every vertex ON the smooth surface (Newton steps along grad f),
+    # so the STL and the field agree and refinement only moves nodes by the
+    # facet bulge (needed for the nested study to converge)
+    if project and os.path.exists(out + "_field.vti"):
+        from submodel_converge import SmoothSurface
+        smooth = SmoothSurface(out + "_field.vti")
+        X = np.asarray(surf.points, float)
+        Y = smooth.project(X)
+        surf.points = Y
+        print(f"vertices snapped onto the smooth surface: max move {np.linalg.norm(Y - X, axis=1).max()*1000:.0f} um")
+
+    # ---- 6. the printable file
     surf.save(out + ".stl")
     print(f"saved {out}.stl  ({time.time()-t0:.0f}s)")
+    return surf, out
 
+
+def main(h=1.0, src="ge_result.vtu"):
+    surf, out = make_part(src)
+    score(surf, h, out)
+
+
+def score(surf, h, out, write=True):
+    """Steps 6-7: fill the surface with tets of size ~h, solve the 4 cases, report."""
+    t0 = time.time()
     # ---- 6. fine re-mesh
     nodes, tets = remesh(surf, h)
     KE, V, edof, tets = precompute_3d_fast(nodes, tets, E, NU)
@@ -198,11 +303,14 @@ def main(h=1.0, src="ge_result.vtu"):
     print(f"peak von Mises, >3 mm from interfaces: {peak_away:.0f} MPa  "
           f"<- compare: winner {WINNER_STRESS:.0f} MPa, yield 903 MPa")
 
-    meshio.write(out + "_result.vtu", meshio.Mesh(
-        nodes, [("tetra", tets)],
-        point_data={**{f"vm_{n}": stress[n] for n in names},
-                    "dist_to_interface": d_if}))
-    print(f"saved {out}_result.vtu  ({time.time()-t0:.0f}s total)")
+    if write:
+        meshio.write(out + "_result.vtu", meshio.Mesh(
+            nodes, [("tetra", tets)],
+            point_data={**{f"vm_{n}": stress[n] for n in names},
+                        "dist_to_interface": d_if}))
+        print(f"saved {out}_result.vtu  ({time.time()-t0:.0f}s total)")
+    return dict(nodes=nodes, tets=tets, V=V, stress=stress, d_if=d_if, U=U, names=names,
+                compliance={n: Fs[:, i] @ U[:, i] for i, n in enumerate(names)})
 
 
 if __name__ == "__main__":

@@ -45,7 +45,7 @@ The broader thesis is unchanged — build every layer from first principles to u
 | 7 | Arbitrary meshes and 3D topology optimization (Gmsh input, tetrahedra, multigrid, multi-load) | Complete |
 | 8 | GE jet-engine bracket benchmark (validation against OptiStruct and the competition winner) | Complete |
 | 9 | General optimizer (MMA), density filter, stress constraints (GE bracket, min mass s.t. stress) | Complete |
-| 10 | Printable output (Heaviside projection, protected joints, manufacturing constraints) | In progress |
+| 10 | Printable output (Heaviside projection, protected joints, verified peak stress; min-wall and hole clean-up next) | In progress |
 | 11 | ML acceleration (neural reparameterization / PINN surrogates) | Planned |
  
 ---
@@ -883,6 +883,141 @@ python rescore_smooth.py 1.0 ../phase9-mma/ge_stress_result.vtu   # smooth STL, 
  
 ---
  
+## Phase 10: Crisp Designs and a Verified Peak Stress
+
+Phase 9's bracket was 387 g with a 481 MPa peak, but much of it was gray material: intermediate densities that can't be printed, cost mass in proportion to their density, and carry little load (stiffness goes as ρ³). This phase makes the design crisp (Heaviside projection), protects the bolted joints, and then asks a harder question than any earlier phase: **is the reported peak stress actually converged?** Answering it took a new verifier: a nested mesh-convergence study at every hot spot, run on the part's true smooth surface.
+
+**Headline:** the GE bracket is now **254 g, 26% lighter than the winning entry (345 g)**, with a **verified peak stress of at most 682 MPa** against the 706 MPa design limit. That number comes from 136 nested-mesh checks with Richardson extrapolation and an error band, not from a single mesh.
+
+![Phase 10 GE bracket, peak von Mises over the four load cases](images/ge_phase10_stress.png)
+
+### Heaviside projection
+
+The density filter blurs every edge. Projection sharpens the filtered density back toward 0 or 1:
+
+```
+ρ̄ = [tanh(βη) + tanh(β(ρ̃ − η))] / [tanh(βη) + tanh(β(1 − η))]
+dρ̄/dρ̃ = β [1 − tanh²(β(ρ̃ − η))] / [tanh(βη) + tanh(β(1 − η))]
+```
+
+The chain is ρ → filter → ρ̃ → projection → ρ̄ → physics, and the gradient flows back through both steps. `check_heaviside.py` checks the endpoints, the midpoint and the derivative against finite differences (errors 1e-10 to 1e-9 for β = 1 to 64). The full stress chain matches finite differences to within 5e-7.
+
+Three things had to be learned the hard way:
+
+1. **Projection multiplies MMA's step.** MMA limits the step in ρ, but the projection's steepest slope, (β/2)·coth(β/2) ≈ β/2, amplifies it. At β = 32 a 0.05 step in ρ becomes about 0.8 in ρ̄, across a steep band only 4/β = 0.125 wide, so MMA's local model is useless. Without a fix, the L-bracket collapsed to 0.9% volume. Dividing the move limit by the steepest slope brings the largest step in ρ̄ back to 0.05.
+2. **β above 8 oscillates on stress problems.** At β = 16 the L-bracket's volume swung between 0.19 and 0.23 for hundreds of iterations, so continuation stops at β = 8.
+3. **Gray material was hiding the margin.** On the L-bracket, projection cut the printable volume by 25% (0.316 → 0.237) at the same thresholded peak (188 → 190 MPa). On the GE bracket it cut mass by 40% (387 → 233 g).
+
+### Protecting the joints
+
+With projection, the optimizer thinned material right up to the 3 mm line around each bolt where stress stops being measured, and the fine-mesh peak sat exactly there. Rather than move the cutoff, which only changes the measurement, two rules protect the joints:
+
+- **A solid ring** in the 3 mm zone the stress rule can't see (industry calls this "non-design space").
+- **A lower allowable, 600 MPa, from 3 to 10 mm around each bolt.** It's applied as a weight w = 706/600 on those elements' stress, so the single 706 MPa limit becomes w·σ ≤ 706 there. Because w is a constant, the gradient is just w times the old one.
+
+Bolted joints are where fatigue cracks usually start, so this is where the margin belongs. Protecting them cost 19 g (233 → 252 g).
+
+### A verifier you can trust
+
+The fine-mesh re-score from Phase 9 turned out to have four problems. Each was found by a check and fixed:
+
+| Problem | How it showed | Fix |
+|:---|:---|:---|
+| Decimation left sliver triangles | Nodal peaks of millions of MPa on the pin bore | Even re-triangulation (ACVD) plus MeshFix; worst triangle quality 0.007 → 0.34 |
+| The mesh-size setting was ignored | h = 0.7 and h = 1.0 gave the same mesh | Explicit TetGen switches |
+| Fresh re-meshes scatter about ±5% | Four meshes of one STL gave hor 783–851 MPa | Nested refinement (below) |
+| A faceted surface has no converged peak | The raw peak climbed at every refinement (p < 0) | Refine onto the true smooth surface (below) |
+
+**Nested refinement by submodeling.** For each hot spot, a 6 mm ball of elements is cut out, its boundary held at the full part's displacements, and every tet split into eight at its edge midpoints, three times (h ≈ 0.94 → 0.47 → 0.23 mm). Displacements converge as h², stress only as h¹ (derived by Taylor expansion; second order at an element's center). So the boundary carries almost no error, and each level contains the previous one exactly, which is what Richardson extrapolation needs:
+
+```
+2ᵖ = [σ(h) − σ(h/2)] / [σ(h/2) − σ(h/4)]
+σ* = σ(h/4) − [σ(h/2) − σ(h/4)] / (2ᵖ − 1)
+```
+
+On the unrefined ball the study reproduces the full solution to 1e-11.
+
+**Refining onto the true surface.** The STL is about 95,000 flat triangles, and every inward crease between two of them is a tiny re-entrant corner, a weak stress singularity. Splitting tets keeps those creases, so the raw peak kept climbing at every level, and convergence tracked the sharpest crease near each hot spot. The fix: the part's real surface is the level set f = t of the smoothed density (blurred over 1 mm). Every surface node, of the STL and of each refinement level, is moved onto it by Newton steps along the gradient:
+
+```
+s = (t − f(x)) / |∇f(x)|²,     x ← x + s·∇f(x)
+```
+
+With that, the raw peak converges at the derived rate. Same hot spot, same refinement (horizontal case):
+
+| Refinement | Stress by level (MPa) | Increments | p |
+|:---|:---|:---|:---:|
+| Split tets only (flat facets kept) | 522 → 558 → 592 | +36, +34 | 0.08: no converged value |
+| Split, then snap onto the true surface | 522 → 558 → 576 | +36, +18 | **1.00**, σ* = 594 |
+
+### Calibrating the optimizer against converged stresses
+
+The optimizer works on a mesh with 2–3 mm elements, which under-reads stress in thin walls and at tight curvature. It's corrected by a per-element factor κ_e = (converged stress nearby) / (coarse stress), applied the same way as the joint weight and checked against finite differences (error 4.7e-7).
+
+- **Round 1** calibrated against the 1 mm mesh. But the nested study then found a spot the 1 mm mesh had ranked only second, at 595 MPa, that converges to 838 MPa: the 1 mm mesh itself reads up to 30% low.
+- **Round 2** calibrates against the **converged** values, separately for each load case. A single factor shared across cases had over-corrected: it would have pushed torsion to 967 MPa at a spot where torsion really converges to 569.
+
+The re-optimization reached 254 g after 30 iterations, with the design changing 0.011 per step, just above the 0.01 tolerance.
+
+### Verified result
+
+**Which spots.** The 5 highest spots per load case on the 1 mm mesh, plus every spot flagged in earlier rounds: 23 locations. Each one is checked in all four load cases, because a stress concentration is geometric and a spot found in one case can matter in another: 92 checks with a 6 mm ball. The slowest spots were rerun with a 3.5 mm ball and a fourth level (h ≈ 0.12 mm), and the top 2 per case with a 3 mm ball as a cross-check (a smaller ball measures a smaller region, so its peaks come out the same or lower): 136 checks in all. A ball that reaches a bolt seat holds the seat at the global displacements (exactly zero on a fixed bolt), and still reproduces the global solution to 1e-12.
+
+**How each check becomes a number.** Each check gets an error band, Roache's grid convergence index (GCI), the standard way to report a mesh-convergence study:
+
+```
+upper = σ(h/4) + Fs·|σ(h/4) − σ(h/2)| / (2ᵖ − 1),     Fs = 1.25
+```
+
+It's the Richardson extrapolation plus a 25% safety factor on the extrapolated error. p is clamped to [0.5, 1]. Below 0.5, 1/(2ᵖ − 1) explodes: p = 0.01 turned one 359 MPa spot into 2110 MPa. Above 1 is faster than the derived rate, so it's noise. **The verified peak is the largest upper bound over all 136 checks.**
+
+| Worst checks | Ball | Stress by level (MPa) | p observed | σ* | Upper bound |
+|:---|:---:|:---|:---:|:---:|:---:|
+| Torsion, crown | 6 mm | 588 → 603 → 622 | irregular | 670 | **682** |
+| 42°, near the pin lug | 6 mm | 578 → 593 → 615 | irregular | 665 | 678 |
+| Vertical, near the pin lug | 6 mm | 522 → 563 → 591 | 0.55 | 651 | 666 |
+| Torsion, crown (same spot) | 3.5 mm | 588 → 602 → 621 → 633 | 0.68 | 653 | 658 |
+| Torsion, lower web | 6 mm | 564 → 616 → 631 | 1.83 | 645 | 649 |
+| Horizontal, crown | 6 mm | 519 → 555 → 580 | 0.55 | 633 | 646 |
+
+| | Mass | Peak stress | Compliance vs winner (ver / hor / dia / tor) |
+|:---|:---:|:---:|:---:|
+| Winner (design 566) | 345 g | 847 MPa on one 1 mm mesh (not nested) | 1 |
+| **Phase 10** | **254 g** | **≤ 682 MPa verified** (best estimate 670; limit 706) | 0.71 / 1.02 / 0.85 / 1.13 |
+
+The highest stress computed directly on any finest mesh is 633 MPa. The part is watertight, a single body with no degenerate triangles: [ge_bracket_254g.stl](phase8-ge-benchmark/ge_bracket_254g.stl), with a 30,000-triangle copy for CAD ([ge_bracket_254g_light.stl](phase8-ge-benchmark/ge_bracket_254g_light.stl)).
+
+![Phase 10 GE bracket](images/ge_phase10_part.png)
+
+### Honest limitations
+
+- **No stress comparison with the winner yet.** Its 847 MPa comes from a single 1 mm mesh, and our own designs read up to 30% higher once converged. "Lower stress than the winner" waits until the winner gets the same nested study.
+- **Some spots converge slowly or irregularly** (observed p from −0.4 to 0.7). The GCI band with p ≥ 0.5 covers slow convergence, not divergence. One torsion spot at 475 MPa still gains about 30 MPa per level; at that rate it would reach 706 only after 8 more halvings, with elements under a micron, far below the scale of a printed surface.
+- **Screening.** Hot spots were picked from the 1 mm mesh's ranking plus earlier rounds' spots. A spot ranked low everywhere could still hide a concentration.
+- **Not yet printable to GE's rules.** The thinnest wall is 1.03 mm on 0.03% of the surface (GE's minimum is 1.27 mm), and 3 small stray holes remain. The clean-up step that thickens thin walls and closes holes is written but not yet working.
+- **The model:** bolts as fully fixed seats, the pin load shared equally across its nodes, linear elastic, static loads only. No fatigue yet.
+
+### Running Phase 10
+
+```bash
+cd phase10-printability
+python check_heaviside.py                     # projection: endpoints, midpoint, derivative
+python optimize_stress_heaviside.py check     # full chain vs finite differences
+python optimize_stress_heaviside.py           # L-bracket: filter only vs projected
+python ge_joint.py                            # GE, protected joints (warm start: the Heaviside run)
+# correction from the converged hot-spot stresses, then re-optimize
+python compute_kappa_spots.py ge_jk1_rho.npy ../phase8-ge-benchmark/watch_round1.json kappa1.npy kappa3.npy
+KAPPA=kappa3.npy WARM=ge_jk1_rho.npy TAG=ge_jk3 python ge_joint.py
+
+cd ../phase8-ge-benchmark
+python -c "from rescore_smooth import make_part; make_part('../phase10-printability/ge_jk3_result.vtu', h_vox=0.4, blur=1.0)"
+TOP_K=5 WATCH=watch_round1.json python submodel_converge.py ge_jk3_smooth_b1.stl 6 3 ge_jk3_smooth_b1_field.vti
+python summarize_verification.py ge_bracket_254g_spots_R6.json ge_bracket_254g_spots_R3p5_4lev.json ge_bracket_254g_spots_R3.json
+python check_stl.py ge_bracket_254g.stl --light 30000
+```
+
+In PowerShell, set the options first, e.g. `$env:TOP_K=5; $env:WATCH="watch_round1.json"`.
+
 ## Tech Stack
  
 - **Python 3.11**
