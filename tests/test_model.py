@@ -6,7 +6,7 @@ import pytest
 from conftest import box_mesh
 
 from caldera.mesh import Mesh
-from caldera.model import build_model, check_targets
+from caldera.model import build_model, check_targets, shape_distance
 from caldera.problem import ProblemError, load_problem
 
 # a 40 x 12 x 12 mm cantilever: held at x = 0, pulled down on a patch at the far end
@@ -57,6 +57,26 @@ def test_a_loaded_region_always_gets_a_solid_layer():
     assert any("tip" in note and "solid layer" in note for note in m.notes)
     thick = beam(keep=[{"around": "tip", "thickness": 10}])
     assert thick.keep[x > 30.5].all() and not thick.keep[(x > 8) & (x < 29)].any()
+
+
+@pytest.mark.parametrize("shape, point, expected", [
+    ({"box": [[0, 0, 0], [4, 4, 4]]}, [2, 2, 1], -1),
+    ({"box": [[0, 0, 0], [4, 4, 4]]}, [7, 8, 2], 5),                                       # nearest is an edge
+    ({"sphere": {"center": [1, 0, 0], "radius": 2}}, [4, 0, 0], 1),
+    ({"cylinder": {"axis": "z", "radius": 2, "centers": [[0, 0], [9, 0]]}}, [6, 0, 50], 1),
+    ({"cylinder": {"axis": "z", "radius": 2, "centers": [[0, 0]], "range": [0, 10]}}, [5, 0, 14], 5),
+    ({"cylinder": {"axis": "z", "radius": 2, "centers": [[0, 0]], "range": [0, 10]}}, [0, 0, 9], -1),
+    ([{"sphere": {"center": [0, 0, 0], "radius": 1}}, {"sphere": {"center": [5, 0, 0], "radius": 1}}], [4.5, 0, 0], -0.5),
+    ({"all_of": [{"box": [[0, 0, 0], [4, 4, 4]]}, {"sphere": {"center": [0, 0, 0], "radius": 3}}]}, [2, 1, 1], 6**0.5 - 3),
+])
+def test_shapes_are_signed_distances(shape, point, expected):
+    assert np.isclose(shape_distance(shape, np.array([point], float))[0], expected)
+
+
+def test_the_model_remembers_the_exact_shape_of_its_solid_zones():
+    m = beam(keep=[{"around": "wall", "thickness": 6}, {"sphere": {"center": [20, 6, 6], "radius": 5}}])
+    kinds = [(z.region, z.thickness) for z in m.zones]
+    assert ("wall", 6) in kinds and ("tip", 2*m.mesh.size) in kinds and any(z.selector for z in m.zones)
 
 
 def test_void_zones_are_cut_out_of_the_design_space():

@@ -95,3 +95,9 @@ def test_the_physical_density_never_leaves_0_to_1():
     a, d = rng.normal(size=(2, len(T)))
     fd = directional_fd(lambda r: a @ chain.forward(r)[1], rho, d, 1e-6)
     assert np.isclose(chain.backward(rt, a) @ d, fd, rtol=1e-6)
+
+
+def test_nodal_values_average_to_the_filtered_density():
+    X, T = box_mesh((8, 4, 4), (8, 4, 4), jitter=0.2)
+    filt, rho = PDEFilter(X, T, rmin=3.0), np.random.default_rng(0).uniform(size=len(T))
+    assert np.allclose(filt.nodal(rho)[T].mean(axis=1), filt.forward(rho))

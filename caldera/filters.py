@@ -60,9 +60,14 @@ class PDEFilter:
         self.T = coo_matrix((np.repeat(V/4, 4), (corner, element)), shape=(nn, ne)).tocsr()
         self.P = coo_matrix((np.full(4*ne, 0.25), (element, corner)), shape=(ne, nn)).tocsr()
 
+    def nodal(self, rho):
+        """The filtered density at the nodes:  A^-1 T rho. It is continuous and smooth, so
+        the finished part's surface is drawn from it (see surface.py)."""
+        return self.A.solve(self.T @ rho)
+
     def forward(self, rho):
         """Design densities -> filtered densities:  P A^-1 T rho."""
-        return self.P @ self.A.solve(self.T @ rho)
+        return self.P @ self.nodal(rho)
 
     def backward(self, g):
         """Gradient with respect to rho_t -> gradient with respect to rho. The same

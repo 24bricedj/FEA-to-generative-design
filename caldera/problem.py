@@ -171,7 +171,10 @@ class StressRule:
 
 @dataclass
 class Manufacturing:
-    min_wall: float = None
+    """What the printer can do. A length of None means no limit was given."""
+    min_wall: float = None             # mm: thinner walls and rods are thickened to this
+    min_gap: float = None              # mm: narrower holes and gaps are closed; None: twice min_wall,
+                                       # or one element (they trap powder, and stress peaks in them)
     build_direction: np.ndarray = None
 
 
@@ -503,9 +506,10 @@ class _Reader:
         elif c.max_stress is None and not c.max_compliance and not c.max_displacement:
             raise ProblemError(f"objective {objective!r} needs a limit to work against: constraints.max_stress, max_compliance "
                                "or max_displacement. Without one the lightest part is no part at all")
-        m = _table(self.raw.get("manufacturing") or {}, "manufacturing", (), ("min_wall", "build_direction"))
+        m = _table(self.raw.get("manufacturing") or {}, "manufacturing", (), ("min_wall", "min_gap", "build_direction"))
         manufacturing = Manufacturing(
             self.pos(m["min_wall"], "length", "manufacturing.min_wall") if "min_wall" in m else None,
+            self.pos(m["min_gap"], "length", "manufacturing.min_gap") if "min_gap" in m else None,
             self.axis(m["build_direction"], "manufacturing.build_direction") if "build_direction" in m else None)
         return Problem(
             name=str(self.raw.get("name", "part")), geometry=geometry, material=material, regions=self.regions,

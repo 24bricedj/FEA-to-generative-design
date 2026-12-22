@@ -38,6 +38,7 @@ class Design:
     reason: str
     history: list = field(default_factory=list)      # one dict per iteration
     notes: list = field(default_factory=list)        # things the user should know
+    nodal: np.ndarray = None                         # filtered density at the nodes: smooth, 0.5 on the surface
 
 
 def fingerprint(model):
@@ -148,7 +149,7 @@ def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, lo
         notes.append(f"{100*final.info['gray']:.0f}% of the design space is still half-dense, which is not a real part. The members it "
                      f"wants are thinner than the filter radius ({radius:.3g} mm) allows. Use a smaller mesh_size, or a smaller "
                      "settings.filter_radius if the mesh allows it (at least 2 elements)")
-    return Design(rho, final.rho_b, final.info, converged, reason, history, notes)
+    return Design(rho, final.rho_b, final.info, converged, reason, history, notes, chain.filt.nodal(rho))
 
 
 def _line(h):

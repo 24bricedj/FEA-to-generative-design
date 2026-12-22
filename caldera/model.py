@@ -15,7 +15,7 @@ import numpy as np
 from .element import iso_D_3d, precompute_3d_fast, tet_B, von_mises
 from .loads import bearing_load, free_motions, nodal_areas, pressure_load, spread_load
 from .mesh import Mesh, MeshError, boundary_faces, check_mesh
-from .problem import ProblemError
+from .problem import ProblemError, Zone
 from .regions import Patch, direction, select
 from .solver import make_solver
 
@@ -23,36 +23,52 @@ E_MIN = 1e-9          # stiffness of empty space, relative to solid (Phase 9's 2
 
 
 # --------------------------------------------------------------------- zones of elements
-def inside(selector, mesh):
-    """Mask of the elements whose centre lies inside a shape or belongs to a tet group."""
-    c = mesh.centroids
+def shape_distance(selector, X, group=None):
+    """Signed distance from points to the surface of a shape, negative inside. A list is the
+    union of its shapes. `group(name)` must give the distances for a mesh group.
+
+    One definition serves twice: the sign at an element's centre decides whether the
+    optimizer may touch that element, and the zero level is the surface of the finished part."""
     if isinstance(selector, list):
-        return np.logical_or.reduce([inside(s, mesh) for s in selector])
+        return np.minimum.reduce([shape_distance(s, X, group) for s in selector])
     (kind, a), = selector.items()
     if kind == "all_of":
-        return np.logical_and.reduce([inside(s, mesh) for s in a])
-    if kind == "group":
-        if a not in mesh.tet_groups:
-            raise ProblemError(f"the mesh has no volume group {a!r}. It has: {', '.join(mesh.tet_groups) or 'none'}")
-        mask = np.zeros(len(mesh.tets), bool)
-        mask[mesh.tet_groups[a]] = True
-        return mask
+        return np.maximum.reduce([shape_distance(s, X, group) for s in a])
+    if kind == "group" and group:
+        return group(a)
     if kind == "box":
-        return ((c >= a[0]) & (c <= a[1])).all(axis=1)
+        return _outside(np.maximum(np.asarray(a[0], float) - X, X - np.asarray(a[1], float)))
     if kind == "sphere":
-        return np.linalg.norm(c - a["center"], axis=1) <= a["radius"]
+        return np.linalg.norm(X - a["center"], axis=1) - a["radius"]
     if kind == "cylinder":
         axis = direction(a["axis"])
         lo, hi = a.get("range", (-np.inf, np.inf))
-        mask = np.zeros(len(c), bool)
+        d = np.full(len(X), np.inf)
         for p in a.get("centers") or []:
             p = np.asarray(p, float)
             if len(p) == 2:                             # two numbers: skip the axis coordinate
                 p = np.insert(p, int(np.argmax(np.abs(axis))), 0.0)
-            r = c - p
-            mask |= np.linalg.norm(r - np.outer(r @ axis, axis), axis=1) <= a["radius"]
-        return mask & (c @ axis >= lo) & (c @ axis <= hi)
+            r = X - p
+            d = np.minimum(d, np.linalg.norm(r - np.outer(r @ axis, axis), axis=1) - a["radius"])
+        return _outside(np.stack([d, np.maximum(lo - X @ axis, X @ axis - hi)], axis=1))
     raise ProblemError(f"a zone of the volume cannot be chosen with {kind!r}: use group, box, sphere or cylinder")
+
+
+def _outside(q):
+    """Distance to a shape bounded by perpendicular surfaces, from the distance beyond each:
+    inside, the nearest surface counts; outside, the ones that are passed add like a diagonal."""
+    return np.linalg.norm(np.maximum(q, 0), axis=1) + np.minimum(q.max(axis=1), 0)
+
+
+def inside(selector, mesh):
+    """Mask of the elements whose centre lies inside a shape or belongs to a tet group."""
+    def group(name):
+        if name not in mesh.tet_groups:
+            raise ProblemError(f"the mesh has no volume group {name!r}. It has: {', '.join(mesh.tet_groups) or 'none'}")
+        d = np.ones(len(mesh.tets))
+        d[mesh.tet_groups[name]] = -1.0
+        return d
+    return shape_distance(selector, mesh.centroids, group) <= 0
 
 
 def near(region, points, distance):
@@ -121,6 +137,7 @@ class Model:
     measured: np.ndarray          # elements where stress is measured
     weight: np.ndarray            # for those: global limit / limit that applies there
     kappa: np.ndarray = None      # (cases, measured): coarse -> verified stress correction
+    zones: list = field(default_factory=list)          # the solid zones, with their final thickness
     notes: list = field(default_factory=list)
 
     @property
@@ -182,18 +199,20 @@ def build_model(problem, mesh):
     limit = problem.constraints.max_stress
     exclude = problem.stress.exclude or 2*h
     layer = max(problem.manufacturing.min_wall or 0.0, 2*h, exclude if limit else 0.0)
-    keep, chosen = np.zeros(len(tets), bool), set()
+    keep, chosen, zones = np.zeros(len(tets), bool), set(), []
     for i, z in enumerate(problem.keep):
         if z.region:
             chosen.add(z.region)
             if z.thickness == 0:
                 continue
-            mask = near(regions[z.region], centre, z.thickness or layer)
+            z = Zone(z.region, z.thickness or layer)
+            mask = near(regions[z.region], centre, z.thickness)
         else:
             mask = inside(z.selector, mesh)
         if not mask.any():
             raise ProblemError(f"keep[{i}]: no elements lie in this zone (elements are about {h:.2g} mm)")
         keep |= mask
+        zones.append(z)
     # Loads need a surface on the finished part. Supports need material too when stress is
     # limited: stress is not measured next to them, so the optimizer would empty that zone
     # (a plate was left 8% solid at its clamp, hiding 39 MPa against a limit of 14).
@@ -208,6 +227,7 @@ def build_model(problem, mesh):
                                    "but a load needs material to act on. Make it thicker")
             continue
         keep |= near(regions[name], centre, layer)
+        zones.append(Zone(name, layer))
         why = ("a load needs a surface to act on" if name in loaded else
                "stress is not measured that close to a support, and the optimizer would hide high stress there")
         notes.append(f"added a solid layer of {layer:.2g} mm behind {name!r}, because {why}. To choose the thickness, add it "
@@ -236,7 +256,7 @@ def build_model(problem, mesh):
         close = near(regions[j.region], centre[measured], j.within)
         weight[close] = np.maximum(weight[close], limit/j.max_stress)
     return Model(problem, mesh, regions, KE, V, edof, fixed, list(problem.load_cases), F, keep, exclude,
-                 measured, weight, notes=notes)
+                 measured, weight, zones=zones, notes=notes)
 
 
 def _elements_behind(tets, regions):
