@@ -5,6 +5,7 @@ import numpy as np
 from conftest import box_mesh
 
 from caldera.mesh import Mesh
+from caldera.element import von_mises
 from caldera.filters import DesignChain, PDEFilter
 from caldera.model import build_model
 from caldera.optimize import optimize, start_design
@@ -34,6 +35,17 @@ def test_lightest_plate_that_does_not_yield():
     assert d.info["peak"]["down"] <= 1.02*14
     assert d.info["mass"] < 0.6*m.V.sum()*2.7e-3
     assert d.info["gray"] < 0.35 and d.notes == [] and (d.rho_b[m.keep] == 1).all()
+
+
+def test_the_optimizer_cannot_hide_stress_next_to_the_support():
+    m = model(constraints={"max_stress": 14})
+    d = optimize(m, log=quiet)
+    c = m.mesh.centroids[:, 0]
+    assert (d.rho_b*m.V)[c < 4].sum()/m.V[c < 4].sum() > 0.99
+    u = m.solver.solve(m.F)[:, 0]                                   # the last factorization is the final design's
+    vm = von_mises(m.nodes, m.tets, u, m.problem.material.E, m.problem.material.nu)
+    free = ~m.keep & (d.rho_b > 0.8)
+    assert vm[free].max() < 1.03*14
 
 
 def test_stiffest_plate_agrees_with_the_optimality_criteria_method():

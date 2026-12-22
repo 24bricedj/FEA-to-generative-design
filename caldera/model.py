@@ -178,41 +178,58 @@ def build_model(problem, mesh):
         raise ProblemError(f"the part is not held: the supports leave it free in {len(loose)} ways ({', '.join(loose)}). "
                            "Fix more directions or more regions")
 
-    # solid zones; a loaded surface must exist on the finished part, so it always gets one
-    layer = max(problem.manufacturing.min_wall or 0.0, 2*h)
-    keep, covered = np.zeros(len(tets), bool), set()
+    # solid zones
+    limit = problem.constraints.max_stress
+    exclude = problem.stress.exclude or 2*h
+    layer = max(problem.manufacturing.min_wall or 0.0, 2*h, exclude if limit else 0.0)
+    keep, chosen = np.zeros(len(tets), bool), set()
     for i, z in enumerate(problem.keep):
         if z.region:
+            chosen.add(z.region)
+            if z.thickness == 0:
+                continue
             mask = near(regions[z.region], centre, z.thickness or layer)
-            covered.add(z.region)
         else:
             mask = inside(z.selector, mesh)
         if not mask.any():
             raise ProblemError(f"keep[{i}]: no elements lie in this zone (elements are about {h:.2g} mm)")
         keep |= mask
+    # Loads need a surface on the finished part. Supports need material too when stress is
+    # limited: stress is not measured next to them, so the optimizer would empty that zone
+    # (a plate was left 8% solid at its clamp, hiding 39 MPa against a limit of 14).
+    loaded = {l.region: None for loads in problem.load_cases.values() for l in loads}
     owner = _elements_behind(tets, regions)
-    for name in dict.fromkeys(l.region for loads in problem.load_cases.values() for l in loads):
-        if name not in covered and not keep[owner[name]].all():
-            keep |= near(regions[name], centre, layer)
-            notes.append(f"added a solid layer of {layer:.2g} mm behind {name!r}, because a load needs a surface to act on. "
-                         f"To choose the thickness, add it to keep: {{around: {name}, thickness: ...}}")
+    for name in dict.fromkeys([*loaded, *(s.region for s in problem.supports if limit)]):
+        if keep[owner[name]].all():
+            continue
+        if name in chosen:
+            if name in loaded:
+                raise ProblemError(f"keep around {name!r}: its solid layer is thinner than one element (about {h:.2g} mm), "
+                                   "but a load needs material to act on. Make it thicker")
+            continue
+        keep |= near(regions[name], centre, layer)
+        why = ("a load needs a surface to act on" if name in loaded else
+               "stress is not measured that close to a support, and the optimizer would hide high stress there")
+        notes.append(f"added a solid layer of {layer:.2g} mm behind {name!r}, because {why}. To choose the thickness, add it "
+                     f"to keep: {{around: {name}, thickness: ...}}"
+                     + ("" if name in loaded else "; 0 leaves it out, and stress is then measured right up to the support"))
     if keep.all():
         raise ProblemError("the solid zones fill the whole design space, so there is nothing left to optimize")
 
     # where stress means something (see problem.StressRule)
-    exclude = problem.stress.exclude or 2*h
-    loaded = {l.region for loads in problem.load_cases.values() for l in loads}
     skip = np.zeros(len(tets), bool)
-    for name in {s.region for s in problem.supports} | loaded:
+    for name in {s.region for s in problem.supports} | set(loaded):
         skip |= near(regions[name], centre, exclude)
         edge = np.median(mesh.volumes[owner[name]]*6*np.sqrt(2))**(1/3)
-        if problem.constraints.max_stress and exclude < 1.5*edge:
+        if limit and exclude < 1.5*edge:
             notes.append(f"stress is measured from {exclude:g} mm off {name!r}, but elements there are {edge:.2g} mm: the "
                          "artificial peak at a rigid edge reaches 1 to 2 elements. Refine there or raise stress.exclude")
+    if limit:
+        skip &= keep                       # ignore stress only where the material cannot be removed
     measured = np.where(~skip)[0]
     if len(measured) == 0:
         raise ProblemError(f"stress.exclude = {exclude:g} mm covers the whole part, so stress is measured nowhere")
-    limit, weight = problem.constraints.max_stress, np.ones(len(measured))
+    weight = np.ones(len(measured))
     for j in problem.stress.joints:
         if limit is None:
             raise ProblemError("stress.joints needs constraints.max_stress as well")

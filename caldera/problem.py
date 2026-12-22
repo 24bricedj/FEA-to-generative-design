@@ -114,7 +114,8 @@ class Refine:
 
 @dataclass
 class Zone:
-    """Part of the volume: elements around a region, a mesh group, or a shape."""
+    """Part of the volume: elements around a region, a mesh group, or a shape. A thickness
+    of 0 refuses the solid layer that a support gets by default (see model.build_model)."""
     region: str = None
     thickness: float = None
     selector: dict = None
@@ -162,7 +163,8 @@ class JointRule:
 @dataclass
 class StressRule:
     """Where stress is measured. Right next to a rigid support or a load patch the model
-    is singular: the finer the mesh, the higher the number. `exclude` leaves that zone out."""
+    is singular: the finer the mesh, the higher the number. `exclude` leaves that zone out,
+    but only where the material is kept solid, or the optimizer would hide stress in it."""
     exclude: float = None              # mm from any support or load region
     joints: list = field(default_factory=list)               # [JointRule]
 
@@ -382,7 +384,9 @@ class _Reader:
             return Zone(region=self.region(z, where))
         if isinstance(z, dict) and "around" in z:
             _table(z, where, ("around",), ("thickness",))
-            t = self.pos(z["thickness"], "length", where + ".thickness") if "thickness" in z else None
+            t = self.q(z["thickness"], "length", where + ".thickness") if "thickness" in z else None
+            if t is not None and t < 0:
+                raise ProblemError(f"{where}.thickness must not be negative, got {t:g}")
             return Zone(region=self.region(z["around"], where), thickness=t)
         return Zone(selector=self.selector(z, where))
 

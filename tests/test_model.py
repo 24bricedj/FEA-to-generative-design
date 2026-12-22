@@ -53,10 +53,10 @@ def test_solid_beam_agrees_with_beam_theory():
 def test_a_loaded_region_always_gets_a_solid_layer():
     m = beam()
     x = m.nodes[m.tets].mean(axis=1)[:, 0]
-    assert m.keep[x > 38].all() and not m.keep[x < 30].any()
+    assert m.keep[x > 38].all() and not m.keep[(x > 8) & (x < 30)].any()
     assert any("tip" in note and "solid layer" in note for note in m.notes)
     thick = beam(keep=[{"around": "tip", "thickness": 10}])
-    assert thick.keep[x > 30.5].all() and not thick.keep[x < 29].any()
+    assert thick.keep[x > 30.5].all() and not thick.keep[(x > 8) & (x < 29)].any()
 
 
 def test_void_zones_are_cut_out_of_the_design_space():
@@ -73,6 +73,31 @@ def test_stress_is_measured_away_from_supports_and_loads():
     assert x[m.measured].min() > 5 and x[m.measured].max() < 35
     w = m.weight
     assert np.allclose(w[x[m.measured] < 12], 2.0) and np.allclose(w[x[m.measured] > 12], 1.0)
+
+
+@pytest.mark.parametrize("changes", [
+    {}, dict(stress={"exclude": 7}), dict(keep=[{"around": "wall", "thickness": 3}], stress={"exclude": 7}),
+    dict(keep=[{"around": "wall", "thickness": 0}]), dict(manufacturing={"min_wall": 6}),
+])
+def test_stress_is_only_ignored_where_material_cannot_be_removed(changes):
+    """Otherwise the optimizer empties that zone and hides high stress in it: a plate was
+    left 8% solid at its clamp, with 39 MPa against a limit of 14."""
+    m = beam(**changes)
+    ignored = np.ones(len(m.tets), bool)
+    ignored[m.measured] = False
+    assert ignored.any() and not (ignored & ~m.keep).any()
+
+
+def test_supports_get_a_solid_layer_when_stress_is_limited():
+    x = beam_mesh().centroids[:, 0]
+    m = beam()
+    assert m.keep[x < 3].all() and any("'wall'" in n and "solid layer" in n for n in m.notes)
+    m = beam(objective="compliance", constraints={"volume_fraction": 0.5})        # stiffness feels a starved support
+    assert not m.keep[x < 30].any() and not any("'wall'" in n for n in m.notes)
+    m = beam(keep=[{"around": "wall", "thickness": 0}])                            # the user may refuse it
+    assert not m.keep[x < 30].any() and x[m.measured].min() < 1
+    with pytest.raises(ProblemError, match="'tip'.*load"):
+        beam(keep=[{"around": "tip", "thickness": 0}])
 
 
 def test_default_exclusion_is_two_elements():
