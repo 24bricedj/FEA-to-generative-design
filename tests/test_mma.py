@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 from scipy.optimize import minimize
 
-from caldera.mma import MMA, MMAConstrained, MMAMulti
+from caldera.mma import GCMMA, MMA, MMAConstrained, MMAMulti
 
 
 def test_update_matches_phase9():
@@ -121,3 +121,49 @@ def test_locked_variables_do_not_move():
     locked = np.arange(20) % 3 == 0
     xn = MMAMulti(20).update_m(x, np.ones(20), [0.1], [-np.ones(20)], locked)
     assert np.allclose(xn[locked], x[locked]) and not np.allclose(xn[~locked], x[~locked])
+
+
+def wavy(z):
+    """A problem whose constraint bends so sharply that its approximation is far too
+    optimistic: lightest z with a steep, rippled 'stress' below 1."""
+    n = len(z)
+    g = (0.15/z)**4 + 0.15*np.sin(25*z)
+    dg = -4*0.15**4/z**5 + 0.15*25*np.cos(25*z)
+    return z.mean(), np.ones(n)/n, np.array([g.mean() - 1.0]), (dg/n)[None]
+
+
+def run_gcmma(steps=60):
+    x, opt = np.full(40, 0.8), GCMMA(40, xmin=0.05, move=0.3)
+    track = []
+    for _ in range(steps):
+        f0, df0, f, df = wavy(x)
+        track.append((f0, f[0]))
+        x = opt.step(x, f0, df0, f, df, lambda z: (wavy(z)[0], wavy(z)[2]))
+    return x, np.array(track)
+
+
+def test_gcmma_only_ever_improves_a_feasible_design():
+    x, track = run_gcmma()
+    first = np.argmax(track[:, 1] <= 0)
+    assert (np.diff(track[first:, 0]) <= 1e-9).all()              # the objective never rises
+    assert track[first:, 1].max() <= 1e-6                         # and the limit is never broken again
+    assert track[-1, 0] < 0.6*track[0, 0] and np.ptp(track[-10:, 0]) < 1e-4
+
+
+def test_plain_mma_breaks_the_limit_on_the_same_problem():
+    """Without the check, the same problem jumps over its limit: the reason GCMMA is used."""
+    x, opt, worst = np.full(40, 0.8), MMAMulti(40, xmin=0.05, move=0.3), []
+    for _ in range(60):
+        f0, df0, f, df = wavy(x)
+        worst.append(f[0])
+        x = opt.update_m(x, df0, f, df)
+    assert max(worst[5:]) > 0.05
+
+
+def test_gcmma_reaches_svanbergs_published_beam():
+    a, scale, x, opt = np.array([61.0, 37, 19, 7, 1]), 10.0, np.full(5, 0.5), GCMMA(5, xmin=0.1, move=0.3)
+    g = lambda z: np.array([np.sum(a/(scale*z)**3) - 1])
+    for _ in range(60):
+        x = opt.step(x, 0.0624*scale*x.sum(), 0.0624*scale*np.ones(5), g(x), (-3*a/(scale*x)**4*scale)[None],
+                     lambda z: (0.0624*scale*z.sum(), g(z)))
+    assert np.isclose(0.0624*scale*x.sum(), 1.340, atol=5e-4)

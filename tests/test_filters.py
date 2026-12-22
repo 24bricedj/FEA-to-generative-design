@@ -56,23 +56,42 @@ def test_max_slope_is_the_steepest_slope_there_is():
 def test_chain_gradient_matches_finite_differences(block, lock_physical):
     X, T, V, filt = block
     c = X[T].mean(axis=1)
-    keep, void = c[:, 0] < 1.0, c[:, 0] > 7.0
-    chain = DesignChain(filt, keep, void, lock_physical=lock_physical)
-    chain.proj.beta = 8.0
+    keep = c[:, 0] < 1.0
+    chain = DesignChain(filt, keep, lock_physical, beta=8.0)
     rng = np.random.default_rng(3)
     rho = chain.lock(rng.uniform(0.2, 0.8, len(T)))
-    d = np.where(keep | void, 0, rng.normal(size=len(T)))
+    d = np.where(keep, 0, rng.normal(size=len(T)))
     a = rng.normal(size=len(T))
     fun = lambda r: a @ chain.forward(r)[1]**2
     rt, rb = chain.forward(rho)
     ad = chain.backward(rt, 2*a*rb) @ d
-    assert np.isclose(ad, directional_fd(fun, rho, d, 1e-5), rtol=1e-7)
+    assert np.isclose(ad, directional_fd(fun, rho, d), rtol=1e-7)
+    both = chain.backward(rt, np.column_stack([2*a*rb, a]))             # several gradients at once
+    assert np.allclose(both[:, 0], chain.backward(rt, 2*a*rb)) and np.allclose(both[:, 1], chain.backward(rt, a))
 
 
-def test_locked_elements_are_exactly_solid_or_empty(block):
+def test_locked_elements_are_exactly_solid(block):
     X, T, _, filt = block
-    c = X[T].mean(axis=1)
-    keep, void = c[:, 0] < 1.0, c[:, 0] > 7.0
-    chain = DesignChain(filt, keep, void)
+    keep = X[T].mean(axis=1)[:, 0] < 1.0
+    chain = DesignChain(filt, keep)
     _, rb = chain.forward(chain.lock(np.full(len(T), 0.5)))
-    assert (rb[keep] == 1).all() and (rb[void] == 0).all()
+    assert (rb[keep] == 1).all() and rb[~keep].max() < 1
+
+
+def test_the_physical_density_never_leaves_0_to_1():
+    """Where the design jumps from empty to solid within one element, the PDE filter overshoots
+    a little on both sides. A density below zero means negative stiffness, and no solver
+    should accept that. The gradient must still be right at such a design."""
+    X, T = box_mesh((8, 4, 4), (8, 4, 4), jitter=0.2)
+    filt = PDEFilter(X, T, rmin=0.5)
+    x = X[T].mean(axis=1)[:, 0]
+    rho = np.where(x < 4, 0.98, 0.02)
+    raw = filt.forward(rho)
+    assert raw.min() < -1e-3 and raw.max() > 1 + 1e-3               # the overshoot is there
+    chain = DesignChain(filt, np.zeros(len(T), bool), beta=4.0)
+    rt, rb = chain.forward(rho)
+    assert rb.min() == 0 and rb.max() == 1
+    rng = np.random.default_rng(0)
+    a, d = rng.normal(size=(2, len(T)))
+    fd = directional_fd(lambda r: a @ chain.forward(r)[1], rho, d, 1e-6)
+    assert np.isclose(chain.backward(rt, a) @ d, fd, rtol=1e-6)

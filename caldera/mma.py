@@ -4,6 +4,7 @@ Method of Moving Asymptotes (Svanberg, 1987).
     MMA              Phase 9   mma.py              one volume constraint
     MMAConstrained   Phase 9   mma_constrained.py  one constraint with slopes of any sign
     MMAMulti         new                           any number of constraints at once
+    GCMMA            new                           the same, with every step checked
 
 Each function is replaced by a separable approximation that matches its value and slope
 at the current design:
@@ -164,13 +165,21 @@ class MMAMulti(MMAConstrained):
         f, df = np.atleast_1d(np.asarray(f, float)), np.atleast_2d(df)
         self.asymptotes(x)
         L, U = self.L, self.U
-        alpha, beta = self.box(x)
-        if locked is not None:
-            alpha[locked] = beta[locked] = x[locked]
         p0, q0 = self.objective_terms(x, df0)
         p = (U - x)**2*np.maximum(df, 0)                         # (m, n)
         q = (x - L)**2*np.maximum(-df, 0)
         r = f - np.sum(p/(U - x) + q/(x - L), axis=1)
+        xn = self.solve_subproblem(x, p0, q0, p, q, r, locked)
+        self.remember(x)
+        return xn
+
+    def solve_subproblem(self, x, p0, q0, p, q, r, locked=None):
+        """The design that minimizes the approximate objective within the approximate
+        constraints r_i + sum_j p_ij/(U_j - x_j) + q_ij/(x_j - L_j) <= 0."""
+        L, U = self.L, self.U
+        alpha, beta = self.box(x)
+        if locked is not None:
+            alpha[locked] = beta[locked] = x[locked]
 
         def x_of(lam):
             s = np.sqrt((p0 + lam @ p)/(q0 + lam @ q))
@@ -184,9 +193,9 @@ class MMAMulti(MMAConstrained):
             W = np.sum(p0/(U - xn) + q0/(xn - L)) + lam @ g - 0.5*y @ y
             return W, g - y, xn
 
-        lam = getattr(self, "lam", np.zeros(len(f))).copy()
-        if len(lam) != len(f):
-            lam = np.zeros(len(f))
+        lam = getattr(self, "lam", np.zeros(len(r))).copy()
+        if len(lam) != len(r):
+            lam = np.zeros(len(r))
         W, slope, xn = dual(lam)
         for _ in range(100):
             push = np.where(lam > 0, slope, np.maximum(slope, 0.0))   # uphill, staying >= 0
@@ -215,5 +224,57 @@ class MMAMulti(MMAConstrained):
                 break
             lam, W, slope, xn = trial, W2, slope2, xn2
         self.lam = lam
+        return xn
+
+
+class GCMMA(MMAMulti):
+    """The globally convergent version (Svanberg, 2002): every step is checked.
+
+    An approximation f~ matches f at the current design, but it can be too optimistic
+    further out. Stress is a typical case: the step looks fine, the real stress lands over
+    the limit, the next step repairs that with extra material, and the design wanders. So
+    after each step the real values are compared with the promised ones. If f~ was below
+    f somewhere, curvature is added to that f~ and the step is taken again, shorter.
+
+    The added curvature raa enters p and q equally,
+
+        p = (U - x)^2 (max(df, 0) + raa/R),     q = (x - L)^2 (max(-df, 0) + raa/R),
+
+    which leaves the value and slope at x alone and raises f~ elsewhere by raa d(x_new),
+    where d = sum (U - L)(x_new - x)^2 / ((U - x_new)(x_new - L) R). The closed form for
+    x_new does not change. An accepted step from a feasible design is feasible and lighter.
+    """
+    MAX_TRIES = 10
+
+    def step(self, x, f0, df0, f, df, values, locked=None):
+        """One checked step.
+
+        Parameters
+        ----------
+        f0, df0, f, df :
+            Objective and constraints at x, with gradients, as in update_m.
+        values : function
+            values(x_new) -> (f0, f): the real values at a trial design, scaled the same way.
+        """
+        g = np.vstack([df0, np.atleast_2d(df)])                       # objective first
+        v = np.r_[f0, f]
+        self.asymptotes(x)
+        L, U, R = self.L, self.U, self.xmax - self.xmin
+        raa = np.maximum(0.1*np.abs(g).mean(axis=1)*R, 1e-12)         # Svanberg's starting value
+        up, down = np.maximum(g, 0), np.maximum(-g, 0)
+        for self.tries in range(1, self.MAX_TRIES + 1):
+            p = (U - x)**2*(1.001*up + 0.001*down + raa[:, None]/R)
+            q = (x - L)**2*(0.001*up + 1.001*down + raa[:, None]/R)
+            r = v - np.sum(p/(U - x) + q/(x - L), axis=1)
+            xn = self.solve_subproblem(x, p[0], q[0], p[1:], q[1:], r[1:], locked)
+            promised = r + np.sum(p/(U - xn) + q/(xn - L), axis=1)
+            real = values(xn)
+            real = np.r_[real[0], real[1]]
+            short = real - promised                                   # > 0: too optimistic
+            if (short <= 1e-7*np.maximum(np.abs(v), np.abs(g).sum(axis=1)*1e-3)).all():
+                break
+            d = np.sum((U - L)*(xn - x)**2/((U - xn)*(xn - L)*R))
+            need = np.where(short > 0, 1.1*(raa + short/max(d, 1e-300)), raa)
+            raa = np.minimum(need, 10*raa)
         self.remember(x)
         return xn

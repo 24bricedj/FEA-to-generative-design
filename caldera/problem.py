@@ -175,10 +175,11 @@ class Manufacturing:
 
 @dataclass
 class Settings:
-    """How to optimize. The defaults are the values Phase 10 settled on."""
+    """How to optimize. The defaults are the values Phase 10 settled on, except `move`: it used
+    0.05, but now that every step is checked (mma.GCMMA) 0.1 is safe and quicker."""
     filter_radius: float = None        # mm; None: 3 element sizes
     max_iterations: int = 200
-    move: float = 0.05                 # largest change of the physical density per iteration
+    move: float = 0.1                  # largest change of the physical density per iteration
     beta_max: float = 8.0              # finding 6: 16 oscillates on stress problems
     tolerance: float = 0.01            # stop when no density changes more than this
     penalty: float = 3.0

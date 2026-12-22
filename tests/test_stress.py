@@ -56,8 +56,8 @@ def test_gradient_matches_finite_differences(beam, Emin):
     (_, _, _, dpn_du, direct), u = pnorm(rho, full=True)
     lam = s.solve(dpn_du)
     grad = direct + st.adjoint_term(rho, 3.0, KE, edof, u, lam, Emin)
-    fd = directional_fd(pnorm, rho, d, 1e-5)
-    assert np.isclose(grad @ d, fd, rtol=1e-6)
+    fd = directional_fd(pnorm, rho, d)
+    assert np.isclose(grad @ d, fd, rtol=1e-7)
 
 
 def test_pnorm_is_an_upper_bound_that_tightens(beam):

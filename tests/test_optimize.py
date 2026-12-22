@@ -1,0 +1,116 @@
+"""The loop: designs that meet their limits, honest reports when they do not, safe restarts."""
+import copy
+
+import numpy as np
+from conftest import box_mesh
+
+from caldera.mesh import Mesh
+from caldera.filters import DesignChain, PDEFilter
+from caldera.model import build_model
+from caldera.optimize import optimize, start_design
+from caldera.problem import load_problem
+from caldera.responses import Responses
+from test_model import BEAM
+
+quiet = lambda *a, **k: None
+
+
+def model(**changes):
+    """A 40 x 24 x 4 mm plate, held along its left edge, pulled down in the middle of its
+    right edge. The filter radius is 4 mm, and the loads need members about that wide."""
+    d = copy.deepcopy(BEAM)
+    d["regions"] = {"wall": {"plane": {"normal": "x", "offset": 0}},
+                    "tip": {"all_of": [{"plane": {"normal": "x", "offset": 40}}, {"box": [[39, -1, 8], [41, 5, 16]]}]}}
+    d["load_cases"] = {"down": [{"region": "tip", "force": [0, 0, -100]}]}
+    settings = {"filter_radius": 4.0, **changes.pop("settings", {})}
+    d.update(changes, settings=settings)
+    return build_model(load_problem(d), Mesh(*box_mesh((20, 2, 12), (40, 4, 24))))
+
+
+def test_lightest_plate_that_does_not_yield():
+    m = model(constraints={"max_stress": 14})
+    d = optimize(m, log=quiet)
+    assert d.converged, d.reason
+    assert d.info["peak"]["down"] <= 1.02*14
+    assert d.info["mass"] < 0.6*m.V.sum()*2.7e-3
+    assert d.info["gray"] < 0.35 and d.notes == [] and (d.rho_b[m.keep] == 1).all()
+
+
+def test_stiffest_plate_agrees_with_the_optimality_criteria_method():
+    """The same problem solved by the update from Phases 4 to 7: x <- x sqrt(-dc / (lam dv)),
+    with lam from bisection on the volume. Two unrelated methods, one answer. (Gray designs
+    creep for hundreds of iterations, so both get the same number.)"""
+    n = 80
+    m = model(objective="compliance", constraints={"volume_fraction": 0.4},
+              settings={"beta_max": 1.0, "move": 0.2, "tolerance": 1e-9, "max_iterations": n})
+    d = optimize(m, log=quiet)
+    assert np.isclose(d.info["volume"], 0.4*m.V.sum(), rtol=0.005)
+
+    chain = DesignChain(PDEFilter(m.nodes, m.tets, 4.0), m.keep)
+    r = Responses(m, chain)
+    x = start_design(m)
+    for _ in range(n):
+        e = r.evaluate(x)
+        dv = chain.backward(chain.forward(x)[0], m.V)
+        lo, hi = 1e-9, 1e9
+        while hi/lo > 1 + 1e-8:
+            lam = np.sqrt(lo*hi)
+            step = x*np.sqrt(np.maximum(-e.df0, 0)/(lam*np.maximum(dv, 1e-30)))
+            new = chain.lock(np.clip(step, np.maximum(x - 0.2, 1e-3), np.minimum(x + 0.2, 1)))
+            lo, hi = (lam, hi) if chain.forward(new)[1] @ m.V > 0.4*m.V.sum() else (lo, lam)
+        x = new
+    oc = r.evaluate(x).info["compliance"]["down"]
+    assert 0.97*oc < d.info["compliance"]["down"] < 1.005*oc
+
+
+def test_lightest_plate_that_is_stiff_enough():
+    m = model(constraints={"max_displacement": [{"region": "tip", "direction": "z", "limit": 0.008}]})
+    d = optimize(m, log=quiet)
+    assert d.converged, d.reason
+    assert 0.97*0.008 < d.info["displacement"][0]["down"] <= 1.02*0.008          # the limit is used, not wasted
+
+
+def test_several_limits_at_once():
+    limits = {"max_stress": 14, "max_displacement": [{"region": "tip", "limit": 0.009}], "max_compliance": {"down": 0.8}}
+    m = model(constraints=limits)
+    d = optimize(m, log=quiet)
+    assert d.converged, d.reason
+    assert max(d.info["peak"].values()) <= 1.02*14
+    assert d.info["displacement"][0]["down"] <= 1.02*0.009 and d.info["compliance"]["down"] <= 1.02*0.8
+
+
+def test_a_mesh_too_coarse_for_its_members_gets_a_warning():
+    d = optimize(model(constraints={"max_stress": 100}, settings={"filter_radius": 12.0, "max_iterations": 60}), quick=True, log=quiet)
+    assert any("half-dense" in n and "filter radius (12 mm)" in n for n in d.notes)
+
+
+def test_a_limit_that_cannot_be_met_is_reported_not_hidden():
+    m = model(constraints={"max_stress": 14, "max_mass": 1.5}, settings={"max_iterations": 60})
+    d = optimize(m, log=quiet)
+    assert not d.converged
+    assert "stress down" in d.reason or "mass limit" in d.reason
+
+
+def test_a_restart_continues_exactly(tmp_path):
+    settings = {"max_iterations": 14}
+    limits = {"max_stress": 14}
+    straight = optimize(model(constraints=limits, settings=settings), log=quiet)
+    f = tmp_path/"run.npz"
+    optimize(model(constraints=limits, settings={"max_iterations": 7}), checkpoint=f, log=quiet)
+    resumed = optimize(model(constraints=limits, settings=settings), checkpoint=f, log=quiet)
+    assert len(resumed.history) == 14
+    assert np.allclose(resumed.rho, straight.rho, atol=1e-9)
+
+
+def test_a_checkpoint_of_another_problem_is_not_used(tmp_path):
+    f = tmp_path/"run.npz"
+    optimize(model(constraints={"max_stress": 14}, settings={"max_iterations": 3}), checkpoint=f, log=quiet)
+    said = []
+    optimize(model(constraints={"max_stress": 20}, settings={"max_iterations": 3}), checkpoint=f, log=said.append)
+    assert any("different problem" in str(s) for s in said)
+
+
+def test_quick_mode_is_shorter():
+    full, quick = (optimize(model(constraints={"max_stress": 14}), quick=q, log=quiet) for q in (False, True))
+    assert len(quick.history) < 0.5*len(full.history)
+    assert np.isclose(quick.info["mass"], full.info["mass"], rtol=0.15)

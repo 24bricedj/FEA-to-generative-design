@@ -80,10 +80,14 @@ def bracket_file(tmp_path_factory):
     return f
 
 
-def directional_fd(fun, x, d, h):
-    """Central difference of fun along d: the honest way to check a gradient, because
-    one well-sized number is compared instead of thousands of tiny ones."""
-    return (fun(x + h*d) - fun(x - h*d))/(2*h)
+def directional_fd(fun, x, d, h=1e-3):
+    """Fourth-order central difference of fun along the direction d.
+
+    One number of a healthy size is compared, instead of thousands of tiny ones that drown
+    in round-off (that is why check_stress_grad.py in Phase 9 prints FAIL on fine meshes).
+    The error is of order h^4, so h can be large enough to stay clear of round-off too: on
+    the stress p-norm, h = 1e-3 agrees with the adjoint to 6e-9, and h = 1e-5 only to 4e-6."""
+    return (8*(fun(x + h*d) - fun(x - h*d)) - (fun(x + 2*h*d) - fun(x - 2*h*d)))/(12*h)
 
 
 def write_plate_step(path, size=(40, 20, 10), hole=(20, 10, 5), colour_hole=None):

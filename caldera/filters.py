@@ -105,47 +105,48 @@ class Projection:
 
 
 class DesignChain:
-    """rho -> rho_t -> rho_b, with the locked elements, and the way back.
+    """rho -> rho_t -> rho_b, with the elements that must stay solid, and the way back.
 
     Parameters
     ----------
     filt : PDEFilter
-    keep, void : (ne,) bool arrays
-        Elements that must stay solid or empty.
+    keep : (ne,) bool array
+        Elements that must stay solid.
     lock_physical : bool
-        True (default): locked elements are exactly solid or empty in rho_b, the field
-        the physics sees and the part that gets printed. False: only the design variable
-        is locked, and the filter then blurs the edge of the locked zone. That is what
-        Phases 9 and 10 did; it is needed to reproduce their numbers.
+        True (default): keep elements are exactly solid in rho_b, the field the physics
+        sees and the part that gets printed. False: only the design variable is locked, and
+        the filter then blurs the edge of the solid zone. Phases 9 and 10 did that, so it is
+        needed to reproduce their numbers.
     """
     RHO_MIN = 1e-3
 
-    def __init__(self, filt, keep, void, lock_physical=True, project=True):
-        self.filt, self.keep, self.void = filt, keep, void
-        self.locked = keep | void
-        self.lock_physical = lock_physical
-        self.proj = Projection(1.0) if project else None
+    def __init__(self, filt, keep, lock_physical=True, beta=1.0):
+        self.filt, self.keep, self.lock_physical = filt, keep, lock_physical
+        self.proj = Projection(beta)
 
     def lock(self, rho):
-        """Put the locked elements of a design back where they belong."""
-        rho = rho.copy()
-        rho[self.keep] = 1.0
-        rho[self.void] = self.RHO_MIN
-        return rho
+        """Put the solid zones of a design back."""
+        return np.where(self.keep, 1.0, rho)
 
     def forward(self, rho):
-        """Returns rho_t (filtered) and rho_b (what the physics sees)."""
+        """Returns rho_t (filtered) and rho_b (what the physics sees).
+
+        Where the design jumps from empty to solid within an element or two, the filter
+        overshoots slightly past 0 and 1. A negative density is a negative stiffness, so the
+        overshoot is cut off before the projection."""
         rt = self.filt.forward(rho)
-        rb = self.proj.forward(rt) if self.proj else rt.copy()
+        cut = np.clip(rt, 0.0, 1.0)
+        rb = self.proj.forward(cut) if self.proj else cut
         if self.lock_physical:
             rb[self.keep] = 1.0
-            rb[self.void] = 0.0
         return rt, rb
 
     def backward(self, rt, g):
-        """d(.)/d rho_b -> d(.)/d rho."""
+        """d(.)/d rho_b -> d(.)/d rho, for one gradient (ne,) or several (ne, k)."""
+        each = (slice(None),) + (None,)*(g.ndim - 1)          # match (ne,) arrays to (ne, k)
         if self.lock_physical:
-            g = np.where(self.locked, 0.0, g)        # a locked element cannot move
+            g = np.where(self.keep[each], 0.0, g)             # a locked element cannot move
+        g = g*((rt > -1e-9) & (rt < 1 + 1e-9))[each]         # no slope where the overshoot is cut
         if self.proj:
-            g = self.proj.backward(rt, g)
+            g = g*self.proj.grad(rt)[each]
         return self.filt.backward(g)
