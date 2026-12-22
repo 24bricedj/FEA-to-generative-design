@@ -16,9 +16,11 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.spatial import cKDTree
 
-from .loads import triangle_areas, triangle_normals
+from .loads import fit_cylinder, triangle_areas, triangle_normals
 
 AXES = {"x": (1.0, 0, 0), "y": (0, 1.0, 0), "z": (0, 0, 1.0)}
+COLOURS = {"red": "#ff0000", "green": "#00ff00", "blue": "#0000ff", "yellow": "#ffff00", "cyan": "#00ffff",
+           "magenta": "#ff00ff", "white": "#ffffff", "black": "#000000", "orange": "#ff8000"}
 
 
 class RegionError(ValueError):
@@ -164,6 +166,40 @@ def find_on(region, nodes, faces, tol, max_angle=45.0):
 
 
 # --------------------------------------------------------------------- choosing them
+def find_cylinders(X, faces, axis, max_bend=50.0):
+    """Every round patch whose axis is parallel to `axis`: [(centre, radius, face numbers)].
+
+    Its triangles face roughly away from or toward the axis and turn only a little from one
+    to the next, so: keep those, join neighbours that meet at less than `max_bend` degrees,
+    and fit a cylinder to each connected patch. 50 degrees accepts a hole meshed with as
+    few as 8 facets (45 degrees each) and rejects a hexagon (60)."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    n = triangle_normals(X, faces)
+    side = np.where(np.abs(n @ axis) < 0.35)[0]
+    f = faces[side]
+    edges = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1)
+    owner = np.tile(np.arange(len(f)), 3)
+    order = np.lexsort((edges[:, 1], edges[:, 0]))
+    same = (edges[order][1:] == edges[order][:-1]).all(axis=1)
+    a, b = owner[order][:-1][same], owner[order][1:][same]
+    smooth = np.einsum("ij,ij->i", n[side][a], n[side][b]) > np.cos(np.radians(max_bend))
+    g = coo_matrix((np.ones(smooth.sum()), (a[smooth], b[smooth])), shape=(len(f), len(f)))
+    count, label = connected_components(g, directed=False)
+    found = []
+    for k in range(count):
+        member = side[label == k]
+        turn = n[member] - n[member].mean(axis=0)
+        if len(member) < 6 or np.abs(turn).max() < 0.05:              # a flat patch is not a cylinder
+            continue
+        fit_axis, centre, _ = fit_cylinder(X, faces[member])
+        r = X[np.unique(faces[member])] - centre
+        r = np.linalg.norm(r - np.outer(r @ fit_axis, fit_axis), axis=1)
+        if abs(fit_axis @ axis) > 0.999 and np.ptp(r) < 0.05*r.max():
+            found.append((centre - (centre @ axis)*axis, float(np.median(r)), member))
+    return found
+
+
 def _select_shape(kind, spec, X, faces, tol):
     """Boolean mask over `faces` for one geometric selector."""
     tri = X[faces]
@@ -171,12 +207,18 @@ def _select_shape(kind, spec, X, faces, tol):
     if kind == "cylinder":
         axis = direction(spec.get("axis", "z"))
         centres = spec.get("centers", [spec["center"]] if "center" in spec else None)
-        if centres is None:
-            raise RegionError("a cylinder needs center: [x, y, z] or centers: [[...], ...]")
         lo, hi = spec.get("range", (-np.inf, np.inf))
         along = centre @ axis
         mask = np.zeros(len(faces), bool)
-        for c in centres:
+        if centres is None:                             # only the radius is known: look for it
+            seen = find_cylinders(X, faces, axis)
+            for _, r, member in seen:
+                mask[member] |= abs(r - spec["radius"]) < max(0.01*spec["radius"], tol)
+            if not mask.any():
+                radii = sorted({round(r, 2) for _, r, _ in seen})
+                raise RegionError(f"no cylinder of radius {spec['radius']:g} along {np.round(axis, 3).tolist()}; "
+                                  f"radii found in that direction: {radii or 'none'}")
+        for c in centres or []:
             c = np.asarray(c, float)
             if c.shape == (2,):                         # two numbers: skip the axis coordinate
                 c = np.insert(c, int(np.argmax(np.abs(axis))), 0.0)
@@ -194,7 +236,7 @@ def _select_shape(kind, spec, X, faces, tol):
     if kind == "sphere":
         return (np.linalg.norm(tri - np.asarray(spec["center"], float), axis=2)
                 <= spec["radius"] + tol).all(axis=1)
-    raise RegionError(f"unknown selector {kind!r}: use group, cylinder, plane, box, sphere or all_of")
+    raise RegionError(f"unknown selector {kind!r}: use group, color, cylinder, plane, box, sphere or all_of")
 
 
 def select(name, spec, mesh, faces, tol=None):
@@ -222,6 +264,15 @@ def select(name, spec, mesh, faces, tol=None):
         (kind, arg), = s.items()
         if kind == "all_of":
             return np.logical_and.reduce([mask_of(k) for k in arg])
+        if kind == "color":
+            code = ("#{:02x}{:02x}{:02x}".format(*arg) if isinstance(arg, (list, tuple))
+                    else COLOURS.get(str(arg).lower(), str(arg).lower()))
+            if code not in mesh.face_groups:
+                have = [k for k in mesh.face_groups if k.startswith("#")]
+                names = [next((n for n, c in COLOURS.items() if c == k), k) for k in have]
+                raise RegionError(f"region {name!r}: no face of the part has the color {arg!r}. "
+                                  f"Colors in the file: {', '.join(names) or 'none'}")
+            kind, arg = "group", code
         if kind == "group":
             if arg in mesh.face_groups:
                 key = {tuple(f) for f in np.sort(mesh.face_groups[arg], axis=1).tolist()}
@@ -231,13 +282,15 @@ def select(name, spec, mesh, faces, tol=None):
                 inside = np.zeros(len(X), bool)
                 inside[mesh.node_groups[arg]] = True
                 return inside[faces].all(axis=1)
-            have = sorted(set(mesh.face_groups) | set(mesh.node_groups))
+            have = sorted(k for k in set(mesh.face_groups) | set(mesh.node_groups) if not k.startswith("#"))
             raise RegionError(f"region {name!r}: the mesh has no surface group {arg!r}. It has: "
                               f"{', '.join(have) or 'none'}")
         try:
             return _select_shape(kind, arg, X, faces, tol)
         except KeyError as err:
             raise RegionError(f"region {name!r}: the {kind} selector needs {err}") from err
+        except RegionError as err:
+            raise RegionError(f"region {name!r}: {err}") from err
 
     found = faces[mask_of(spec)]
     if len(found) == 0:

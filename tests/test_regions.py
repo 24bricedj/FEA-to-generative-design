@@ -104,3 +104,11 @@ def test_a_region_that_was_cut_away_is_reported():
     region = Region("top", top, np.unique(top), X[top])
     with pytest.raises(RegionError, match="'top'.*can be found"):
         find_on(region, X*[1, 1, 0.8], F, tol=0.1)
+
+
+def test_a_hexagonal_hole_is_not_round():
+    from caldera.regions import find_cylinders
+    z = np.array([0.0, 0, 1])
+    round_hole, hexagon = tube_faces(radius=3.0, n=8, m=4), tube_faces(radius=3.0, n=6, m=4)
+    assert [round(r, 6) for _, r, _ in find_cylinders(*round_hole, z)] == [3.0]
+    assert find_cylinders(*hexagon, z) == []

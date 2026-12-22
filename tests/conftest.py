@@ -84,3 +84,41 @@ def directional_fd(fun, x, d, h):
     """Central difference of fun along d: the honest way to check a gradient, because
     one well-sized number is compared instead of thousands of tiny ones."""
     return (fun(x + h*d) - fun(x - h*d))/(2*h)
+
+
+def write_plate_step(path, size=(40, 20, 10), hole=(20, 10, 5), colour_hole=None):
+    """A plate with a round hole along z, as a STEP file. Gmsh cannot write colours, so for
+    `colour_hole` = (r, g, b) the STEP records for a coloured face are added by hand."""
+    import re
+    import gmsh
+    from contextlib import redirect_stdout
+    from io import StringIO
+    gmsh.initialize()
+    gmsh.option.setNumber("General.Terminal", 0)
+    occ = gmsh.model.occ
+    plate = occ.addBox(0, 0, 0, *size)
+    drill = occ.addCylinder(hole[0], hole[1], 0, 0, 0, size[2], hole[2])
+    occ.cut([(3, plate)], [(3, drill)])
+    occ.synchronize()
+    with redirect_stdout(StringIO()):
+        gmsh.write(str(path))
+    gmsh.finalize()
+    if colour_hole:
+        text = Path(path).read_text()
+        flat = re.sub(r"\n\s*", "", text.split("DATA;")[1])
+        surface = re.search(r"(#\d+)\s*=\s*CYLINDRICAL_SURFACE", flat)[1]
+        face = re.search(rf"(#\d+)\s*=\s*ADVANCED_FACE\([^;]*{surface}\s*,", flat)[1]
+        context = re.search(r"(#\d+)\s*=\s*\(\s*GEOMETRIC_REPRESENTATION_CONTEXT", flat)[1]
+        r, g, b = (c/255 for c in colour_hole)
+        extra = f"""#90001 = COLOUR_RGB('',{r:.6f},{g:.6f},{b:.6f});
+#90002 = FILL_AREA_STYLE_COLOUR('',#90001);
+#90003 = FILL_AREA_STYLE('',(#90002));
+#90004 = SURFACE_STYLE_FILL_AREA(#90003);
+#90005 = SURFACE_SIDE_STYLE('',(#90004));
+#90006 = SURFACE_STYLE_USAGE(.BOTH.,#90005);
+#90007 = PRESENTATION_STYLE_ASSIGNMENT((#90006));
+#90008 = STYLED_ITEM('color',(#90007),{face});
+#90009 = MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(#90008),{context});
+"""
+        head, tail = text.rsplit("ENDSEC;", 1)
+        Path(path).write_text(head + extra + "ENDSEC;" + tail)
