@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "caldera"
+version = "0.1.0"
+description = "Loads, supports and a design space in; a printable part with a verified peak stress out"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.12",
+    "meshio>=5.3.5",
+    "gmsh>=4.11,<5",          # Gmsh 5 writes .msh files that meshio cannot read yet
+    "pyamg>=5.0",
+    "pypardiso>=0.4.6; platform_machine == 'AMD64' or platform_machine == 'x86_64'",
+    "pyvista>=0.43",
+    "tetgen>=0.6.5",
+    "pyacvd>=0.3",
+    "pymeshfix>=0.17",
+    "PyYAML>=6",
+    "psutil>=5.9",
+    "matplotlib>=3.8",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-xdist>=3.5", "trimesh>=4"]
+
+[project.scripts]
+caldera = "caldera.__main__:main"
+
+[tool.setuptools]
+packages = ["caldera"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not slow'"
+markers = ["slow: GE results and full optimization runs (needs licensed data; minutes, not seconds)"]
+filterwarnings = ["ignore::RuntimeWarning:meshio"]

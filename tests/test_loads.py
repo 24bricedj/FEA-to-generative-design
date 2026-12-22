@@ -1,0 +1,118 @@
+"""Loads add up to what was asked for, and supports are checked for loose motions."""
+import numpy as np
+import pytest
+from conftest import box_mesh, tube_faces
+
+from caldera import loads
+from caldera.mesh import boundary_faces
+
+
+def resultant(X, F, about):
+    f = F.reshape(-1, 3)
+    return f.sum(axis=0), np.cross(X - about, f).sum(axis=0)
+
+
+def test_originals_are_unchanged():
+    from fem3d_solve import surface_load
+    from validate_566 import rbe3_force, rbe3_moment_z
+    X, T = box_mesh(jitter=0.1)
+    faces, _ = boundary_faces(T)
+    n, ids = 3*len(X), np.array([3, 8, 21, 40, 41])
+    assert np.allclose(loads.surface_load(X, faces, n, 1, 5.0), surface_load(X, faces, n, 1, 5.0))
+    assert np.allclose(loads.rbe3_force(X, ids, n, (1, 2, 3)), rbe3_force(X, ids, n, (1, 2, 3)))
+    assert np.allclose(loads.rbe3_moment_z(X, ids, n, 7.0), rbe3_moment_z(X, ids, n, 7.0))
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+def test_spread_load_delivers_exactly_the_force_and_moment_asked_for(weighted):
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(40, 3))*[5, 2, 1] + [100, -30, 7]
+    ids = np.arange(5, 31)
+    w = rng.uniform(0.1, 2, len(ids)) if weighted else None
+    centre = X[ids].mean(axis=0) if w is None else (w[:, None]*X[ids]).sum(axis=0)/w.sum()
+    want_F, want_M = np.array([3.0, -8.0, 2.0]), np.array([40.0, 7.0, -25.0])
+    got_F, got_M = resultant(X, loads.spread_load(X, ids, 120, want_F, want_M, w), centre)
+    assert np.allclose(got_F, want_F) and np.allclose(got_M, want_M)
+
+
+def test_spread_load_contains_the_phase8_formulas():
+    X, F = tube_faces(radius=9.55, length=8.0)                # a round, symmetric group
+    ids, n = np.unique(F), 3*len(X)
+    assert np.allclose(loads.spread_load(X, ids, n, (1, 2, 3)), loads.rbe3_force(X, ids, n, (1, 2, 3)))
+    assert np.allclose(loads.spread_load(X, ids, n, moment=(0, 0, 9)), loads.rbe3_moment_z(X, ids, n, 9.0))
+
+
+def test_phase8_moment_formula_adds_a_stray_moment_on_a_lopsided_group():
+    """Why spread_load exists. On the GE winner this was the 1.93% torsion mismatch."""
+    X = np.random.default_rng(3).normal(size=(30, 3))*[5, 2, 4]
+    ids, n = np.arange(30), 90
+    _, M_old = resultant(X, loads.rbe3_moment_z(X, ids, n, 1.0), X.mean(axis=0))
+    _, M_new = resultant(X, loads.spread_load(X, ids, n, moment=(0, 0, 1.0)), X.mean(axis=0))
+    assert np.abs(M_old[:2]).max() > 1e-3
+    assert np.allclose(M_new, [0, 0, 1])
+
+
+def test_a_moment_about_a_line_of_nodes_is_refused():
+    X = np.column_stack([np.linspace(0, 5, 9), np.zeros(9), np.zeros(9)])
+    with pytest.raises(ValueError, match="lever arm"):
+        loads.spread_load(X, np.arange(9), 27, moment=(1.0, 0, 0))
+
+
+def test_area_weights_make_the_load_independent_of_mesh_grading():
+    X, T = box_mesh((6, 3, 3), (6, 3, 3))
+    X[:, 1] = 3*(X[:, 1]/3)**2                                 # crowd nodes toward y = 0
+    faces, _ = boundary_faces(T)
+    top = faces[(X[faces][:, :, 2] > 3 - 1e-9).all(axis=1)]
+    ids = np.unique(top)
+    even = loads.spread_load(X, ids, 3*len(X), (0, 0, 1.0), weights=loads.nodal_areas(X, top)[ids])
+    _, M = resultant(X, even, np.array([3.0, 1.5, 3.0]))
+    assert np.allclose(M, 0, atol=1e-12)                       # acts at the face's centre
+    _, M = resultant(X, loads.spread_load(X, ids, 3*len(X), (0, 0, 1.0)), np.array([3.0, 1.5, 3.0]))
+    assert abs(M[0]) > 0.1                                     # equal shares do not
+
+
+def test_fit_cylinder_in_any_direction():
+    axis, centre = np.array([1.0, 2.0, -0.5]), np.array([10.0, -4.0, 3.0])
+    X, F = tube_faces(radius=2.5, length=7.0, axis=axis, centre=centre, n=96)
+    a, c, r = loads.fit_cylinder(X, F)
+    assert np.isclose(abs(a @ axis)/np.linalg.norm(axis), 1, atol=1e-10)
+    assert np.linalg.norm(np.cross(c - centre, a)) < 1e-8       # c is on the axis
+    assert np.isclose(r, 2.5, rtol=1e-3)                        # flat facets sit slightly inside
+
+
+def test_bearing_load_matches_phase7_pin_load():
+    from optimize_bracket import pin_load
+    X, F = tube_faces(radius=0.15, length=2.0, centre=(2.0, 1.1, 1.0), n=40)
+    for d in [(0, 1, 0), (0.6, -0.8, 0)]:
+        ours = loads.bearing_load(X, F, 3*len(X), 7.0*np.array(d))
+        theirs = pin_load(X, F, 3*len(X), d, 7.0, np.array([2.0, 1.1, 0.0]))
+        assert np.allclose(ours, theirs, atol=1e-12)
+
+
+def test_bearing_load_along_the_hole_is_refused():
+    X, F = tube_faces()
+    with pytest.raises(ValueError, match="perpendicular"):
+        loads.bearing_load(X, F, 3*len(X), (0, 0, 1.0))
+
+
+def test_pressure_pushes_into_the_part():
+    X, T = box_mesh()
+    faces, _ = boundary_faces(T)
+    top = faces[(X[faces][:, :, 2] > 3 - 1e-9).all(axis=1)]
+    F, _ = resultant(X, loads.pressure_load(X, top, 3*len(X), 2.0), 0)
+    assert np.allclose(F, [0, 0, -2.0*12.0])                    # 4 x 3 mm face, pushed down
+    F, M = resultant(X, loads.pressure_load(X, faces, 3*len(X), 2.0), X.mean(axis=0))
+    assert np.allclose(F, 0, atol=1e-10) and np.allclose(M, 0, atol=1e-10)
+
+
+def test_free_motions_are_named():
+    X, _ = box_mesh()
+    base = np.where(X[:, 2] < 1e-9)[0]
+    xyz = (3*base[:, None] + np.arange(3)).ravel()
+    assert loads.free_motions(X, xyz) == []
+    assert len(loads.free_motions(X, np.array([], int))) == 6
+    assert sorted(loads.free_motions(X, 3*base + 2)) == ["rotating about z", "sliding along x", "sliding along y"]
+    one_node = loads.free_motions(X, np.array([0, 1, 2]))
+    assert sorted(one_node) == ["rotating about x", "rotating about y", "rotating about z"]
+    edge = np.where((X[:, 0] < 1e-9) & (X[:, 2] < 1e-9))[0]      # a hinge along y
+    assert loads.free_motions(X, (3*edge[:, None] + np.arange(3)).ravel()) == ["rotating about y"]
