@@ -1,0 +1,273 @@
+# Learning notes: the new math in `caldera/`
+
+In the phase folders the math came first and the code second. For the package it was the other
+way round. This file lists every piece of math that is new, so it can still be derived by hand:
+what it does, what to derive, a hint or two, and where it lives. The full derivations are in
+`LEARNING_SOLUTIONS.md`. Try first, then compare.
+
+What was moved over from the phases without a change (element stiffness, stress measure and its
+adjoint, Heaviside projection, PDE filter, asymptotes) is not repeated here. The header of each
+module says which function comes from which phase.
+
+| | Topic | Worth doing first because |
+|---|---|---|
+| 1 | A force and a moment on any set of nodes | it explains the 1.93% torsion mismatch of Phase 8 |
+| 2 | Several constraints at once | it is the step from Phase 9's bisection to a general optimizer |
+| 3 | Checked steps | it explains why the design no longer jumps over the stress limit |
+| 4 | A limit on a displacement | it is the adjoint method in its simplest form |
+| 5 | Which rigid motions are still free | |
+| 6 | Why linear tets are too stiff in a thin wall | it is the reason the verifier of Phases 8 and 10 can read low |
+| 7 | A quadratic tet from the linear one | |
+| 8 | Multigrid on meshes that contain each other | |
+| 9 | How much energy a mesh misses | |
+| 10 | Closing a gap | |
+| 11 | How thick is a wall? | it is the check behind "printable" |
+| 12 | How wide is a gap? | |
+| 13 | A normal at a node | |
+| 14 | Curved triangles | |
+
+---
+
+## 1. A force and a moment on any set of nodes
+
+**What it does.** Phase 8 shares a force equally over the pin's nodes and a torque about z by the
+bolt-group formula. `spread_load` does the same for any force and any moment on any nodes, also
+when they are not balanced around the axis.
+
+**Derive.** Find nodal forces f_i with `sum f_i = F` and `sum r_i x f_i = M` that keep
+`sum |f_i|^2 / w_i` as small as possible. Then show that `rbe3_moment_z` is the special case in
+which the group's products of inertia are zero, and work out which stray moment it adds when they
+are not.
+
+**Hints.**
+- Use one Lagrange multiplier for the force (a vector) and one for the moment (a vector).
+- `omega . (r x f) = f . (omega x r)`, and `r x (omega x r) = |r|^2 omega - r (r . omega)`.
+
+**Where.** `caldera/loads.py`: `spread_load`. Tests: `test_spread_load_contains_the_phase8_formulas`,
+`test_phase8_moment_formula_adds_a_stray_moment_on_a_lopsided_group`.
+
+## 2. Several constraints at once
+
+**What it does.** With one constraint, Phase 9 finds the multiplier by bisection. With several, one
+multiplier changes what the others should be, so they have to be found together. `MMAMulti`
+maximizes the dual function W(lam) with Newton's method. The closed form for x stays the same.
+
+**Derive.**
+1. The minimizer x(lam) of the approximate Lagrangian (this is Phase 9's formula again).
+2. The slope of W: `dW/dlam_i = f_i~(x(lam))`. Why does the change of x with lam not appear?
+3. The second derivatives of W, and why variables at a bound do not contribute.
+4. Why a slack `y_i` with the price `c y_i + y_i^2/2` keeps lam_i near c when no design in reach
+   can satisfy the constraint.
+
+**Hints.**
+- For 2: x(lam) is a minimizer. What is the derivative of the Lagrangian with respect to x there?
+- For 3: differentiate the condition `dL/dx_j = 0` with respect to lam_k.
+- Count the unknowns: 390,000 densities, but only one multiplier per constraint.
+
+**Where.** `caldera/mma.py`: `MMAMulti.solve_subproblem`. Tests:
+`test_one_constraint_gives_the_same_step_as_bisection`, `test_several_constraints_solve_the_subproblem_exactly`.
+
+## 3. Checked steps (GCMMA)
+
+**What it does.** An MMA step only trusts an approximation. For stress it is often too optimistic:
+the step lands over the limit, the next one repairs that with extra material, and the design
+wanders. `GCMMA` compares the promise with the real values. Where the promise was too good, it adds
+curvature to that approximation and takes the step again.
+
+**Derive.**
+1. If every approximation lies above the real function at the new design, and the old design is
+   feasible, then the new design is feasible and no heavier. (Three lines.)
+2. Adding `raa/R` to both slopes in p and q changes neither value nor slope at x, and raises the
+   approximation elsewhere by `raa d`, with
+   `d = sum (U - L)(x_new - x)^2 / ((U - x_new)(x_new - L) R)`.
+3. How large raa must be for the approximation to reach the real value.
+
+**Hint.** For 2, write `a = U - x`, `b = x - L`, `e = x_new - x` and bring
+`a^2/(a - e) + b^2/(b + e) - a - b` over one denominator. Almost everything cancels.
+
+**Where.** `caldera/mma.py`: `GCMMA.step`. Tests: `test_gcmma_only_ever_improves_a_feasible_design`,
+`test_plain_mma_breaks_the_limit_on_the_same_problem`.
+
+## 4. A limit on a displacement
+
+**What it does.** "The pin may move by at most 0.5 mm" becomes a constraint with a gradient for
+every element, for one extra solve per load case.
+
+**Derive.** The displacement of a region is `g = L^T u`, where L averages over its nodes. Show that
+`dg/drho_e = -E'(rho_e) lam_e^T K_e u_e` with `K lam = L`. Then show that compliance is the case in
+which lam is u itself, so that it needs no extra solve.
+
+**Hints.**
+- Add `lam^T (F - K u)`, which is zero, and choose lam so that `du/drho` drops out.
+- lam has a meaning you can picture: the displacements under a unit force on that region.
+
+**Where.** `caldera/responses.py`: `Responses.evaluate`. Test: `test_every_gradient_matches_finite_differences`.
+
+## 5. Which rigid motions are still free
+
+**What it does.** A part that is not held gives a singular stiffness matrix, and an error message
+nobody understands. `free_motions` says "free to rotate about y" before anything is solved.
+
+**Derive.** Write the six rigid motions as columns of a matrix B (3n x 6). Show that a combination v
+is free exactly when `B_held v = 0`, B_held being the rows of the held degrees of freedom. Then show
+that `B_held = Q R` has the same null space as the 6 x 6 matrix R.
+
+**Hint.** The full singular value decomposition of B_held also returns a square matrix with one row
+per held degree of freedom. How many GB is that for 45,000 of them?
+
+**Where.** `caldera/loads.py`: `free_motions`. Tests: `test_free_motions_are_named`,
+`test_free_motions_needs_little_memory`.
+
+## 6. Why linear tets are too stiff in a thin wall
+
+**What it does.** This is the reason the verifier now solves the whole part with quadratic tets. In a
+wall that is two elements thick, linear ones bend too little. The ball that is cut out for the fine
+meshes is then held at displacements that are too small, and its stress settles on a value that is
+far too low.
+
+**Derive.** Take a strip of thickness t in pure bending with zero Poisson's ratio,
+`u = k x z`, `w = -k x^2/2`. Cut it into n layers of right triangles with legs a (along x) and
+b = t/n (through the thickness), and interpolate the exact displacements linearly on each triangle.
+1. Which strains does one triangle report, compared with the exact ones?
+2. Show that the energy is too large by the factor `1 + 2/n^2 + 3 (G/E) (a/t)^2`.
+3. Why can the finite element solution not be stiffer than that, and why is it a little softer?
+4. Why is a quadratic element exact here?
+
+**Hints.**
+- On the triangle (0, z0), (a, z0), (0, z0 + b), work out the three corner values first.
+- The layers sample z^2 like the trapezoidal rule.
+
+**Check yourself.** For square cells and G/E = 1/2 the formula gives 1.88, 1.22 and 1.05 for 2, 4
+and 8 layers. The error falls with 1/n^2. On a plate with a hole the package measured 1.53, 1.13
+and 1.034, the same 1/n^2.
+
+**Where.** `caldera/element.py`: `quadratic_stiffness`; `caldera/verify.py`: `WholePart`. Tests:
+`test_quadratic_tets_bend_exactly_and_linear_ones_do_not`, `test_a_thin_wall_in_bending`.
+
+## 7. A quadratic tet from the linear one
+
+**What it does.** The 30 x 30 stiffness of a quadratic tet is put together from the 3 x 3 blocks of the
+linear one that Phase 7 already computes. No new B matrix is needed.
+
+**Derive.** With the linear shape functions L_1..L_4, the quadratic ones are `L_a (2 L_a - 1)` at the
+corners and `4 L_i L_j` on the edges.
+1. Their gradients, as combinations of the four constant gradients of the linear tet.
+2. The stiffness block between nodes a and b as a sum over blocks of the linear stiffness.
+3. The factors in closed form.
+
+**Hints.**
+- The integral of `L_i L_j` over a tet is V/20 for i != j and V/10 for i = j. That of L_i is V/4.
+- Check: two corners a and b get 0.6 K_aa if they are the same, and -0.2 K_ab if not.
+
+**Where.** `caldera/element.py`: `quadratic_slopes`, `quadratic_table`, `quadratic_stiffness`. Test:
+`test_quadratic_stiffness_has_exactly_six_free_motions`.
+
+## 8. Multigrid on meshes that contain each other
+
+**What it does.** Splitting every tet into 8 makes 8 times the elements. A direct solver takes far more
+than 8 times as long on a solid lump. `NestedSolver` uses the coarser mesh, which is already solved,
+as the main step for the finer one.
+
+**Derive.**
+1. For a chain of n linear bar elements, the eigenvalues of `D^-1 K` (D = diagonal of K). Which errors does
+   a damped Jacobi step remove quickly, and which does it hardly touch?
+2. Let P give each new node the mean of its two ends. Show that `P^T K_fine P = K_coarse` exactly.
+3. Of all corrections `P d`, show that the one with `K_coarse d = P^T r` leaves the least energy in the error.
+
+**Hints.**
+- For 1, try `u_j = sin(j theta)`.
+- For 2, no algebra is needed: a function that is linear on the big tet is also one on the 8 small ones.
+  What does that say about its energy?
+
+**Where.** `caldera/solver.py`: `NestedSolver`. Tests: `test_nested_multigrid_matches_the_direct_solver`,
+`test_nested_multigrid_needs_no_more_steps_on_a_finer_mesh`.
+
+## 9. How much energy a mesh misses
+
+**What it does.** The report says by how much the model of the whole part is too stiff. The true answer is
+not known, so it has to be estimated from the solution itself.
+
+**Derive.** For given loads and exact displacements u, let u_h be the finite element solution. Show that
+the compliance is too low by exactly the energy of the error: `C - C_h = a(u - u_h, u - u_h)`, where
+`a(v, w)` is the integral of `eps(v) . D eps(w)`. Then replace the unknown stress by the one
+averaged at the nodes, and integrate the difference over a tet in which it is linear.
+
+**Hint.** `a(u, v) = F . v` and `a(u_h, v) = F . v` for every v in the finite element space. Subtract.
+
+**Where.** `caldera/verify.py`: `WholePart._error_energy`. The idea is by Zienkiewicz and Zhu (1987).
+
+## 10. Closing a gap
+
+**What it does.** A gap that is too narrow to get powder out of, or a pinhole, is filled. Everything else
+stays as it is. With a signed distance field this takes two steps: grow the solid by r, then shrink
+it by r.
+
+**Derive.** Show that a point is filled exactly when no ball of radius r that covers it is free of solid. What
+happens to a slot of width 2.1 r, to one of width 1.9 r, and to an inside corner?
+
+**Hint.** After growing, the centre of a free ball lies outside the grown solid. How far from there does
+shrinking reach?
+
+**Where.** `caldera/surface.py`: `close_gaps`. Tests: `test_closing_fills_a_pinhole_and_leaves_everything_else_alone`,
+`test_closing_rounds_an_inside_corner_with_its_radius`.
+
+## 11. How thick is a wall?
+
+**What it does.** The thickness at a place is the diameter of the ball that touches both sides there. That works
+for flat walls, wedges and rods alike.
+
+**Derive.**
+1. A ball touches one surface at a (direction out of the material: n_a) and another at b (n_b). Show that its
+   radius is `r = |b - a| / |n_b - n_a|`. Check it for a flat wall and for a round rod.
+2. The ball touches a triangle at p and the plane of another triangle, which contains q. Show that
+   `r = (q - p) . n_q / (1 - n_p . n_q)`.
+
+**Hints.**
+- Write the centre of the ball twice, once from each side.
+- Why is the straight way through the material not good enough? Look at a point near a sharp edge.
+
+**Where.** `caldera/surface.py`: `find_walls` (on a grid, to repair walls); `caldera/part.py`: `thin_walls` (on the
+finished triangles, to check them). Tests: `test_a_thin_rod_becomes_a_rod_of_the_right_diameter`,
+`test_the_rounded_end_of_a_wall_is_as_thick_as_the_wall`.
+
+## 12. How wide is a gap?
+
+**What it does.** The width of a gap at a point is the diameter of the widest free ball that covers the point. It is not
+the distance between the two sides.
+
+**Derive.** Two round tips of radius R face each other at a distance g. Show that the widest free ball that covers
+the point in the middle has the diameter `g + g^2/(4R)`. What does that mean for blunt tips, and for sharp ones?
+
+**Hint.** Move the ball sideways, away from the middle. It gets larger, but it must still cover the point.
+
+**Where.** `caldera/part.py`: `room`. Test: `test_the_room_between_two_tips_is_wider_than_their_distance`.
+
+## 13. A normal at a node
+
+**What it does.** A node of a triangulated surface belongs to several flat triangles with different normals. `corner_normals`
+averages them with weights that give the exact normal on a sphere, however uneven the triangles are.
+
+**Derive.** Put the node at the origin and let v_1, v_2, ... be its neighbours, all on a sphere. Show that
+`sum (v_i x v_i+1) / (|v_i|^2 |v_i+1|^2)` points along the sphere's normal at the node.
+
+**Hints.**
+- Show first that `v . n = -|v|^2/(2R)` for every point v on the sphere.
+- Then look at the points `v/|v|^2`. In which surface do they all lie?
+
+**Where.** `caldera/curved.py`: `corner_normals`. The formula is by Max (1999).
+
+## 14. Curved triangles
+
+**What it does.** When triangles are split, the new nodes should lie on the real, curved surface. There may be no
+CAD file to ask, so the surface is rebuilt from the corners and their normals.
+
+**Derive.** An edge of length c runs between two points of a circle with radius R.
+1. The middle of the straight edge is about `c^2/(8R)` too deep.
+2. Make the edge a cubic curve whose control points are moved into the tangent planes at its two ends. Show that
+   it is still too deep, but only by the share `3/16 (c/R)^2` of that.
+
+**Hint.** For 2, use the half angle `alpha` with `c = 2 R sin(alpha)`, find the height of the middle in closed form, and only
+then expand in alpha. The terms with alpha^2 cancel.
+
+**Where.** `caldera/curved.py`: `Curved`. Tests: `test_new_surface_nodes_land_on_the_curved_surface`,
+`test_the_rim_of_a_round_bar_follows_the_circle`. The patches are by Vlachos and others (2001).
