@@ -1,0 +1,90 @@
+"""
+The GE bracket through the package, against Phase 10's own code on the same mesh and design.
+
+The geometry is licensed and not in the repository, so these tests only run on a computer that has it:
+
+    pytest -m slow tests/test_ge.py          (2 minutes, 6 GB)
+
+The reference numbers were computed with phase10-printability/ge_joint.py (setup and stress_pnorm, its
+solver at a tolerance of 1e-10) for the stored design ge_jk1_rho.npy.
+"""
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+from scipy.spatial import cKDTree
+from validate_566 import rbe3_moment_z
+
+from caldera.filters import DesignChain, PDEFilter
+from caldera.geometry import load_geometry
+from caldera.model import build_model
+from caldera.problem import load_problem
+from caldera.responses import Responses
+
+ROOT = Path(__file__).parents[1]
+MESH, DESIGN = ROOT/"phase8-ge-benchmark"/"ge_envelope_ref1.msh", ROOT/"phase10-printability"/"ge_jk1_rho.npy"
+pytestmark = [pytest.mark.slow, pytest.mark.skipif(not (MESH.exists() and DESIGN.exists()), reason="needs the licensed GE data")]
+
+
+@pytest.fixture(scope="module")
+def ge():
+    p = load_problem(ROOT/"examples"/"ge_bracket.yaml")
+    m = build_model(p, load_geometry(p.geometry, p.regions))
+    return m, PDEFilter(m.nodes, m.tets, 7.5)
+
+
+def evaluate(m, pde, lock, gradients=False):
+    rho = np.load(DESIGN)
+    rho[m.keep] = 1.0
+    r = Responses(m, DesignChain(pde, m.keep, lock_physical=lock, beta=8.0))
+    return r.evaluate(rho, gradients=gradients), r
+
+
+def test_phase_10s_inputs_give_phase_10s_numbers(ge):
+    """The same supports, loads, solid zones and stress zones as ge_joint.py: then the combined p-norm
+    of all cases, its gradient, every peak and the mass have to agree."""
+    m, pde = ge
+    X, c, bolt, pin = m.nodes, m.mesh.centroids, m.mesh.node_groups["bolt"], m.regions["pin"].nodes
+    d_bolt, d_pin = cKDTree(X[bolt]).query(c)[0], cKDTree(X[pin]).query(c)[0]
+    keep = np.zeros(len(m.tets), bool)
+    keep[m.mesh.tet_groups["keep"]] = True
+    keep |= d_bolt <= 3
+    free = ~keep & (d_pin > 3)
+    far, joint = np.where(free & (d_bolt > 10))[0], np.where(free & (d_bolt <= 10))[0]
+    assert (len(far), len(joint), keep.sum()) == (222558, 101343, 66767)
+    F = m.F.copy()
+    F[:, 3] = rbe3_moment_z(X, pin, 3*len(X), 5000*4.4482216152605*25.4)
+    theirs = replace(m, F=F, keep=keep, fixed=np.unique(3*bolt[:, None] + np.arange(3)), measured=np.r_[far, joint],
+                     weight=np.r_[np.ones(len(far)), np.full(len(joint), 706/600)])
+
+    e, r = evaluate(theirs, pde, lock=False, gradients=True)
+    norm = np.array([706*(f + 1)/k for f, k in zip(e.f, r.correction)])            # one per load case
+    total = (norm**8).sum()**(1/8)
+    slope = np.array([706*g/k for g, k in zip(e.df, r.correction)])
+    way = np.random.default_rng(0).standard_normal(len(m.tets))
+    way[keep] = 0
+    assert np.isclose(total, 1592.1701439, rtol=1e-6)
+    assert np.isclose((norm/total)**7 @ slope @ way, -22.1146149, rtol=1e-5)
+    assert np.allclose(list(e.info["peak"].values()), [706.30, 701.64, 657.28, 678.45], atol=0.05)
+    assert np.isclose(e.info["mass"], 252.99, atol=0.01)
+
+
+def test_the_problem_file_differs_in_ways_that_are_known(ge):
+    """examples/ge_bracket.yaml is not a copy of ge_joint.py. For the same design it gives 257.9 g instead
+    of 253.0 and lower peaks, because the solid zones are really solid here (Phase 10 filtered them, so
+    their rims were half-dense). Three more differences change the peaks by less than 1%:
+
+      - the torque has no stray moment (1.7% in Phase 8's formula)
+      - bolts are held on the outside surface only. In Phase 8's mesh, two of the four are also held on
+        an inner wall 8 mm from the axis, which the match by colour picked up
+      - stress is also read in the parts of the solid rings that are more than 3 mm from bolts and pin
+    """
+    m, pde = ge
+    bolt, pin = m.mesh.node_groups["bolt"], m.regions["pin"].nodes
+    assert len(m.regions["bolts"].nodes) == 2741 and len(bolt) == 3605
+    torque = np.cross(m.nodes[pin] - m.nodes[pin].mean(axis=0), m.F[:, 3].reshape(-1, 3)[pin]).sum(axis=0)
+    assert np.allclose(torque, [0, 0, 564924], atol=1)
+    e, _ = evaluate(m, pde, lock=True)
+    assert np.isclose(e.info["mass"], 257.87, atol=0.02)
+    assert np.allclose(list(e.info["peak"].values()), [680.2, 687.3, 655.8, 650.9], atol=0.5)

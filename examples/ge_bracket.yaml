@@ -14,6 +14,7 @@ regions:
 keep:
   - {group: keep}                         # the rings and lugs that were meshed as their own volume
   - {around: bolts, thickness: 3}         # rule A1: the zone where stress is not measured stays solid
+  - {around: pin, thickness: 3}           # the same at the pin: a thin skin of the lug lies outside the ring
 
 supports: [{region: bolts, fix: xyz}]
 load_cases:                               # equal: every pin node takes the same share, as OptiStruct's RBE3 does
