@@ -173,14 +173,23 @@ as the main step for the finer one.
    a damped Jacobi step remove quickly, and which does it hardly touch?
 2. Let P give each new node the mean of its two ends. Show that `P^T K_fine P = K_coarse` exactly.
 3. Of all corrections `P d`, show that the one with `K_coarse d = P^T r` leaves the least energy in the error.
+4. The smoother needs the largest eigenvalue of `D^-1 K` (D = the 3 x 3 diagonal blocks). Show that it is never
+   more than the number of nodes of an element.
+5. One flat tet gave an eigenvalue of 3.33, and the smoother believed 2.75. By how much does a smoothing step
+   multiply that part of the error? What does conjugate gradients make of it?
+6. Twelve products `D^-1 K x` can be used in two ways: keep only the last vector, or keep all of them and take the best
+   combination (Lanczos). How much does each amplify the eigenvalue 3.33 over all those below 2.70?
 
 **Hints.**
 - For 1, try `u_j = sin(j theta)`.
 - For 2, no algebra is needed: a function that is linear on the big tet is also one on the 8 small ones.
   What does that say about its energy?
+- For 4, look at one element, and at the squared length of a sum of n vectors.
+- For 6, "the best combination" is a polynomial. Which one stays below 1 on an interval and grows fastest outside?
 
-**Where.** `caldera/solver.py`: `NestedSolver`. Tests: `test_nested_multigrid_matches_the_direct_solver`,
-`test_nested_multigrid_needs_no_more_steps_on_a_finer_mesh`.
+**Where.** `caldera/solver.py`: `NestedSolver`, for 4 to 6 `_widen` and `_largest_eigenvalue`. Tests:
+`test_nested_multigrid_matches_the_direct_solver`, `test_nested_multigrid_needs_no_more_steps_on_a_finer_mesh`,
+`test_one_flat_tet_does_not_derail_nested_multigrid`.
 
 ## 9. How much energy a mesh misses
 

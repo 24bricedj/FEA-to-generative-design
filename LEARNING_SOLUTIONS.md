@@ -249,6 +249,32 @@ conjugate gradients around the cycle take care of the rest.)
 
 It is smallest where `P^T K P d = P^T r`, which is the coarse problem.
 
+**4. A bound for the largest eigenvalue.** The energy of one element is the squared length of a sum, `u_e^T K_e u_e = |sum_i A_i u_i|^2`, with one
+term per node, and `|A_i u_i|^2 = u_i^T K_ii u_i`. A sum of n vectors is at most as long as n equal ones in the same direction:
+
+```
+|a_1 + ... + a_n|^2 <= n (|a_1|^2 + ... + |a_n|^2)      so      u^T K u <= n u^T D u
+```
+
+Adding up all elements keeps the inequality. So no eigenvalue of `D^-1 K` exceeds 4 for linear tets and 10 for quadratic ones. A completely flat
+linear tet does reach 4: its four nodes pull at one and the same motion. Good meshes stay near 2.3 and 2.7.
+
+**5. An eigenvalue that is too low.** The two steps multiply the part with eigenvalue x by `T_2((7/12 L - x)/(5/12 L)) / T_2(7/5)`, where L is the largest
+eigenvalue the smoother believes in. For L = 2.75 and x = 3.33 that is 1.21. Before and after the coarse correction makes 1.21^2 = 1.47: the error in this
+part grows by half in every cycle. To conjugate gradients the cycle must be a positive matrix, but here it acts like 1 - 1.47 = -0.47. Then `r^T z` turns
+negative, and nothing in the method holds any more. The limit is reached at x = 7/6 L. That sign is what the code watches for. If it appears, the solver
+starts again with the bound from 4.
+
+**6. Two ways to use twelve products.** Keeping the last vector amplifies by `(3.33/2.70)^12 = 12`. In a mesh with a million unknowns, a random start has about
+a thousandth of its length in the wanted direction, so after twelve steps there is still nothing to see. The best combination of all twelve is
+Chebyshev's polynomial of degree 11, which stays below 1 between 0 and 2.70:
+
+```
+T_11(1 + 2 (3.33 - 2.70)/2.70) = cosh(11 arccosh 1.467) = 14,000
+```
+
+Same cost, a thousand times more.
+
 ## 9. How much energy a mesh misses
 
 Both `a(u, v) = F . v` and `a(u_h, v) = F . v` hold for every v in the finite element space, so `a(u - u_h, v) = 0`. The error is orthogonal to
