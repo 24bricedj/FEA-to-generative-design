@@ -32,3 +32,10 @@ def test_a_preview_from_the_command_line(tmp_path, capsys):
 def test_it_can_be_started_as_a_module():
     r = subprocess.run([sys.executable, "-m", "caldera", "--help"], capture_output=True, text=True)
     assert r.returncode == 0 and all(w in r.stdout for w in ("run", "preview", "check", "verify"))
+
+
+def test_a_log_file_grows_while_it_works(tmp_path):
+    """Python keeps the output back when it goes to a file, so a long run would seem to hang."""
+    code = f"import sys; from caldera.__main__ import main; main(['check', r'{write_problem(tmp_path)}']); print(sys.stdout.line_buffering)"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert out.stdout.strip().endswith("True"), out.stderr

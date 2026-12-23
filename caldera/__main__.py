@@ -32,6 +32,8 @@ def main(argv=None):
         if name == "run":
             p.add_argument("--rounds", type=int, default=3, help="corrections after a missed limit (default: %(default)s)")
     a = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)            # so a log file grows while a long run works
     try:
         if a.command == "check":
             check(a.problem)
