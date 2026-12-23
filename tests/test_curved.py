@@ -2,7 +2,8 @@
 import numpy as np
 from conftest import box_mesh, tube_faces
 
-from caldera.curved import inside_corners, Curved, corner_normals, rounded
+from caldera.curved import Curved, corner_normals, inside_corners, rounded, twins
+from caldera.loads import triangle_normals
 from caldera.mesh import boundary_faces, shells
 
 
@@ -22,6 +23,38 @@ def test_new_surface_nodes_land_on_the_curved_surface():
     assert 5 - np.linalg.norm(X[F[:, :2]].mean(axis=1), axis=1).min() > 0.06
     assert np.abs(np.linalg.norm(mid, axis=1) - 5).max() < 0.004
     assert np.abs(np.linalg.norm(centre, axis=1) - 5).max() < 0.004
+
+
+def beside_the_edges(smooth, h, t, eps=1e-4):
+    """Unit normal of the patches right beside their edges h, at the share t of the way along."""
+    f, i, row = h//3, h % 3, np.arange(len(h))
+
+    def at(*parts):
+        w = np.zeros((len(h), 3))
+        for k, q in enumerate(parts):
+            w[row, (i + k) % 3] = q
+        return smooth(f, w)
+
+    along = at(1 - t - eps, t + eps, 0) - at(1 - t + eps, t - eps, 0)
+    n = np.cross(along, at(1 - t - eps/2, t - eps/2, eps) - at(1 - t, t, 0))
+    return n/np.linalg.norm(n, axis=1, keepdims=True)
+
+
+def test_neighbouring_patches_do_not_meet_in_a_kink():
+    """At an inside kink the exact stress has no limit, however small the kink is: 2 degrees add 1.5%
+    every time the elements are halved. An ellipsoid with uneven triangles, whose facets fold by
+    up to 25 degrees. Point-normal triangles leave kinks of up to 4 degrees here."""
+    X, F = ball_surface(2)
+    X = X + np.random.default_rng(0).normal(0, 0.12, X.shape)
+    X *= (5/np.linalg.norm(X, axis=1))[:, None]*np.array([1, 0.6, 0.45])
+    n, twin = triangle_normals(X, F), twins(F)
+    h = np.where(twin > np.arange(len(twin)))[0]
+    fold = np.degrees(np.arccos(np.clip(np.einsum("ij,ij->i", n[h//3], n[twin[h]//3]), -1, 1)))
+    h, smooth = h[fold < 35], Curved(X, F)
+    assert (fold > 20).sum() > 10
+    for t in (0.2, 0.5, 0.7):
+        a, b = beside_the_edges(smooth, h, t), beside_the_edges(smooth, twin[h], 1 - t)
+        assert np.degrees(np.arccos(np.clip(np.einsum("ij,ij->i", a, b), -1, 1))).max() < 0.1
 
 
 def test_flat_faces_and_sharp_edges_stay_as_they_are():

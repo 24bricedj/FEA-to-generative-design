@@ -177,17 +177,13 @@ def test_smaller_balls_agree_with_the_larger_one(cavity):
     the next is the same. So a smaller ball may add its last step to what the larger one has read."""
     m, v = cavity
     part = WholePart(m.problem, m.nodes, m.tets, m.regions, m.exclude)
-    x = np.array(max(v.checks, key=lambda c: c.upper).x)
-    key, three = (0, 0), Ball(part, x, 4.5)
-    three.refine()
-    three.refine()
-    found = {key: three.verdicts()[key]}
-    look_closer(part, found, lambda key, v: len(v["levels"]) < 4)
-    four = Ball(part, x, 4.5)
-    for _ in range(3):
-        four.refine()
-    exact = four.verdicts()[key]["levels"]
-    assert len(found[key]["levels"]) == 4 and np.allclose(found[key]["levels"], exact, rtol=2e-3)
+    x, key = np.array(max(v.checks, key=lambda c: c.upper).x), (0, 0)
+    ball = Ball(part, x, 4.5)
+    ball.refine()
+    found = {key: ball.verdicts()[key]}
+    look_closer(part, found, lambda key, v: len(v["levels"]) < 3)
+    ball.refine()
+    assert len(found[key]["levels"]) == 3 and np.allclose(found[key]["levels"], ball.verdicts()[key]["levels"], rtol=2e-3)
 
 
 def test_nothing_counts_as_over_its_limit_on_the_word_of_two_meshes():

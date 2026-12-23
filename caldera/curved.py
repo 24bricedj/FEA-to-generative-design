@@ -61,13 +61,21 @@ def corner_normals(X, F, sharp=35.0):
 class Curved:
     """A smooth surface through the nodes of a triangulated one.
 
-    Each triangle becomes a cubic patch that leaves its corners at right angles to the
-    normals there (point-normal triangles; Vlachos and others, 2001). On a sphere of radius
-    R the middle of an edge of length c is c^2/(8 R) too deep with flat triangles; curved ones
-    leave 3/16 (c/R)^2 of that, 2% for c = R/3. Flat faces stay flat, sharp edges stay sharp.
+    The edges become cubic curves that leave the corners at right angles to the normals there
+    (as in point-normal triangles; Vlachos and others, 2001). On a sphere of radius R the middle
+    of an edge of length c is c^2/(8 R) too deep with flat triangles; curved ones leave
+    3/16 (c/R)^2 of that, 2% for c = R/3. Flat faces stay flat, sharp edges stay sharp.
 
     A sharp edge lies in two surfaces, so it leaves a corner at right angles to both normals.
-    That way the rim of a hole follows the circle, seen from the wall and from the flat face."""
+    That way the rim of a hole follows the circle, seen from the wall and from the flat face.
+
+    Between the edges, neighbouring patches must also share their tangent planes. If they do not,
+    they meet in a kink of a degree or two, and at an inside kink the exact stress is infinite:
+    the verifier read 2% more with every mesh, without an end. So the inside of each patch follows
+    Walton and Meek (1996). Along an edge, W is its direction and A the direction across it, at
+    right angles to the normals. Both come from the two ends alone, so they are the same for both
+    patches. If each patch leaves the edge in a direction lam W + mu A, both have the tangent plane
+    (W, A). lam and mu are known at the ends and run straight in between."""
 
     def __init__(self, X, F):
         P, n, N = X[F], corner_normals(X, F), int(F.max()) + 1
@@ -90,17 +98,37 @@ class Curved:
         sharp = along/np.maximum(bend, 1e-300)
         step = np.where(bend > 0.17, dot(d, sharp)*sharp, d - dot(d, mean)*mean)               # more than 10 degrees apart
         c = start + step/3                                                       # the control point near corner i
-        self.P, self.c = P, {w: c[m*len(F):(m + 1)*len(F)] for m, w in enumerate(way)}
-        e = sum(self.c.values())/6
-        self.inner = e + 0.5*(e - P.mean(axis=1))
+        c = {w: c[m*len(F):(m + 1)*len(F)] for m, w in enumerate(way)}
+
+        # the same edges as curves of degree 4: control points P, near, middle, near, P
+        self.P = P.transpose(1, 0, 2)
+        self.near = {(i, j): (self.P[i] + 3*c[i, j])/4 for i, j in way}
+        self.middle = {(i, j): (c[i, j] + c[j, i])/2 for i, j in way}
+        self.inner = {(i, j): self._inside(i, j, c, n) for i, j in way}
+
+    def _inside(self, i, j, c, n):
+        """The control point inside the patch near corner i, as the edge from i to j wants it."""
+        P, near, dot = self.P, self.near, lambda a, b: np.einsum("ij,ij->i", a, b)[:, None]
+        unit = lambda a: a/np.maximum(np.linalg.norm(a, axis=1, keepdims=True), 1e-300)
+        k = 3 - i - j
+        W0, W1, W2 = c[i, j] - P[i], c[j, i] - c[i, j], P[j] - c[j, i]           # along the edge: near i, in the middle, near j
+        A0, A2 = unit(np.cross(n[:, i], W0)), unit(np.cross(n[:, j], W2))        # across it
+        A1 = unit(A0 + A2)
+        D0, D2 = near[i, k] - (P[i] + near[i, j])/2, near[j, k] - (P[j] + near[j, i])/2        # how the patch leaves it at the ends
+        lam0, lam1 = (dot(D, W)/np.maximum(dot(W, W), 1e-300) for D, W in ((D0, W0), (D2, W2)))
+        mu0, mu1 = dot(D0, A0), dot(D2, A2)
+        return (near[i, j] + self.middle[i, j])/2 + (lam1*W0 + 2*lam0*W1 + mu1*A0 + 2*mu0*A1)/3
 
     def __call__(self, patch, w):
         """Points on the patches with the given numbers, at barycentric coordinates w (n, 3)."""
-        x = 6*(w[:, 0]*w[:, 1]*w[:, 2])[:, None]*self.inner[patch]
+        x = np.zeros((len(w), 3))
         for i in range(3):
-            x += w[:, i, None]**3*self.P[patch, i]
-        for (i, j), c in self.c.items():
-            x += 3*(w[:, i]**2*w[:, j])[:, None]*c[patch]
+            j, k = (i + 1) % 3, (i + 2) % 3
+            u, v, t = w[:, i, None], w[:, j, None], w[:, k, None]
+            # near an edge the control point inside is the one that this edge asks for
+            inner = (v*self.inner[i, j][patch] + t*self.inner[i, k][patch])/np.maximum(v + t, 1e-300)
+            x += u**4*self.P[i][patch] + 4*u**3*(v*self.near[i, j][patch] + t*self.near[i, k][patch])
+            x += 6*u**2*v**2*self.middle[i, j][patch] + 12*u**2*v*t*inner
         return x
 
 

@@ -375,6 +375,17 @@ R cos(alpha) (1 + 1/2 sin^2(alpha))  =  R (1 - 3/8 alpha^4 + ...)
 The terms with alpha^2 cancel: -1/2 from the cosine and +1/2 from the sine. What is left is `3/8 R alpha^4`, or with alpha about c/(2R), `3 c^4/(128 R^3)`.
 Divided by `c^2/(8R)` that is `3/16 (c/R)^2`: 2% for c = R/3.
 
+**3.** With `lambda = 1 - eps` the left side is `sin(pi + delta - eps (pi + delta))`, about `-(delta - eps pi)`. The right side is
+`+lambda sin(delta)`, about `delta`. So `eps pi - delta = delta`, and `eps = 2 delta/pi`. A peak read at a distance that shrinks with the
+element size h grows like `h^(-eps)`, so halving h multiplies it by `2^eps`. For 2 degrees (0.035) eps is 0.022, and that is 1.5% every time,
+without an end. It looks harmless on two or three meshes. On five it has added 6%, and the extrapolation adds more on top. (Measured
+on the engine mount: 316, 317, 323, 330, 336 MPa with kinks, 316, 317, 323, 326, 328 without them.)
+
+**4.** The tangent plane of a patch at a point of the edge contains the direction of the edge, W, and the direction in which the patch
+leaves it, `lam W + mu A`. Together they span the same plane as W and A as long as mu is not 0. Neither W nor A knows which of the two
+patches is asking, so the plane is the same for both. At the two ends the patches are already fixed by their other edges. There
+lam and mu are read off, and in between they may run in any way, for example straight.
+
 ## 15. Learning from the finished part
 
 **1.** The right one is the fixed point `rho(k*) = k*`: what the optimizer was told is what the verifier finds. If r does not depend on the

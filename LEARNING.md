@@ -271,16 +271,23 @@ averages them with weights that give the exact normal on a sphere, however uneve
 **What it does.** When triangles are split, the new nodes should lie on the real, curved surface. There may be no
 CAD file to ask, so the surface is rebuilt from the corners and their normals.
 
-**Derive.** An edge of length c runs between two points of a circle with radius R.
+**Derive.** An edge of length c runs between two points of a circle with radius R. (3 and 4 are about neighbouring patches.)
 1. The middle of the straight edge is about `c^2/(8R)` too deep.
 2. Make the edge a cubic curve whose control points are moved into the tangent planes at its two ends. Show that
    it is still too deep, but only by the share `3/16 (c/R)^2` of that.
+3. Two patches with the same edge curve still meet in a kink unless they share their tangent planes along the whole edge. What does a kink
+   cost? Beside an inside corner of a solid whose angle is `pi + delta`, stress grows like `r^(lambda - 1)`, with
+   `sin((pi + delta) lambda) = -lambda sin(pi + delta)`. Show that for a small delta `1 - lambda` is about `2 delta/pi`. By how
+   much does a peak rise every time the elements are halved, if the kink is 2 degrees?
+4. Along an edge, let W(t) be its direction and A(t) a direction across it that depends on the two ends alone. Show that two patches that
+   leave the edge in the directions `lam W + mu A` have the same tangent plane there, whatever their lam(t) and mu(t) are.
 
 **Hint.** For 2, use the half angle `alpha` with `c = 2 R sin(alpha)`, find the height of the middle in closed form, and only
-then expand in alpha. The terms with alpha^2 cancel.
+then expand in alpha. The terms with alpha^2 cancel. For 3, set `lambda = 1 - eps` and keep only what is linear in eps and delta.
 
 **Where.** `caldera/curved.py`: `Curved`. Tests: `test_new_surface_nodes_land_on_the_curved_surface`,
-`test_the_rim_of_a_round_bar_follows_the_circle`. The patches are by Vlachos and others (2001).
+`test_neighbouring_patches_do_not_meet_in_a_kink`, `test_the_rim_of_a_round_bar_follows_the_circle`. The edges are those of Vlachos and
+others (2001), the inside is by Walton and Meek (1996).
 
 ## 15. Learning from the finished part
 
