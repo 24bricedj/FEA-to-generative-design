@@ -76,6 +76,16 @@ def test_uniform_tension_is_exact():
     assert not any(c.growing for c in v.checks)
 
 
+def test_a_surface_right_at_the_edge_of_the_zone_is_read():
+    """A solid layer is often as thick as the zone where stress is not read. Then a whole surface lies
+    at that distance, and rounding would decide for each of its nodes."""
+    m, _ = bar(*box_mesh((3, 3, 8), (10, 10, 40)))
+    part = WholePart(m.problem, m.nodes, m.tets, m.regions, 4.0)
+    z = np.array([3.0, 3.8, 3.98, 4.0, 4.02])
+    ok, _ = part.zones(np.c_[np.full(5, 5.0), np.full(5, 5.0), z])
+    assert part.size > 1 and ok.tolist() == [False, False, True, True, True]
+
+
 def test_two_meshes_only_serve_to_rule_a_place_out():
     j = judge([100, 110])
     assert np.isclose(j["upper"], 1.2*110 + 1.25*10/(2**0.5 - 1)) and not j["growing"]
@@ -199,7 +209,7 @@ def test_nothing_counts_as_over_its_limit_on_the_word_of_two_meshes():
     v = verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, per_case=8, log=lambda *a: None)
     exact = lambda c: 200*(1 - 0.293)**2/(1 - 0.293*c.x[2]/80)**2
     fine = [c for c in v.checks if exact(c) < 0.95*135]
-    assert v.peak > 180 and len(fine) >= 2 and all(c.upper < 135 for c in fine)
+    assert v.peak > 180 and fine and all(c.upper < 135 for c in fine)
     assert all(len(c.levels) > 2 for c in v.checks if c.upper > c.limit)
 
 

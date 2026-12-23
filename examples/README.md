@@ -162,6 +162,9 @@ manufacturing: {min_wall: 1.5, min_gap: 3}
 Walls and rods below `min_wall` are thickened, holes and gaps below `min_gap` are closed. Without `min_gap` it is twice
 `min_wall`. Overhangs are not limited yet.
 
+`min_gap` also rounds inside corners: their radius is at least half of it. A larger one lowers stress peaks for almost no
+weight. On the engine mount, 6 mm instead of 3 lowered the peak of the first round by 5% and added 0.1 g.
+
 ### settings
 
 Rarely needed.

@@ -230,10 +230,13 @@ class WholePart:
         return np.sort(faces, axis=1) @ np.array([n*n, n, 1])
 
     def zones(self, X):
-        """For each point: may stress be read there, and which joint does it belong to (-1: none)?"""
+        """For each point: may stress be read there, and which joint does it belong to (-1: none)?
+
+        A solid layer is often as thick as the zone that is left out, so a whole surface lies right at
+        its edge. A small margin makes sure that all of it is read, and not every other node."""
         ok = np.ones(len(X), bool)
         for n in self.named:
-            ok &= ~near(self.regions[n], X, self.exclude)
+            ok &= ~near(self.regions[n], X, self.exclude - 0.03*self.size)
         joint = np.full(len(X), -1)
         for j, rule in enumerate(self.problem.stress.joints):
             joint[near(self.regions[rule.region], X, rule.within)] = j
