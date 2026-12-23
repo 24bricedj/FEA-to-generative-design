@@ -60,11 +60,15 @@ def save(path, key, value):
 
 
 def load(path, key):
-    """The saved value, or None if there is none or it belongs to another problem."""
+    """The saved value, or None if there is none, if it belongs to another problem, or if a
+    version of the package wrote it whose classes had other fields."""
     if not Path(path).exists():
         return None
     with np.load(path) as f:                    # allow_pickle stays off
         if str(f["key"]) != key:
             return None
         arrays = [f[f"a{i}"] for i in range(len(f.files) - 2)]
-        return _unpack(json.loads(str(f["text"])), arrays)
+        try:
+            return _unpack(json.loads(str(f["text"])), arrays)
+        except (TypeError, KeyError):
+            return None

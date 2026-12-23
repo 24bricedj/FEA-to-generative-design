@@ -37,7 +37,7 @@ from .verify import verify
 
 KNOWN = (ProblemError, MeshError, RegionError, PartError, SolveError)       # errors that explain themselves
 COARSER = 1.6             # preview: element sizes times this, so a quarter of the elements
-SPARE = 0.99              # aim this far below a limit that was missed, or the next round misses it by a hair
+SPARE = 0.99              # aim this far below a limit that was missed, once more with every round, or the last one misses it by a hair
 
 
 @dataclass
@@ -98,44 +98,100 @@ def computed_stress(model, design):
     return np.stack([model.stress.evaluate(rho, U[:, i], model.weight)[1] for i in range(len(model.cases))])
 
 
-def learn(model, design, checks, old, compliance=None, displacement=None, volume=None):
+def hot_spots(X, checked, spacing, least=0.5):
+    """Where the whole-part solution comes near a limit: [(place, load case, share of the limit)],
+    the hottest node in every cube of size `spacing`."""
+    out = []
+    for case, stress in checked.stress.items():
+        share = stress/checked.allowed
+        j = np.where(share > least)[0]
+        j = j[np.argsort(-share[j])]
+        _, first = np.unique(np.floor(X[j]/spacing).astype(int), axis=0, return_index=True)
+        out += [(X[n], case, float(share[n])) for n in j[first]]
+    return out
+
+
+def learn(model, design, checks, old, compliance=None, displacement=None, volume=None, whole=(), spare=SPARE):
     """Compare one design with its finished part, and add what that teaches to `old`.
 
     Stress: near every checked place, true stress / computed stress, clipped to 1 to 2 and never
-    taken back (taking it back lets the design jump to and fro between two layouts). A place
-    that was never checked gets the median of its load case. Places far below the limit teach
-    nothing, because they were only checked roughly.
+    taken back (taking it back lets the design jump to and fro between two layouts). Places far
+    below the limit teach nothing, nor do those checked on two meshes only: their bound is rough.
+
+    The verifier only checks where the peak could be. An inside corner that is not the worst one
+    yet has the same kind of error, and would be the worst one in the next round. So the whole
+    part's own solution counts as well, at all its `hot_spots`, times what refining typically
+    adds at the checked places. Everywhere else the median of the load case is assumed.
+
+    Corners get sharper while the optimizer reacts to their correction. So a place that had one
+    and is still over its limit gets what was missing twice.
 
     Compliance, displacement, volume: computed / true, as a factor on the limit."""
     c = model.problem.constraints
     new = Lessons(old.known.copy(), old.usual.copy(), dict(old.compliance), dict(old.displacement), old.volume)
-    hot = [k for k in checks if k.limit and k.upper > 0.6*k.limit]
+    hot = [k for k in checks if k.limit and k.upper > 0.6*k.limit and len(k.levels) > 2]
     if c.max_stress and hot:
         s, reach = computed_stress(model, design), 1.5*model.mesh.size
         solid = np.where(design.rho_b[model.measured] > 0.5)[0]
         tree = cKDTree(model.mesh.centroids[model.measured[solid]])
         ratios = [[] for _ in model.cases]
-        for k in hot:
-            i, here = model.cases.index(k.case), solid[tree.query_ball_point(k.x, reach)]
+        adds = max(1.0, np.median([k.upper/k.levels[0] for k in hot]))
+        for x, case, share in [(k.x, k.case, k.upper/k.limit) for k in hot] + [(x, case, adds*share) for x, case, share in whole]:
+            i, here = model.cases.index(case), solid[tree.query_ball_point(x, reach)]
             if len(here) == 0:
-                d, j = tree.query(k.x)
+                d, j = tree.query(x)
                 if d > 2*reach:
                     continue
                 here = solid[[j]]
-            true = k.upper*c.max_stress/k.limit                       # a joint has its own limit
-            r = float(np.clip(true/SPARE/s[i, here].max(), 1, 2)) if true/SPARE > 1.0001*s[i, here].max() else 1.0
+            true = share*c.max_stress                                 # a joint has its own limit, so shares of it count
+            r = true/spare/s[i, here].max()
+            had = np.nan_to_num(old.known[i, here], nan=0.0).max()
+            if share > 1 and 0 < had < r:                             # corrected before, and still over the limit
+                r *= r/had
+            r = float(np.clip(r, 1, 2)) if r > 1.0001 else 1.0
             new.known[i, here] = np.fmax(new.known[i, here], r)
             ratios[i].append(r)
         new.usual = np.array([max(np.median(r), 1.0) if r else u for r, u in zip(ratios, old.usual)])
     for case in c.max_compliance if compliance else ():
-        f = min(1.0, design.info["compliance"][case]/compliance[case])*SPARE
+        f = min(1.0, design.info["compliance"][case]/compliance[case])*spare
         new.compliance[case] = min(f, old.compliance.get(case, 1.0))
     for j, moved in enumerate(displacement or []):
-        f = min(1.0, min(design.info["displacement"][j][case]/u for case, u in moved.items() if u > 0))*SPARE
+        f = min(1.0, min(design.info["displacement"][j][case]/u for case, u in moved.items() if u > 0))*spare
         new.displacement[j] = min(f, old.displacement.get(j, 1.0))
     if volume and (c.max_volume or c.volume_fraction):
         new.volume = min(old.volume, design.info["volume"]/volume)
     return new
+
+
+@dataclass
+class Try:
+    """One round: what the optimizer knew, what it made, and what the verifier says."""
+    design: object
+    part: object
+    checked: object
+    lessons: Lessons
+    row: dict
+
+
+def next_try(model, tries, final):
+    """What the next round should know, and the design it starts from: (Lessons, rho).
+
+    The rounds in between learn from the last part. Their corrections are local, so the layout can
+    change: a small hole closes, a new corner appears, and there is something new to learn. The
+    last round has nobody to learn from it. It takes the best design so far and lowers the stress
+    limit everywhere by what that one missed, which makes its members thicker but leaves them
+    where they are."""
+    t = tries[-1]
+    if final:
+        for other in tries:
+            t = other if better(t.row, other.row) else t
+    v, spare = t.checked, SPARE**(2 if final else len(tries))
+    lessons = learn(model, t.design, [] if final else v.checks, t.lessons, v.compliance, v.displacement, t.part.checks["volume"],
+                    whole=[] if final else hot_spots(t.part.nodes, v, model.mesh.size), spare=spare)
+    missed = max([value/limit for name, value, limit, met in v.limits if name.startswith("max_stress") and not met], default=None)
+    if final and missed:
+        lessons.known, lessons.usual = lessons.known*missed/spare, lessons.usual*missed/spare
+    return lessons, t.design.rho
 
 
 def taught(model, lessons):
@@ -243,7 +299,7 @@ def _begin(problem, coarsen, say):
 
 def _run(problem, out, preview, rounds, say):
     model, notes = _begin(problem, COARSER if preview else 1.0, say)
-    lessons, table, histories, best, start = Lessons.none(model), [], [], None, None
+    lessons, tries, histories, start = Lessons.none(model), [], [], None
     for k in range(1 if preview else rounds + 1):
         m = taught(model, lessons)
         key, file = _key(m), out/"work"/f"result{k}.npz"
@@ -252,7 +308,8 @@ def _run(problem, out, preview, rounds, say):
             say(f"round {k + 1}: " + ("already done" if checked or preview else "the part is there, only its verification is missing")
                 + ", taken from the results folder")
         else:
-            say(f"round {k + 1}: optimizing" + (" again, with what the last part taught" if k else ""))
+            say(f"round {k + 1}: optimizing" + ("" if k == 0 else " again, with what the last part taught" if k < rounds else
+                                                ". This is the last round, so it makes the best design so far a little stronger"))
             design = optimize(m, start=start, beta_start=problem.settings.beta_max if k else 1.0, checkpoint=out/"work"/f"optimize{k}.npz",
                               quick=preview, log=say)
             say(f"{design.reason}. Making the part")
@@ -265,22 +322,21 @@ def _run(problem, out, preview, rounds, say):
         histories.append(design.history)
         if preview:
             break
-        row = _row(k + 1, model, design, part, checked)
-        table.append(row)
+        tries.append(Try(design, part, checked, lessons, _row(k + 1, model, design, part, checked)))
         say(f"round {k + 1}: {part.mass:.4g} g, " + "; ".join(f"{n} {v:.4g} of {l:.4g}{'' if ok else ' MISSED'}" for n, v, l, ok in checked.limits))
-        if best is None or better(table[best[0]], row):
-            best = k, design, part, checked
-        if row["ok"]:
+        if tries[-1].row["ok"] or k == rounds:
             break
-        lessons = learn(model, design, checked.checks, lessons, checked.compliance, checked.displacement, part.checks["volume"])
-        start = design.rho
-    if best:
-        k, design, part, checked = best
-        if not table[k]["ok"]:
-            notes.append(f"no design met every limit after {len(table)} rounds. This is the closest one, from round {k + 1}")
+        lessons, start = next_try(model, tries, final=k + 1 == rounds)
+    if tries:
+        best = tries[0]
+        for t in tries:
+            best = t if better(best.row, t.row) else best
+        design, part, checked = best.design, best.part, best.checked
+        if not best.row["ok"]:
+            notes.append(f"no design met every limit after {len(tries)} rounds. This is the closest one, from round {best.row['round']}")
     notes += [n for n in [*design.notes, *part.notes, *(checked.notes if checked else [])] if n not in notes]
-    ok = bool(best and table[best[0]]["ok"] and _printable(problem, part))
-    return Result(problem, model, design, part, checked, table, histories, ok, out, preview, time.time() - say.start, notes)
+    ok = bool(tries and best.row["ok"] and _printable(problem, part))
+    return Result(problem, model, design, part, checked, [t.row for t in tries], histories, ok, out, preview, time.time() - say.start, notes)
 
 
 def verify_stl(source, stl, out=None, log=print):

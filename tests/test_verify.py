@@ -149,7 +149,26 @@ def test_a_sharp_inside_corner_is_reported_as_unbounded():
     assert worst.growing and len(worst.levels) == 4 and not v.bounded and any("sharp inside corner" in n for n in v.notes)
 
 
+def test_nothing_counts_as_over_its_limit_on_the_word_of_two_meshes():
+    """A tapered bar: 100 MPa at the thick end, 200 at the thin one. The bound from two meshes lies
+    20% and more above the truth. That is good enough to see that the peak is elsewhere, but not
+    to say that a place with 120 MPa misses a limit of 135."""
+    X, T = box_mesh((2, 2, 32), (5, 5, 80), jitter=0.0)
+    X[:, :2] = 2.5 + (X[:, :2] - 2.5)*(1 - 0.293*X[:, 2:]/80)
+    d = copy.deepcopy(BAR)
+    d.update(regions={**BAR["regions"], "top": {"plane": {"normal": "z", "offset": 80}}}, constraints={"max_stress": 135},
+             load_cases={"pull": [{"region": "top", "pressure": -200}]})
+    m = build_model(load_problem(d), Mesh(X, T))
+    v = verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, per_case=8, log=lambda *a: None)
+    exact = lambda c: 200*(1 - 0.293)**2/(1 - 0.293*c.x[2]/80)**2
+    fine = [c for c in v.checks if exact(c) < 0.95*135]
+    assert v.peak > 180 and len(fine) >= 2 and all(c.upper < 135 for c in fine)
+    assert all(len(c.levels) > 2 for c in v.checks if c.upper > c.limit)
+
+
 def test_limits_are_judged_with_the_verified_number(cavity):
     m, v = cavity
     (name, value, limit, ok), = [r for r in v.limits if r[0].startswith("max_stress")]
     assert np.isclose(value, v.peak) and limit == 300 and ok
+    z = m.nodes[:, 2]                                                          # stress is not read next to the support and the load
+    assert np.isnan(v.allowed[(z < 1) | (z > 39)]).all() and (v.allowed[(z > 15) & (z < 25)] == 300).all()

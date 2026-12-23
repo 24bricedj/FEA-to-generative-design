@@ -148,7 +148,8 @@ class Verification:
     stiffness_error: float        # estimated share by which the whole-part model is too stiff
     linear_error: float           # the same for linear tets on the same mesh
     size: float                   # mm, elements of the whole-part mesh
-    stress: dict                  # load case -> von Mises stress at the nodes, for pictures
+    stress: dict                  # load case -> von Mises stress at the nodes of the whole-part model
+    allowed: np.ndarray           # the stress limit at each of these nodes, nan where stress is not read
     U: np.ndarray                 # displacements of the mesh nodes (nodes, 3, cases)
     places: int = 0               # how many places were studied
     notes: list = field(default_factory=list)
@@ -381,7 +382,8 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=60, log=
         P = X[node]
         ball = Ball(part, P, RADIUS)
         ball.refine()
-        if worst(ball.verdicts()) > peak or _sharp_inside_corner(part, P):
+        # Two meshes can only rule a place out: as the peak, and as one that misses its limit
+        if worst(ball.verdicts()) > min(peak, problem.constraints.max_stress or peak) or _sharp_inside_corner(part, P):
             ball.refine()
         found = ball.verdicts()
         if any(v["growing"] and share*v["upper"]*relative[z] > 0.6*max(peak, worst(found)) for (_, z), v in found.items()):
@@ -440,7 +442,8 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=60, log=
     v = Verification(peak=raw, finest=max(max(c.levels) for c in checks), estimate=max(c.estimate for c in checks),
                      whole=float(part.stress[ok].max()), bounded=not bad, checks=checks, limits=[], compliance=part.compliance,
                      displacement=moved, stiffness_error=part.stiffness_error, linear_error=part.linear_error, size=s,
-                     stress={n: part.stress[:, i] for i, n in enumerate(cases)}, U=part.U, places=len(done), notes=notes)
+                     stress={n: part.stress[:, i] for i, n in enumerate(cases)}, U=part.U, places=len(done), notes=notes,
+                     allowed=np.where(ok, np.array([problem.constraints.max_stress or np.nan] + [j.max_stress for j in joints])[joint + 1], np.nan))
     v.limits = _limits(problem, v, float(part.V.sum()), share)
     return v
 
