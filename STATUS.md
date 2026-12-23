@@ -32,7 +32,7 @@ python -m caldera verify  part.stl problem.yaml   # judge a part that was made e
 | Pipeline, report, command line | done, tested on a small plate |
 | Example that is not GE (engine mount, STEP file) | problem file written, preview runs, full run next |
 | GE bracket from a problem file, compared with Phase 10 | to do |
-| 254 g part checked with the new verifier, compared with the force-loaded cuts | next |
+| 254 g part checked with the new verifier, compared with the force-loaded cuts | done: the two methods agree at the 23 old spots, and three flaws of the STL turned up (finding 1) |
 | 254 g part cleaned up from its density field | waits for `ge_254g_inputs.zip` and `ge_254g_field.zip` |
 | Second demo (suspension upright, STEP file) | geometry and problem file written, checked, not optimized yet |
 | Learning notes (`LEARNING.md`, `LEARNING_SOLUTIONS.md`) | done for everything built so far |
@@ -68,8 +68,15 @@ largest, so their single-element differences are round-off. The gradient itself 
    four elements the error is 7%, in pure tension 2%. Two independent remedies:
    - Load the cut with forces instead of displacements (`cut_bias.py`, run on 23 December): highest
      computed stress 696 MPa, upper bound 760 MPa, 4 of 88 checks over 706.
-   - Solve the whole part with quadratic tets, which can bend (`caldera/verify.py`). To be run on the same
-     part and compared.
+   - Solve the whole part with quadratic tets, which can bend (`caldera/verify.py`). At the 23 old spots
+     (92 checks): highest computed stress 706 MPa, upper bound 747 MPa, 1 check over 706. The two
+     remedies agree. The same balls held at linear displacements give 647 and 677 MPa, so the
+     withdrawn number can be reproduced on another mesh: the method was wrong, not the mesh.
+   Left to choose its own spots, the new verifier found three that the old list missed, all of them flaws of
+   the STL: a pinhole at (-60, -47, 26) and sharp dents at (-86, -29, 37) and (-125, -37, 18). Stress there
+   passes 1200 MPa and keeps rising with refinement, because the surface has sharp inside edges (23 of
+   them, 18.5 mm in all). So for this STL no peak stress can be stated. The cure is a new surface made from
+   the density field, once `ge_254g_field.zip` is here.
    The 481 MPa of the 387 g part was read from a single 1 mm mesh and has not been rechecked either.
 2. **Such a number is an estimate, not a strict bound.** The error band assumes that the change from level
    to level shrinks. In 10 of the 52 old checks above 450 MPa it grows, including the two that set
@@ -87,7 +94,8 @@ largest, so their single-element differences are round-off. The gradient itself 
    load, as Phase 10 did by hand for the bolts.
 6. **A faceted fillet gives false stress peaks.** The design mesh bends by up to 18 degrees from
    one triangle to the next at the 2.5 mm fillets of the GE bracket. The finished part gets its
-   surface from the CAD file instead, meshed finer. At the hottest joint of the jk1 design,
+   surface from the CAD file, meshed finer. Where there is only a mesh, as for GE, a smooth surface
+   is laid through its nodes. At the hottest joint of the jk1 design,
    three nested meshes read 916, 1009 and 1121 MPa with the facets, and 872, 907 and 916 without
    them: the growth came from the facets.
 7. **The "3 stray holes" in the 254 g part look like 2 pinholes and 1 window.** The pinholes

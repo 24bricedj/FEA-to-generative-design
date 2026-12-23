@@ -1001,22 +1001,33 @@ Each ball was held at the displacements of the whole part, solved with linear te
 
 A test case makes it visible: a plate with a hole, bent, two elements through its thickness. Held at displacements, the ball reads 192 → 175 → 180 MPa and looks settled. The right answer is about 286 MPa.
 
-The remedy is to load the cut with forces instead of holding its displacements. With force-loaded cuts, 88 checks of the 254 g part give:
+There are two independent remedies. One loads the cut with forces instead of holding its displacements. The other keeps the displacements, but takes them from a model of the whole part with quadratic elements, which can bend (`caldera/verify.py`). Both were run on the 254 g part:
 
-| | Held at displacements (withdrawn) | Loaded with forces |
-|:---|:---:|:---:|
-| Highest stress on any finest mesh | 633 MPa | **696 MPa** |
-| Largest upper bound | 682 MPa | **760 MPa** |
-| Checks with an upper bound over 706 MPa | 0 of 136 | 4 of 88 |
+| | Checks | Highest stress computed | Largest upper bound | Checks over 706 MPa |
+|:---|:---:|:---:|:---:|:---:|
+| Displacements of linear elements (withdrawn) | 136 | 633 MPa | 682 MPa | 0 |
+| The same on a second, independent mesh | 92 | 647 MPa | 677 MPa | 0 |
+| **Cuts loaded with forces** | 88 | **696 MPa** | **760 MPa** | 4 |
+| **Displacements of quadratic elements** | 92 | **706 MPa** | **747 MPa** | 1 |
 
-So no computed stress exceeds the limit, but the margin is not proven. The next design round has to bring those four places down.
+The withdrawn number can be reproduced on another mesh, so the method was wrong, not the mesh. The two corrected ones agree: at these spots the part sits at the limit, not safely below it.
+
+The second and the last row use the 23 spots of the earlier check. Left to pick its own on a finer mesh, the new checker found three more:
+
+| Place | What is there | Stress on finer and finer meshes |
+|:---|:---|:---|
+| (−60, −47, 26) | a stray pinhole, about 1.5 mm wide | 961, 1273, 1630, 2085 MPa (vertical) |
+| (−86, −29, 37) | a sharp dent | 583, 946, 1266 MPa (torsion) |
+| (−125, −37, 18) | a sharp dent | 843, 1009, 1251 MPa (vertical) |
+
+These values never settle, because the STL has a sharp inside edge at each of the three, and stress at such an edge has no finite value. So for the STL as published, **no peak stress can be stated at all**. The table above says what the part does away from these flaws. They are flaws of the surface, about a millimetre in size, and the next version of the part has to be made without them.
 
 ### Honest limitations
 
 - **The peak stress is not confirmed.** The upper bound of 760 MPa is above the 706 MPa limit (see above).
 - **No stress comparison with the winner yet.** Its 847 MPa comes from a single 1 mm mesh, and our own designs read up to 30% higher once converged. "Lower stress than the winner" waits until the winner gets the same nested study.
 - **Some spots converge slowly or irregularly** (observed p from −0.4 to 0.7). The GCI band with p ≥ 0.5 covers slow convergence, not divergence. One torsion spot at 475 MPa still gains about 30 MPa per level; at that rate it would reach 706 only after 8 more halvings, with elements under a micron, far below the scale of a printed surface.
-- **Screening.** Hot spots were picked from the 1 mm mesh's ranking plus earlier rounds' spots. A spot ranked low everywhere could still hide a concentration.
+- **Screening missed three spots.** Hot spots were picked from the 1 mm mesh's ranking plus earlier rounds' spots. That mesh is too coarse to show the pinhole and the two sharp dents listed above. Closing the pinholes is therefore a matter of strength, not only of looks.
 - **Not yet printable to GE's rules.** The thinnest wall is 1.03 mm on 0.03% of the surface (GE's minimum is 1.27 mm), and 3 small stray holes remain. The clean-up step that thickens thin walls and closes holes is written but not yet working.
 - **The model:** bolts as fully fixed seats, the pin load shared equally across its nodes, linear elastic, static loads only. No fatigue yet.
 
