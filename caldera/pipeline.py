@@ -29,7 +29,7 @@ from .geometry import load_geometry
 from .mesh import MeshError
 from .model import E_MIN, build_model, check_targets
 from .optimize import fingerprint, optimize
-from .part import PartError, adopt, make_part, read_stl, wanted_gap, write_stl
+from .part import LOOK, PartError, adopt, make_part, read_stl, wanted_gap, write_stl
 from .problem import ProblemError, load_problem
 from .regions import RegionError
 from .solver import SolveError
@@ -218,10 +218,10 @@ def printable(checks, min_wall=None, min_gap=None):
              all(v > 0.98 for v in c["regions"].values()))]
     if min_wall:
         rows.append((f"walls at least {min_wall:g} mm", "thinnest " + mm(c["thinnest_wall"], "wall") if c["thinnest_wall"] is not None
-                     else "no wall found", c["thinnest_wall"] is None or c["thinnest_wall"] >= min_wall))
+                     else f"none below {LOOK*min_wall:g} mm", c["thinnest_wall"] is None or c["thinnest_wall"] >= min_wall))
     if min_gap:
         rows.append((f"holes and gaps at least {min_gap:g} mm", "narrowest " + mm(c["narrowest_gap"], "gap") if c["narrowest_gap"] is not None
-                     else "no gap found", c["narrowest_gap"] is None or c["narrowest_gap"] >= min_gap))
+                     else f"none below {LOOK*min_gap:g} mm", c["narrowest_gap"] is None or c["narrowest_gap"] >= min_gap))
     return rows
 
 
@@ -266,13 +266,14 @@ def run(source, out=None, preview=False, rounds=3, log=print):
 
     A run that was interrupted goes on where it stopped when it is started again.
     """
+    from . import report                    # needed at the end, but read now: a long run must not trip over a newer file
     problem = load_problem(source)
     out = Path(out) if out else Path("results")/(problem.source.stem + ("-preview" if preview else ""))
     (out/"work").mkdir(parents=True, exist_ok=True)
     say = Log(out/"log.txt", log)
     try:
         result = _run(problem, out, preview, rounds, say)
-        _deliver(result, say)
+        _deliver(result, report, say)
         return result
     except KNOWN as err:
         say(f"stopped: {err}")
@@ -349,6 +350,7 @@ def _run(problem, out, preview, rounds, say):
 def verify_stl(source, stl, out=None, log=print):
     """Judge a part that was made elsewhere: the loads, supports and limits come from the problem
     file, the shape from an STL in the same coordinates."""
+    from . import report
     problem = load_problem(source)
     out = Path(out) if out else Path("results")/(Path(stl).stem + "-verified")
     out.mkdir(parents=True, exist_ok=True)
@@ -361,7 +363,7 @@ def verify_stl(source, stl, out=None, log=print):
         checked = verify(problem, part.nodes, part.tets, part.regions, model.exclude, log=say)
         ok = all(met for *_, met in checked.limits) and _printable(problem, part)
         result = Result(problem, model, None, part, checked, [], [], ok, out, False, time.time() - say.start, [*part.notes, *checked.notes])
-        _deliver(result, say)
+        _deliver(result, report, say)
         return result
     except KNOWN as err:
         say(f"stopped: {err}")
@@ -381,13 +383,12 @@ def _key(model):
 
 
 # ------------------------------------------------------------------------------ the output
-def _deliver(r, say):
-    from .report import write_report
+def _deliver(r, report, say):
     write_stl(r.folder/"part.stl", r.part.vertices, r.part.triangles)
     if r.checked:
         write_fields(r.folder/"part.vtu", r.part, r.checked)
     (r.folder/"summary.json").write_text(json.dumps(summary(r), indent=1), encoding="utf-8")
-    write_report(r, r.folder/"report.html")
+    report.write_report(r, r.folder/"report.html")
     verdict = "preview only, nothing verified" if r.preview else "every limit is met" if r.ok else "NOT every check passes, see the report"
     say(f"{r.part.mass:.4g} g, {verdict}. Results in {r.folder}")
 

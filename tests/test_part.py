@@ -215,7 +215,7 @@ def test_a_feather_edge_counts_as_thin_but_a_blunt_one_does_not():
     wedge = lambda angle, *more: mf.CrossSection([[(0, 0), (12, 0), (12, min(10, 12*np.tan(np.radians(angle)))), *more]]).extrude(8)
     sharp = check_surface(*solid(wedge(25)), min_wall=1.0)
     blunt = check_surface(*solid(wedge(80, (10/np.tan(np.radians(80)), 10))), min_wall=1.0)
-    assert sharp["thinnest_wall"] < 0.3 and blunt["thinnest_wall"] > 1.0
+    assert sharp["thinnest_wall"] < 0.3 and blunt["thinnest_wall"] is None              # nothing below 3 mm there
     edge = 0.5/np.tan(np.radians(12.5))                   # a ball of 1 mm touches both faces that far from the tip
     assert np.isclose(sharp["thin_share"]*sharp["area"], 2*8*edge, rtol=0.15)
 
@@ -250,6 +250,17 @@ def test_a_surface_that_hugs_the_design_space_counts_as_the_designers():
     assert beside(X, F, space, F, 0.15).all()
     top = X[F].mean(axis=1)[:, 2] > 0.79
     assert np.array_equal(beside(X, F, space, F, 0.05), ~top)
+
+
+def test_walls_and_gaps_far_above_their_minimum_are_not_measured():
+    """A slot of 6 mm between two walls of 5 mm. Finding out that the narrowest gap of a part is 25 mm
+    took a third of the time it takes to make the part, and nobody needs to know."""
+    import manifold3d as mf
+    X, F = solid(mf.Manifold.cube((16, 10, 20)) - mf.Manifold.cube((6, 10, 15)).translate((5, 0, 5)))
+    near = check_surface(X, F, min_wall=2, min_gap=2.5)
+    assert np.isclose(near["narrowest_gap"], 6, atol=0.01) and np.isclose(near["thinnest_wall"], 5, atol=0.01)
+    far = check_surface(X, F, min_wall=1.5, min_gap=1.9)
+    assert far["narrowest_gap"] is None and far["thinnest_wall"] is None
 
 
 def test_the_narrowest_gap_is_measured_too():

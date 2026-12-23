@@ -211,4 +211,5 @@ def test_printable_means_every_single_check():
     for change in (dict(watertight=False), dict(bodies=2), dict(cavities=1), dict(degenerate=3), dict(thinnest_wall=1.4), dict(narrowest_gap=0.4),
                    dict(regions={"bolts": 1.0, "pin": 0.8})):
         assert not all(ok for _, _, ok in printable({**good, **change}, **limits)), change
-    assert all(ok for _, _, ok in printable({**good, "thinnest_wall": None, "narrowest_gap": None}, **limits))
+    rows = printable({**good, "thinnest_wall": None, "narrowest_gap": None}, **limits)
+    assert all(ok for _, _, ok in rows) and [found for _, found, _ in rows][-2:] == ["none below 4.5 mm", "none below 9 mm"]

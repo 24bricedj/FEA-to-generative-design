@@ -30,6 +30,7 @@ from .surface import DesignField, contour, design_field, touch_up
 FLAT = 0.05            # flat triangles may miss the smooth surface by this share of their edge length
 SPARE = 3*FLAT         # so walls and gaps are made wider by this share of the edge length than asked for
 TURNS = 4              # attempts to get the thickness of the finished walls right
+LOOK = 3               # walls and gaps wider than this many times their minimum are not measured (it takes long)
 
 
 class PartError(ValueError):
@@ -317,9 +318,9 @@ def check_surface(X, F, min_wall=None, own=None, min_gap=None):
       bodies          separate solids (1 = in one piece), cavities: closed holes inside
       holes           openings that go all the way through
       degenerate      triangles without area
-      thinnest_wall   mm, and where (see thin_walls), or None if nothing is a wall
+      thinnest_wall   mm, and where (see thin_walls), or None if nothing is a wall, or none is thinner than LOOK minimums
       thin_share      share of the surface that belongs to walls below min_wall
-      narrowest_gap   mm, and where: the tightest place in the air, such as a pinhole (see room)
+      narrowest_gap   mm, and where: the tightest place in the air, such as a pinhole (see room), or None in the same way
       thin_places, narrow_places   points in walls below min_wall, and in gaps below min_gap
 
     `own` marks triangles on the surface of the design space (see beside). Walls and gaps with
@@ -364,9 +365,9 @@ def genus(F, label=None):
 def _narrowest(X, F, own, way, start, air=False):
     """The thinnest wall (or gap) that the optimizer made, its place, the thinnest one in the
     geometry file, and all places below `start`. Looks for thicker and thicker ones until there
-    is one."""
-    cad, limit = None, start or 1.05*way.min()
-    while limit < 1.5*np.ptp(X, axis=0).max():
+    is one, or until all are known to be thicker than LOOK times `start`."""
+    cad, limit, most = None, start or 1.05*way.min(), LOOK*start if start else 1.5*np.ptp(X, axis=0).max()
+    while limit <= most:
         a, b, t = thin_walls(X, F, limit, way, air)
         mine = own[a] & own[b]
         if mine.any() and cad is None:
@@ -377,7 +378,7 @@ def _narrowest(X, F, own, way, start, air=False):
             t = room(middle, X, F, 1.5*limit, t)
         if len(t) and t.min() < limit:
             return float(t.min()), middle[t.argmin()].tolist(), cad, middle.tolist() if t.min() < (start or 0) else []
-        limit *= 1.4
+        limit = min(1.4*limit, most) if limit < most else np.inf
     return None, None, cad, []
 
 
