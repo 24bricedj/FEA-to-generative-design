@@ -175,3 +175,28 @@ def test_nested_multigrid_reports_failure():
     s.maxiter = 2
     with pytest.raises(sv.SolveError, match="did not converge"):
         s.solve(np.random.default_rng(0).normal(size=(3*len(X), 1)))
+
+
+def test_one_flat_tet_does_not_derail_nested_multigrid():
+    """The smoother needs the largest eigenvalue. A flat tet raises it, but only at its own few
+    nodes, where twelve plain multiplications hardly see it. Too low, and the smoother blows
+    errors up instead of removing them: this case used to end with a residual of nan."""
+    from caldera.element import add_midpoints
+    X, T = box_mesh((16, 16, 16), (16, 16, 16))
+    square = [int(np.linalg.norm(X - p, axis=1).argmin()) for p in ((5, 5, 5), (6, 5, 5), (6, 6, 5), (5, 6, 5))]
+    X[square[0], 2] += 0.02
+    KE, _, _, T = precompute_3d_fast(X, np.vstack([T, square]), 200000.0, 0.3)
+    coarse = sv.NestedSolver(KE, T, 3*len(X), rollers(X))
+    X2, T10, ends = add_midpoints(X, T)
+    s = sv.NestedSolver(KE, T10, 3*len(X2), rollers(X2), coarse, ends)
+    F = np.zeros((len(X2), 3, 1))
+    F[X2[:, 2] > 16 - 1e-9, 2] = 1.0
+    s.solve(F.reshape(-1, 1))
+    assert s.residual <= s.tol and s.steps < 30
+
+
+def test_nested_multigrid_recovers_from_a_wrong_eigenvalue():
+    s, X, *_ = nested(1, quadratic=True)
+    right = s.solve(pull(X))
+    s.top *= 0.5
+    assert np.allclose(s.solve(pull(X)), right, atol=1e-5*np.abs(right).max())

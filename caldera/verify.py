@@ -34,7 +34,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from .curved import Curved, inside_corners, split_faces
-from .element import add_midpoints, fix_orientation, iso_D_3d, mises, precompute_3d_fast, quadratic_corner_stress
+from .element import add_midpoints, fix_orientation, iso_D_3d, mises, precompute_3d_fast, quadratic_corner_stress, signed_volumes
 from .loads import free_motions
 from .mesh import boundary_faces
 from .model import average_displacement, near, supports_and_loads
@@ -89,6 +89,24 @@ def children(X, T10):
     shortest = np.argmin([np.linalg.norm(X[a] - X[b], axis=1) for a, b, _ in ways], axis=0)
     middle = [np.c_[a, b, ring[j], ring[(j + 1) % 4]][shortest == k] for k, (a, b, ring) in enumerate(ways) for j in range(4)]
     return fix_orientation(X, np.vstack(corners + middle))
+
+
+def onto(X, T, nodes, target, least=0.2):
+    """Move nodes to their places on the curved surface, or as far as the tets allow.
+
+    Under a hollow surface they move into the part, and could go right through a tet that is
+    flatter than their way is long. Where a tet would lose more than 80% of its volume, its
+    nodes go only half the way, or a quarter, and so on."""
+    way, share = np.zeros_like(X), np.ones(len(X))
+    way[nodes] = target - X[nodes]
+    T = T[(way[T] != 0).any(axis=(1, 2))]
+    before = signed_volumes(X, T)
+    while True:
+        new = X + share[:, None]*way
+        bad = signed_volumes(new, T) < least*before
+        if not bad.any():
+            return new
+        share[T[bad]] *= 0.5
 
 
 def split(X, T, faces):
@@ -290,7 +308,7 @@ class Ball:
         s = self.skin[f]
         turned = np.take_along_axis(w[s], (np.arange(3) - self.turn[f[s], None]) % 3, axis=1)
         self.T = children(self.X, self.T10)
-        self.X[node[s]] = self.part.curved(self.patch[f[s]], turned)
+        self.X = onto(self.X, self.T, node[s], self.part.curved(self.patch[f[s]], turned))
         KE, V, _, self.T = precompute_3d_fast(self.X, self.T, m.E, m.nu)
         self.solver = NestedSolver(KE, self.T, 3*len(self.X), self._fixed(), self.solver, self.ends)
         X, n = self.X, len(self.X)

@@ -6,13 +6,13 @@ import numpy as np
 import pytest
 from conftest import box_mesh
 
-from caldera.element import signed_volumes
+from caldera.element import add_midpoints, signed_volumes
 from caldera.geometry import fill_surface
 from caldera.mesh import Mesh, boundary_faces
 from caldera.model import build_model
 from caldera.part import even_out
 from caldera.problem import load_problem
-from caldera.verify import Ball, WholePart, judge, split, verify
+from caldera.verify import Ball, WholePart, children, judge, onto, split, verify
 
 BAR = {"geometry": {"file": "none.vtk"},
        "material": {"name": "steel", "E": 200000, "nu": 0.3, "density": 7.8e-3},
@@ -47,6 +47,25 @@ def test_refinement_is_nested_and_exact():
     V = signed_volumes(X2, T2)
     assert V.min() > 0 and np.isclose(V.sum(), 8)
     assert sorted(map(tuple, np.sort(F2, axis=1).tolist())) == sorted(map(tuple, np.sort(boundary_faces(T2)[0], axis=1).tolist()))
+
+
+def test_refining_never_turns_a_tet_inside_out():
+    """Under a hollow surface the new nodes move into the part. Here they move 0.05, and one of the
+    two tets below is only 0.03 high. Nodes that have room arrive exactly where they should."""
+    X = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0.3, 0.3, -0.03], [5, 0, 0], [6, 0, 0], [5, 1, 0], [5.3, 0.3, -0.8]], float)
+    T = np.array([[0, 2, 1, 3], [4, 6, 5, 7]])
+    X2, T10, ends = add_midpoints(X, T)
+    T2, new = children(X2, T10), np.where(np.abs(X2[:, 2]) < 1e-12)[0]
+    new = new[new >= len(X)]
+    target = X2[new] - [0, 0, 0.05]
+    before, moved = signed_volumes(X2, T2), X2.copy()
+    moved[new] = target
+    assert before.min() > 0 and signed_volumes(moved, T2).min() < 0            # what used to happen
+    Y = onto(X2, T2, new, target)
+    assert (signed_volumes(Y, T2) >= 0.2*before*(1 - 1e-9)).all()
+    free = X2[new][:, 0] > 4
+    assert free.sum() == 3 and np.allclose(Y[new[free]], target[free])
+    assert (Y[new[~free], 2] < 0).all() and np.array_equal(Y[:len(X)], X)      # the others go as far as they can
 
 
 def test_uniform_tension_is_exact():

@@ -321,12 +321,7 @@ class NestedSolver:
         self.rows = slabs
         self.inverse = [sp.bsr_matrix((np.linalg.inv(D), np.arange(len(D)), np.arange(len(D) + 1))) for D in diagonal]
         self.cut = 3*cut
-        x = np.random.default_rng(0).normal(size=(ndof, 1))
-        for _ in range(12):                                # largest eigenvalue, by repeated multiplication
-            x = self._jacobi(self.times(x))
-            size = np.linalg.norm(x)
-            x /= size
-        self.top = 1.1*size
+        self.top = min(1.1*self._largest_eigenvalue(), tets.shape[1])
 
     def _slab(self, KE, tets, lo, hi):
         """Rows lo to hi (node numbers) of K in 3 x 3 blocks, and the diagonal blocks. Fixed DOFs
@@ -383,6 +378,35 @@ class NestedSolver:
         """r times the inverse of every diagonal block."""
         return np.vstack(list(_POOL.map(lambda k: self.inverse[k] @ r[self.cut[k]:self.cut[k + 1]], range(len(self.inverse)))))
 
+    def _largest_eigenvalue(self, steps=12):
+        """Largest eigenvalue of K scaled by its diagonal blocks, a little low, by Lanczos' method.
+
+        Multiplying a random vector over and over costs the same, but in 12 steps it does not
+        find an eigenvalue that belongs to a few flat tets out of 100,000."""
+        r = self.free*np.random.default_rng(0).normal(size=(3*self.n, 1))
+        z, old, a, b = self._jacobi(r), 0*r, [], []
+        size = np.sqrt((r*z).sum())
+        for _ in range(steps):
+            r, z = r/size, z/size
+            w = self.times(z)
+            a.append((w*z).sum())
+            w, old = w - a[-1]*r - size*old*(len(a) > 1), r
+            r, z = w, self._jacobi(w)
+            size = np.sqrt(max((r*z).sum(), 0.0))
+            b.append(size)
+            if size < 1e-12*a[0]:                          # the vectors already span everything there is
+                break
+        return float(np.linalg.eigvalsh(np.diag(a) + np.diag(b[:-1], 1) + np.diag(b[:-1], -1))[-1])
+
+    def _widen(self):
+        """Let the smoothers of all meshes use a bound that holds for certain instead of an estimate:
+        no eigenvalue exceeds the number of nodes of an element. Slower, but it cannot fail."""
+        s = self
+        while s.coarse is not None:
+            s.top, s = s.tets.shape[1], s.coarse
+            if not isinstance(s, NestedSolver):
+                break
+
     def _smooth(self, x, r):
         """Chebyshev's polynomial for the upper 5/6 of the spectrum: the rough part."""
         middle, half = self.top*7/12, self.top*5/12
@@ -421,6 +445,9 @@ class NestedSolver:
         z = p = self.cycle(r)
         rz = (r*z).sum(axis=0)
         for self.steps in range(1, self.maxiter + 1):
+            if (rz < 0).any() and self.top < self.tets.shape[1]:
+                self._widen()                              # never negative unless an eigenvalue was estimated too low
+                return self.solve(F, guess)
             q = self.times(p)
             alpha = rz/np.maximum((p*q).sum(axis=0), 1e-300)
             x, r = x + alpha*p, r - alpha*q

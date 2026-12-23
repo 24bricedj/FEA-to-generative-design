@@ -147,3 +147,18 @@ def test_colours_and_several_solids_survive_on_the_fine_surface(tmp_path):
     write_plate_step(tmp_path/"red.step", colour_hole=(255, 0, 0))
     X, F, regions = cad_surface(Geometry(tmp_path/"red.step", 4.0), {"hole": {"color": "red"}}, 2.0)
     assert np.allclose(np.hypot(*(X[regions["hole"].nodes][:, :2] - [20, 10]).T), 5, atol=1e-6)
+
+
+def test_a_filled_surface_has_no_nearly_flat_tets():
+    """Four nodes almost in one plane, seen as an angle of nearly 180 degrees between two faces.
+    TetGen's usual quality switches allow up to 177. Refining for the verifier pushed nodes
+    right through such tets."""
+    import trimesh
+    ball = trimesh.creation.icosphere(subdivisions=3, radius=5.0)
+    X, T = fill_surface(np.asarray(ball.vertices), np.asarray(ball.faces), 1.2)
+    P, largest = X[T], 0.0
+    for a, b, c, d in ((0, 1, 2, 3), (0, 2, 1, 3), (0, 3, 1, 2), (1, 2, 0, 3), (1, 3, 0, 2), (2, 3, 0, 1)):
+        n = np.cross(P[:, b] - P[:, a], P[:, c] - P[:, a]), np.cross(P[:, b] - P[:, a], P[:, d] - P[:, a])
+        cos = np.einsum("ij,ij->i", *n)/np.linalg.norm(n[0], axis=1)/np.linalg.norm(n[1], axis=1)
+        largest = max(largest, np.degrees(np.arccos(cos.min())))
+    assert largest < 173

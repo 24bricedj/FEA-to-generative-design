@@ -246,11 +246,11 @@ def _run(problem, out, preview, rounds, say):
     lessons, table, histories, best, start = Lessons.none(model), [], [], None, None
     for k in range(1 if preview else rounds + 1):
         m = taught(model, lessons)
-        key = _key(m)
-        saved = store.load(out/"work"/f"result{k}.npz", key)
-        if saved:
-            design, part, checked = saved
-            say(f"round {k + 1}: already done, taken from the results folder")
+        key, file = _key(m), out/"work"/f"result{k}.npz"
+        design, part, checked = store.load(file, key) or (None, None, None)
+        if part is not None:
+            say(f"round {k + 1}: " + ("already done" if checked or preview else "the part is there, only its verification is missing")
+                + ", taken from the results folder")
         else:
             say(f"round {k + 1}: optimizing" + (" again, with what the last part taught" if k else ""))
             design = optimize(m, start=start, beta_start=problem.settings.beta_max if k else 1.0, checkpoint=out/"work"/f"optimize{k}.npz",
@@ -258,10 +258,10 @@ def _run(problem, out, preview, rounds, say):
             say(f"{design.reason}. Making the part")
             part = make_part(model, design)
             say(f"part: {part.mass:.4g} g (design {design.info['mass']:.4g} g), {len(part.triangles)} triangles")
-            checked = None
-            if not preview:
-                checked = verify(problem, part.nodes, part.tets, part.regions, model.exclude, log=say)
-                store.save(out/"work"/f"result{k}.npz", key, (design, part, checked))
+            store.save(file, key, (design, part, None))
+        if checked is None and not preview:
+            checked = verify(problem, part.nodes, part.tets, part.regions, model.exclude, log=say)
+            store.save(file, key, (design, part, checked))
         histories.append(design.history)
         if preview:
             break

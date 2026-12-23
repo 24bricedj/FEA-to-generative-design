@@ -65,7 +65,8 @@ def fill_surface(X, F, h, marks=None, patience=None):
     """Fill a closed surface with good tets of size about h. (Phase 8's remesh.)
 
     TetGen switches: p = mesh a closed surface, q1.5/10 = radius-edge ratio at most 1.5
-    and dihedral angles of at least 10 degrees, a = largest tet volume, Q = quiet.
+    and dihedral angles of at least 10 degrees, o/150 = none above 150 degrees where that can
+    be avoided (or nearly flat tets stay in, up to 177), a = largest tet volume, Q = quiet.
 
     With `marks`, one number per triangle, it also returns the boundary triangles of the
     tet mesh (outward normals) and the number of the surface triangle each one lies on.
@@ -80,7 +81,7 @@ def fill_surface(X, F, h, marks=None, patience=None):
         np.savez(Path(away)/"in.npz", X=X, F=F.astype(np.int32), marks=np.asarray(marks_in, np.int32),
                  cavities=np.reshape(cavity_points(X, F), (-1, 3)))
         try:
-            done = subprocess.run([sys.executable, "-c", TETGEN, f"pq1.5/10a{h**3/5:.6f}Q"], cwd=away, capture_output=True, text=True,
+            done = subprocess.run([sys.executable, "-c", TETGEN, f"pq1.5/10o/150a{h**3/5:.6f}Q"], cwd=away, capture_output=True, text=True,
                                   timeout=patience)
         except subprocess.TimeoutExpired as err:
             raise MeshError(f"TetGen gave no answer within {patience:.0f} s. The surface probably crosses or touches itself.") from err
