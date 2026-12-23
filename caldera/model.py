@@ -77,6 +77,18 @@ def near(region, points, distance):
     return np.isfinite(Patch(region.patch).closest(points, within=distance)[0])
 
 
+def may_read(problem, regions, points, exclude, size):
+    """Mask of the points where the stress of a finished part is read: those farther than `exclude` from every
+    support and load.
+
+    A solid layer is often as thick as that zone, so a whole surface lies right at its edge. A margin of 3% of
+    the element size makes sure that all of it is read, and not every other node."""
+    ok = np.ones(len(points), bool)
+    for name in {s.region for s in problem.supports} | {l.region for loads in problem.load_cases.values() for l in loads}:
+        ok &= ~near(regions[name], points, exclude - 0.03*size)
+    return ok
+
+
 def cut_mesh(mesh, keep):
     """The part of a mesh made of the elements in the mask `keep`."""
     used, inverse = np.unique(mesh.tets[keep], return_inverse=True)

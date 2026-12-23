@@ -38,7 +38,7 @@ from .curved import Curved, inside_corners, split_faces
 from .element import add_midpoints, fix_orientation, iso_D_3d, mises, precompute_3d_fast, quadratic_corner_stress, signed_volumes
 from .loads import free_motions
 from .mesh import boundary_faces
-from .model import average_displacement, near, supports_and_loads
+from .model import average_displacement, may_read, near, supports_and_loads
 from .problem import ProblemError
 from .regions import Region
 from .solver import NestedSolver, have_pardiso, make_solver
@@ -78,6 +78,12 @@ def judge(levels):
     k = 1/(2**p - 1)
     return dict(finest=last, estimate=float(max(last, last + d[-1]*k)), upper=float(last + FS*abs(d[-1])*k),
                 rate=rate, growing=bool(d[-1] > max(d[:-1].max(), 0.005*abs(last))))
+
+
+def unclear(v, share, limit):
+    """Are the finest reading and its bound more than 5% apart, at a place that matters? `share` turns stress into
+    stress against `limit`. A place with only two meshes is not meant: it has been ruled out, or gets its third."""
+    return len(v["levels"]) > 2 and v["upper"] > 1.05*v["finest"] and share*v["upper"] > 0.9*limit
 
 
 # -------------------------------------------------------------------- nested refinement
@@ -230,13 +236,8 @@ class WholePart:
         return np.sort(faces, axis=1) @ np.array([n*n, n, 1])
 
     def zones(self, X):
-        """For each point: may stress be read there, and which joint does it belong to (-1: none)?
-
-        A solid layer is often as thick as the zone that is left out, so a whole surface lies right at
-        its edge. A small margin makes sure that all of it is read, and not every other node."""
-        ok = np.ones(len(X), bool)
-        for n in self.named:
-            ok &= ~near(self.regions[n], X, self.exclude - 0.03*self.size)
+        """For each point: may stress be read there, and which joint does it belong to (-1: none)?"""
+        ok = may_read(self.problem, self.regions, X, self.exclude, self.size)
         joint = np.full(len(X), -1)
         for j, rule in enumerate(self.problem.stress.joints):
             joint[near(self.regions[rule.region], X, rule.within)] = j
@@ -416,10 +417,10 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=60, log=
         found = ball.verdicts()
 
         def doubtful(key, v):
-            """Is the stress still speeding up, or so uncertain that nobody can tell whether it is too high?"""
-            bound = share*v["upper"]*relative[key[1]]
-            return (v["growing"] and bound > 0.6*max(peak, worst(found))
-                    or v["upper"] > 1.05*v["finest"] and bound > (problem.constraints.max_stress or peak) and len(v["levels"]) > 2)
+            """Is the stress still speeding up, or its bound too vague this close to the limit?"""
+            r = share*relative[key[1]]
+            return (v["growing"] and r*v["upper"] > 0.6*max(peak, worst(found))
+                    or unclear(v, r, problem.constraints.max_stress or peak))
 
         look_closer(part, found, doubtful)
         for (c, z), v in found.items():

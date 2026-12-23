@@ -12,7 +12,7 @@ from caldera.mesh import Mesh, boundary_faces
 from caldera.model import build_model
 from caldera.part import even_out
 from caldera.problem import load_problem
-from caldera.verify import Ball, WholePart, children, judge, look_closer, onto, split, verify
+from caldera.verify import Ball, WholePart, children, judge, look_closer, onto, split, unclear, verify
 
 BAR = {"geometry": {"file": "none.vtk"},
        "material": {"name": "steel", "E": 200000, "nu": 0.3, "density": 7.8e-3},
@@ -84,6 +84,15 @@ def test_a_surface_right_at_the_edge_of_the_zone_is_read():
     z = np.array([3.0, 3.8, 3.98, 4.0, 4.02])
     ok, _ = part.zones(np.c_[np.full(5, 5.0), np.full(5, 5.0), z])
     assert part.size > 1 and ok.tolist() == [False, False, True, True, True]
+
+
+def test_a_wide_band_close_to_the_limit_is_not_good_enough():
+    """275 MPa computed and "at most 299" is not a clear answer to a limit of 300. Far from the limit, or with a
+    narrow band, it is."""
+    clear = lambda levels, limit: not unclear(dict(judge(levels), levels=levels), 1.0, limit)
+    assert not clear([259.0, 268.0, 275.0], 300) and not clear([259.0, 268.0, 275.0], 320)
+    assert clear([259.0, 268.0, 275.0], 400) and clear([262.0, 261.0, 261.0], 262)
+    assert clear([259.0, 268.0], 300)                       # two meshes: see the next test
 
 
 def test_two_meshes_only_serve_to_rule_a_place_out():
@@ -163,7 +172,7 @@ def test_a_sharp_inside_corner_is_reported_as_unbounded():
     ([238.0, 238.8, 240.7, 244.0, 246.3], 300, 5, True, True),       # at a tight fillet of the engine mount: settles late
     ([238.0, 239.0, 240.6, 243.2, 247.4], 300, 5, False, False),     # speeds up for good
     ([256.4, 270.9, 282.8, 288.0, 290.2], 300, 4, True, True),       # three meshes leave 283 to 319, so the limit lies in between
-    ([256.4, 270.9, 282.8, 288.0, 290.2], 350, 3, True, True)])      # and here three are enough
+    ([256.4, 270.9, 282.8, 288.0, 290.2], 400, 3, True, True)])      # far from the limit, three are enough
 def test_a_place_gets_more_meshes_until_the_answer_is_clear(monkeypatch, series, limit, meshes, bounded, met):
     """Measured readings instead of solutions, so this only tests which meshes are asked for."""
     class Readings:

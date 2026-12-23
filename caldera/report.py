@@ -17,6 +17,7 @@ import numpy as np
 
 from . import __version__
 from .loads import triangle_areas
+from .model import may_read
 from .overhang import STEEP, hanging, least_support
 
 # one blue for all quantities (dark = more); green, amber and red only for verdicts
@@ -214,7 +215,7 @@ def _draw(r):
         used, inv = np.unique(F, return_inverse=True)
         skin = solid(r.part.nodes[used], inv.reshape(-1, 3))
         s = np.max([v[used] for v in r.checked.stress.values()], axis=0)
-        skin["stress"] = np.where(_read(r, r.part.nodes[used]), s, np.nan)
+        skin["stress"] = np.where(may_read(r.problem, r.part.regions, r.part.nodes[used], r.model.exclude, r.checked.size), s, np.nan)
         top = r.problem.constraints.max_stress or float(np.nanmax(skin["stress"]))
         colours = LinearSegmentedColormap.from_list("ramp", RAMP)
 
@@ -223,16 +224,6 @@ def _draw(r):
                        ambient=0.55, diffuse=0.5, specular=0.0, **look)                   # little shading, so that the colours stay readable
         out += [("Highest stress in any load case", shot(stress, above)), ("Highest stress, from the other side", shot(stress, below))]
     return out
-
-
-def _read(r, X):
-    """Where the verifier reads stress: away from supports and loads."""
-    from .model import near
-    named = {s.region for s in r.problem.supports} | {l.region for ls in r.problem.load_cases.values() for l in ls}
-    ok = np.ones(len(X), bool)
-    for n in named:
-        ok &= ~near(r.part.regions[n], X, r.model.exclude)
-    return ok
 
 
 # --------------------------------------------------------------------------------- the page
