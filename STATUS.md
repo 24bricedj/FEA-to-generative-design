@@ -7,6 +7,10 @@ stress and a report. So far that is proven on a small test plate (80 seconds, 3 
 verified against a limit of 14). Next come the engine mount example and then the GE bracket
 through the same command.
 
+**The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest
+computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
+The README on this branch says so. `main` still shows the old number until this branch is merged.
+
 ```
 python -m caldera check   problem.yaml            # complete? possible at all? (seconds)
 python -m caldera preview problem.yaml            # a coarse design, not verified
@@ -23,14 +27,16 @@ python -m caldera verify  part.stl problem.yaml   # judge a part that was made e
 | Filter, projection, stress measure, all gradients | done, tested against finite differences |
 | Optimizer: GCMMA with several limits, checkpoints | done, tested |
 | Problem file, early checks with clear messages | done, tested |
-| Density to a clean, closed part with minimum walls and gaps | done, tested. On the GE bracket the last thin spots are being worked on |
+| Density to a clean, closed part with minimum walls and gaps | done, tested. A GE design from Phase 10 (jk1) comes out with 1.33 mm walls (1.27 needed), 2.97 mm gaps (2.54 needed), 1 body, 6 + 2 holes, 259.8 g |
 | Stress verifier on nested meshes | done, tested against exact solutions |
 | Pipeline, report, command line | done, tested on a small plate |
 | Example that is not GE (engine mount, STEP file) | problem file written, preview runs, full run next |
 | GE bracket from a problem file, compared with Phase 10 | to do |
-| 254 g part cleaned up and verified again | to do |
-| Second demo (suspension upright, STEP file) | to do |
-| Learning notes, README section, install from a fresh clone | to do |
+| 254 g part checked with the new verifier, compared with the force-loaded cuts | next |
+| 254 g part cleaned up from its density field | waits for `ge_254g_inputs.zip` and `ge_254g_field.zip` |
+| Second demo (suspension upright, STEP file) | geometry and problem file written, checked, not optimized yet |
+| Learning notes (`LEARNING.md`, `LEARNING_SOLUTIONS.md`) | done for everything built so far |
+| README section, install from a fresh clone | to do |
 
 Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (277 tests, 2 minutes).
 
@@ -44,7 +50,7 @@ Run on copies of the phase folders, 2026-12-22.
 | 2D L-bracket, minimum volume at 200 MPa | 0.311 | 0.311 |
 | Phase 7 fine bracket | c = 4.954 on ~264k tets | c = 4.9540 on 263,931 tets |
 | Solver vs OptiStruct on the GE winner | 0.00% x 3, 1.93% torsion | 0.00% x 3, 1.93% torsion |
-| 254 g part, stored nested checks | 682 MPa | 682 MPa over 136 checks |
+| 254 g part, stored nested checks (since withdrawn, finding 1) | 682 MPa | 682 MPa over 136 checks |
 | `check_*.py` in phases 6 to 10 | pass | pass, except `check_stress_grad.py` (below) |
 
 `phase9-mma/check_stress_grad.py` passes on the mesh its docstring names (h = 4) and fails
@@ -54,16 +60,19 @@ largest, so their single-element differences are round-off. The gradient itself 
 
 ## Findings so far
 
-1. **The 682 MPa of the 254 g part is not confirmed yet.** The verifier of Phases 8 and 10 solves
-   the whole part with linear tets and holds each ball at those displacements. Where a thin wall
-   bends, that solution is too stiff and pulls the ball too gently. In a test case (a plate with a
-   hole, two elements through the thickness) the old way levels off near 180 MPa, and the
-   right answer is about 286. Nothing in the ball shows it. In a wall with four elements the
-   error is 7%, in pure tension 2%. How much it matters for the 254 g part (and for the 481 MPa of
-   the 387 g part) has not been measured. The new verifier uses quadratic tets for the whole
-   part and will be run on it.
-2. **It is also an estimate, not a strict bound.** The error band assumes that the change from level
-   to level shrinks. In 10 of the 52 checks above 450 MPa it grows, including the two that set
+1. **The 682 MPa of the 254 g part is withdrawn.** The verifier of Phases 8 and 10 solves the whole
+   part with linear tets and holds each ball at those displacements. Where a thin wall bends,
+   that solution is too stiff, bends the ball too little, and the stress settles on a value that is
+   too low. In a test case (a plate with a hole, two elements through the thickness) it levels off
+   near 180 MPa, and the right answer is about 286. Nothing in the ball shows it. In a wall with
+   four elements the error is 7%, in pure tension 2%. Two independent remedies:
+   - Load the cut with forces instead of displacements (`cut_bias.py`, run on 23 December): highest
+     computed stress 696 MPa, upper bound 760 MPa, 4 of 88 checks over 706.
+   - Solve the whole part with quadratic tets, which can bend (`caldera/verify.py`). To be run on the same
+     part and compared.
+   The 481 MPa of the 387 g part was read from a single 1 mm mesh and has not been rechecked either.
+2. **Such a number is an estimate, not a strict bound.** The error band assumes that the change from level
+   to level shrinks. In 10 of the 52 old checks above 450 MPa it grows, including the two that set
    682 and 678. The new verifier refines further there, or says that it cannot bound them.
 3. **The 1.93% torsion mismatch was a load error, and it is solved.** `rbe3_moment_z` assumes the
    loaded nodes are balanced around the axis. The winner's pin nodes are not, so the formula adds
@@ -78,7 +87,9 @@ largest, so their single-element differences are round-off. The gradient itself 
    load, as Phase 10 did by hand for the bolts.
 6. **A faceted fillet gives false stress peaks.** The design mesh bends by up to 18 degrees from
    one triangle to the next at the 2.5 mm fillets of the GE bracket. The finished part gets its
-   surface from the CAD file instead, meshed finer.
+   surface from the CAD file instead, meshed finer. At the hottest joint of the jk1 design,
+   three nested meshes read 916, 1009 and 1121 MPa with the facets, and 872, 907 and 916 without
+   them: the growth came from the facets.
 7. **The "3 stray holes" in the 254 g part look like 2 pinholes and 1 window.** The pinholes
    are about 0.6 and 1.1 mm in radius. The third opening is still open at 4.5 mm radius.
 8. **Two corners that almost coincide can hang TetGen forever.** They come from the exact cut and are

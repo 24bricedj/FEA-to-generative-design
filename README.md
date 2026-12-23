@@ -45,7 +45,7 @@ The broader thesis is unchanged — build every layer from first principles to u
 | 7 | Arbitrary meshes and 3D topology optimization (Gmsh input, tetrahedra, multigrid, multi-load) | Complete |
 | 8 | GE jet-engine bracket benchmark (validation against OptiStruct and the competition winner) | Complete |
 | 9 | General optimizer (MMA), density filter, stress constraints (GE bracket, min mass s.t. stress) | Complete |
-| 10 | Printable output (Heaviside projection, protected joints, verified peak stress; min-wall and hole clean-up next) | In progress |
+| 10 | Printable output (Heaviside projection, protected joints, nested stress checks; a confirmed peak stress, min-wall and hole clean-up next) | In progress |
 | 11 | ML acceleration (neural reparameterization / PINN surrogates) | Planned |
  
 ---
@@ -883,11 +883,13 @@ python rescore_smooth.py 1.0 ../phase9-mma/ge_stress_result.vtu   # smooth STL, 
  
 ---
  
-## Phase 10: Crisp Designs and a Verified Peak Stress
+## Phase 10: Crisp Designs and Nested Stress Checks
 
-Phase 9's bracket was 387 g with a 481 MPa peak, but much of it was gray material: intermediate densities that can't be printed, cost mass in proportion to their density, and carry little load (stiffness goes as ρ³). This phase makes the design crisp (Heaviside projection), protects the bolted joints, and then asks a harder question than any earlier phase: **is the reported peak stress actually converged?** Answering it took a new verifier: a nested mesh-convergence study at every hot spot, run on the part's true smooth surface.
+Phase 9's bracket was 387 g with a 481 MPa peak, but much of it was gray material: intermediate densities that can't be printed, cost mass in proportion to their density, and carry little load (stiffness goes as ρ³). This phase makes the design crisp (Heaviside projection), protects the bolted joints, and then asks a harder question than any earlier phase: **is the reported peak stress actually converged?** Answering it took a new check: a nested mesh-convergence study at every hot spot, run on the part's true smooth surface. That check turned out to have a blind spot of its own.
 
-**Headline:** the GE bracket is now **254 g, 26% lighter than the winning entry (345 g)**, with a **verified peak stress of at most 682 MPa** against the 706 MPa design limit. That number comes from 136 nested-mesh checks with Richardson extrapolation and an error band, not from a single mesh.
+**Headline:** the GE bracket is now **254 g, 26% lighter than the winning entry (345 g)**, but its peak stress is **not yet shown to stay below the 706 MPa design limit**. The best check so far computes up to 696 MPa, with an upper bound of 760 MPa.
+
+> **Correction, 23 December 2026.** This page used to claim a verified peak stress of at most 682 MPa. That claim is withdrawn. The check behind it reads too low in thin walls: see [Why the 682 MPa claim is withdrawn](#why-the-682-mpa-claim-is-withdrawn).
 
 ![Phase 10 GE bracket, peak von Mises over the four load cases](images/ge_phase10_stress.png)
 
@@ -917,7 +919,7 @@ With projection, the optimizer thinned material right up to the 3 mm line around
 
 Bolted joints are where fatigue cracks usually start, so this is where the margin belongs. Protecting them cost 19 g (233 → 252 g).
 
-### A verifier you can trust
+### A better stress check
 
 The fine-mesh re-score from Phase 9 turned out to have four problems. Each was found by a check and fixed:
 
@@ -928,7 +930,7 @@ The fine-mesh re-score from Phase 9 turned out to have four problems. Each was f
 | Fresh re-meshes scatter about ±5% | Four meshes of one STL gave hor 783–851 MPa | Nested refinement (below) |
 | A faceted surface has no converged peak | The raw peak climbed at every refinement (p < 0) | Refine onto the true smooth surface (below) |
 
-**Nested refinement by submodeling.** For each hot spot, a 6 mm ball of elements is cut out, its boundary held at the full part's displacements, and every tet split into eight at its edge midpoints, three times (h ≈ 0.94 → 0.47 → 0.23 mm). Displacements converge as h², stress only as h¹ (derived by Taylor expansion; second order at an element's center). So the boundary carries almost no error, and each level contains the previous one exactly, which is what Richardson extrapolation needs:
+**Nested refinement by submodeling.** For each hot spot, a 6 mm ball of elements is cut out, its boundary held at the full part's displacements, and every tet split into eight at its edge midpoints, three times (h ≈ 0.94 → 0.47 → 0.23 mm). Displacements converge as h², stress only as h¹ (derived by Taylor expansion; second order at an element's center). So the boundary was taken to carry almost no error, which is [wrong in thin walls](#why-the-682-mpa-claim-is-withdrawn). Each level contains the previous one exactly, which is what Richardson extrapolation needs:
 
 ```
 2ᵖ = [σ(h) − σ(h/2)] / [σ(h/2) − σ(h/4)]
@@ -957,9 +959,13 @@ The optimizer works on a mesh with 2–3 mm elements, which under-reads stress i
 - **Round 1** calibrated against the 1 mm mesh. But the nested study then found a spot the 1 mm mesh had ranked only second, at 595 MPa, that converges to 838 MPa: the 1 mm mesh itself reads up to 30% low.
 - **Round 2** calibrates against the **converged** values, separately for each load case. A single factor shared across cases had over-corrected: it would have pushed torsion to 967 MPa at a spot where torsion really converges to 569.
 
+These converged values come from the same kind of check, so in thin walls they are too low as well.
+
 The re-optimization reached 254 g after 30 iterations, with the design changing 0.011 per step, just above the 0.01 tolerance.
 
-### Verified result
+### Result of the nested checks
+
+**These numbers are kept as a record. They no longer support a claim about the peak**, because the balls were held at displacements, which reads low in thin walls. The next section has the corrected values.
 
 **Which spots.** The 5 highest spots per load case on the 1 mm mesh, plus every spot flagged in earlier rounds: 23 locations. Each one is checked in all four load cases, because a stress concentration is geometric and a spot found in one case can matter in another: 92 checks with a 6 mm ball. The slowest spots were rerun with a 3.5 mm ball and a fourth level (h ≈ 0.12 mm), and the top 2 per case with a 3 mm ball as a cross-check (a smaller ball measures a smaller region, so its peaks come out the same or lower): 136 checks in all. A ball that reaches a bolt seat holds the seat at the global displacements (exactly zero on a fixed bolt), and still reproduces the global solution to 1e-12.
 
@@ -969,11 +975,11 @@ The re-optimization reached 254 g after 30 iterations, with the design changing 
 upper = σ(h/4) + Fs·|σ(h/4) − σ(h/2)| / (2ᵖ − 1),     Fs = 1.25
 ```
 
-It's the Richardson extrapolation plus a 25% safety factor on the extrapolated error. p is clamped to [0.5, 1]. Below 0.5, 1/(2ᵖ − 1) explodes: p = 0.01 turned one 359 MPa spot into 2110 MPa. Above 1 is faster than the derived rate, so it's noise. **The verified peak is the largest upper bound over all 136 checks.**
+It's the Richardson extrapolation plus a 25% safety factor on the extrapolated error. p is clamped to [0.5, 1]. Below 0.5, 1/(2ᵖ − 1) explodes: p = 0.01 turned one 359 MPa spot into 2110 MPa. Above 1 is faster than the derived rate, so it's noise. The peak is then the largest upper bound over all 136 checks.
 
 | Worst checks | Ball | Stress by level (MPa) | p observed | σ* | Upper bound |
 |:---|:---:|:---|:---:|:---:|:---:|
-| Torsion, crown | 6 mm | 588 → 603 → 622 | irregular | 670 | **682** |
+| Torsion, crown | 6 mm | 588 → 603 → 622 | irregular | 670 | 682 |
 | 42°, near the pin lug | 6 mm | 578 → 593 → 615 | irregular | 665 | 678 |
 | Vertical, near the pin lug | 6 mm | 522 → 563 → 591 | 0.55 | 651 | 666 |
 | Torsion, crown (same spot) | 3.5 mm | 588 → 602 → 621 → 633 | 0.68 | 653 | 658 |
@@ -983,14 +989,31 @@ It's the Richardson extrapolation plus a 25% safety factor on the extrapolated e
 | | Mass | Peak stress | Compliance vs winner (ver / hor / dia / tor) |
 |:---|:---:|:---:|:---:|
 | Winner (design 566) | 345 g | 847 MPa on one 1 mm mesh (not nested) | 1 |
-| **Phase 10** | **254 g** | **≤ 682 MPa verified** (best estimate 670; limit 706) | 0.71 / 1.02 / 0.85 / 1.13 |
+| **Phase 10** | **254 g** | 696 MPa computed, upper bound 760 MPa (force-loaded cuts; limit 706) | 0.71 / 1.02 / 0.85 / 1.13 |
 
-The highest stress computed directly on any finest mesh is 633 MPa. The part is watertight, a single body with no degenerate triangles: [ge_bracket_254g.stl](phase8-ge-benchmark/ge_bracket_254g.stl), with a 30,000-triangle copy for CAD ([ge_bracket_254g_light.stl](phase8-ge-benchmark/ge_bracket_254g_light.stl)).
+The part is watertight, a single body with no degenerate triangles: [ge_bracket_254g.stl](phase8-ge-benchmark/ge_bracket_254g.stl), with a 30,000-triangle copy for CAD ([ge_bracket_254g_light.stl](phase8-ge-benchmark/ge_bracket_254g_light.stl)).
 
 ![Phase 10 GE bracket](images/ge_phase10_part.png)
 
+### Why the 682 MPa claim is withdrawn
+
+Each ball was held at the displacements of the whole part, solved with linear tets of about 1 mm. A linear tet has one constant strain, so it cannot follow a wall that bends, where the strain changes from tension on one side to compression on the other. A wall only one or two elements thick comes out too stiff and bends too little. The ball is then held at a bend that is too small, and refining inside it converges neatly to the stress of that small bend. Nothing in the ball shows the mistake.
+
+A test case makes it visible: a plate with a hole, bent, two elements through its thickness. Held at displacements, the ball reads 192 → 175 → 180 MPa and looks settled. The right answer is about 286 MPa.
+
+The remedy is to load the cut with forces instead of holding its displacements. With force-loaded cuts, 88 checks of the 254 g part give:
+
+| | Held at displacements (withdrawn) | Loaded with forces |
+|:---|:---:|:---:|
+| Highest stress on any finest mesh | 633 MPa | **696 MPa** |
+| Largest upper bound | 682 MPa | **760 MPa** |
+| Checks with an upper bound over 706 MPa | 0 of 136 | 4 of 88 |
+
+So no computed stress exceeds the limit, but the margin is not proven. The next design round has to bring those four places down.
+
 ### Honest limitations
 
+- **The peak stress is not confirmed.** The upper bound of 760 MPa is above the 706 MPa limit (see above).
 - **No stress comparison with the winner yet.** Its 847 MPa comes from a single 1 mm mesh, and our own designs read up to 30% higher once converged. "Lower stress than the winner" waits until the winner gets the same nested study.
 - **Some spots converge slowly or irregularly** (observed p from −0.4 to 0.7). The GCI band with p ≥ 0.5 covers slow convergence, not divergence. One torsion spot at 475 MPa still gains about 30 MPa per level; at that rate it would reach 706 only after 8 more halvings, with elements under a micron, far below the scale of a printed surface.
 - **Screening.** Hot spots were picked from the 1 mm mesh's ranking plus earlier rounds' spots. A spot ranked low everywhere could still hide a concentration.
