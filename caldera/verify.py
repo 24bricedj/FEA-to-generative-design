@@ -33,9 +33,9 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.spatial import cKDTree
 
-from .curved import Curved, split_faces
+from .curved import Curved, inside_corners, split_faces
 from .element import add_midpoints, fix_orientation, iso_D_3d, mises, precompute_3d_fast, quadratic_corner_stress
-from .loads import free_motions, triangle_normals
+from .loads import free_motions
 from .mesh import boundary_faces
 from .model import average_displacement, near, supports_and_loads
 from .problem import ProblemError
@@ -456,17 +456,7 @@ def _apart(checks, distance):
     return out
 
 
-def _sharp_inside_corner(part, x, sharp=35.0):
-    """Is there an edge near x where the surface folds inward by more than `sharp` degrees?"""
-    F, X = part.faces, part.X
-    f = np.where(np.linalg.norm(X[F].mean(axis=1) - x, axis=1) < 3*part.size)[0]
-    n, code = triangle_normals(X, F[f]), {}
-    for k, tri in enumerate(F[f]):
-        for a, b in ((0, 1), (1, 2), (2, 0)):
-            code.setdefault((min(tri[a], tri[b]), max(tri[a], tri[b])), []).append(k)
-    for (a, b), two in code.items():
-        if len(two) == 2 and n[two[0]] @ n[two[1]] < np.cos(np.radians(sharp)):
-            i, j = two
-            if n[i] @ (X[F[f[j]]].mean(axis=0) - X[a]) > 0:           # the other face rises above this one: a valley
-                return True
-    return False
+def _sharp_inside_corner(part, x):
+    """Is there an edge near x where the surface folds inward?"""
+    near_x = np.linalg.norm(part.X[part.faces].mean(axis=1) - x, axis=1) < 3*part.size
+    return near_x.any() and len(inside_corners(part.X, part.faces[near_x])) > 0

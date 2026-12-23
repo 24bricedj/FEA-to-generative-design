@@ -13,6 +13,30 @@ from scipy.sparse.csgraph import connected_components
 from .loads import triangle_normals
 
 
+def twins(F):
+    """Half-edge h runs from corner h of F.ravel() to the next corner of the same triangle. Returns
+    for each one the number of its twin, which runs the other way in the triangle next door, or
+    -1 where there is none."""
+    N, a, b = int(F.max()) + 1, F.ravel(), F[:, [1, 2, 0]].ravel()
+    key = a*N + b
+    order = np.argsort(key)
+    twin = order[np.minimum(np.searchsorted(key[order], b*N + a), len(key) - 1)]
+    return np.where(key[twin] == b*N + a, twin, -1)
+
+
+def inside_corners(X, F, sharp=35.0):
+    """Edges where the surface folds inward by more than `sharp` degrees, as pairs of nodes (k, 2).
+
+    At such an edge the exact stress is infinite. A finer mesh only gives a higher number there."""
+    n, twin = triangle_normals(X, F), twins(F)
+    h = np.where(twin > np.arange(len(twin)))[0]                                   # each edge once
+    f, g = h//3, twin[h]//3
+    h, f, g = (q[np.einsum("ij,ij->i", n[f], n[g]) < np.cos(np.radians(sharp))] for q in (h, f, g))
+    a, b = F.ravel()[h], F[:, [1, 2, 0]].ravel()[h]
+    valley = np.einsum("ij,ij->i", n[f], X[F[g]].mean(axis=1) - X[a]) > 0          # the other face rises above this one
+    return np.stack([a, b], axis=1)[valley]
+
+
 def corner_normals(X, F, sharp=35.0):
     """Surface normal at every corner of every triangle, (nf, 3, 3): the average over the
     triangles around that node, but not across an edge that bends by more than `sharp`
@@ -21,14 +45,9 @@ def corner_normals(X, F, sharp=35.0):
     Each triangle counts with (e1 x e2)/(|e1|^2 |e2|^2), e1 and e2 being its edges at the
     node. That gives the exact normal for nodes on a sphere, however uneven the triangles
     are (Max, 1999). Weighting by area was off by 1.4 degrees on 320 triangles."""
-    n, N = triangle_normals(X, F), int(F.max()) + 1
-    a, b = F.ravel(), F[:, [1, 2, 0]].ravel()                  # half-edge h runs from corner h to the next one
-    key = a*N + b
-    order = np.argsort(key)
-    at = np.minimum(np.searchsorted(key[order], b*N + a), len(key) - 1)
-    twin = order[at]
-    h = np.arange(len(key))
-    smooth = (key[twin] == b*N + a) & (np.einsum("ij,ij->i", n[h//3], n[twin//3]) > np.cos(np.radians(sharp)))
+    n, twin = triangle_normals(X, F), twins(F)
+    a, b, h = F.ravel(), F[:, [1, 2, 0]].ravel(), np.arange(F.size)
+    smooth = (twin >= 0) & (np.einsum("ij,ij->i", n[h//3], n[twin//3]) > np.cos(np.radians(sharp)))
     following = 3*(h//3) + (h + 1) % 3
     i = np.concatenate([h[smooth], following[smooth]])
     j = np.concatenate([following[twin[smooth]], twin[smooth]])

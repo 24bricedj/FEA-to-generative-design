@@ -6,7 +6,7 @@ import pytest
 from conftest import box_mesh
 
 from caldera.mesh import Mesh
-from caldera.model import build_model, check_targets, shape_distance
+from caldera.model import build_model, check_targets, cut_mesh, shape_distance
 from caldera.problem import ProblemError, load_problem
 
 # a 40 x 12 x 12 mm cantilever: held at x = 0, pulled down on a patch at the far end
@@ -168,3 +168,16 @@ def test_a_stress_limit_broken_only_in_one_corner_is_a_warning():
     assert any("max_stress" in n and "warning" in n for n in solid(0.9*peak).notes)
     with pytest.raises(ProblemError, match="max_stress"):       # half the peak: a large part is above it
         solid(0.5*peak)
+
+
+def test_a_sharp_inside_corner_is_pointed_out_before_anything_is_optimized():
+    """Stress has no finite value there. Without this note, that only comes out when the finished
+    part is verified, a whole optimization later."""
+    X, T = box_mesh((20, 6, 6), (40, 12, 12), jitter=0.0)
+    c = X[T].mean(axis=1)
+    step = cut_mesh(Mesh(X, T), ~((c[:, 0] > 20) & (c[:, 2] > 6)))
+    note = [n for n in beam(step).notes if "sharp inside corner" in n]
+    assert len(note) == 1 and "near [20.0, " in note[0] and ", 6.0]" in note[0] and "12 mm" in note[0]
+    assert not any("sharp inside corner" in n for n in beam().notes)
+    stiff = beam(step, objective="compliance", constraints={"volume_fraction": 0.4})
+    assert not any("sharp inside corner" in n for n in stiff.notes)       # no stress limit, no problem

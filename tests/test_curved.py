@@ -2,7 +2,7 @@
 import numpy as np
 from conftest import box_mesh, tube_faces
 
-from caldera.curved import Curved, corner_normals, rounded
+from caldera.curved import inside_corners, Curved, corner_normals, rounded
 from caldera.mesh import boundary_faces, shells
 
 
@@ -66,3 +66,15 @@ def test_the_rim_of_a_round_bar_follows_the_circle():
     assert np.allclose(np.abs(X2[end, 2]), 4, atol=1e-12) and np.hypot(*X2[end, :2].T).max() < r + 0.004
     label, volume = shells(X2, F2)
     assert np.isclose(volume.sum(), 0.5*64*r*r*np.sin(2*np.pi/64)*8, rtol=0.001)      # a bar with 64 flat sides now
+
+
+def test_inside_corners_are_found_and_outside_ones_are_not():
+    """An L with one inside corner of 90 degrees, 4 mm long, at x = y = 4."""
+    X, T = box_mesh((8, 8, 4), (8, 8, 4), jitter=0.0)
+    c = X[T].mean(axis=1)
+    F, _ = boundary_faces(T[~((c[:, 0] > 4) & (c[:, 1] > 4))])
+    a, b = inside_corners(X, F).T
+    assert np.allclose(X[np.r_[a, b]][:, :2], 4) and np.isclose(np.linalg.norm(X[a] - X[b], axis=1).sum(), 4)
+    whole, _ = boundary_faces(T)
+    assert len(inside_corners(X, whole)) == 0
+    assert len(inside_corners(X, whole[:, ::-1])) > 0                     # the same box as a hole: every edge is an inside corner

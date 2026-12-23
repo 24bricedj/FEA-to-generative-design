@@ -13,6 +13,7 @@ from functools import cached_property
 import numpy as np
 
 from .element import iso_D_3d, precompute_3d_fast, tet_B, von_mises
+from .curved import inside_corners
 from .loads import bearing_load, free_motions, nodal_areas, pressure_load, spread_load
 from .mesh import Mesh, MeshError, boundary_faces, check_mesh
 from .problem import ProblemError, Zone
@@ -250,6 +251,8 @@ def build_model(problem, mesh):
             notes.append(f"stress is measured from {exclude:g} mm off {name!r}, but elements there are {edge:.2g} mm: the "
                          "artificial peak at a rigid edge reaches 1 to 2 elements. Refine there or raise stress.exclude")
     if limit:
+        note = _corner_note(mesh, [regions[n] for n in {s.region for s in problem.supports} | set(loaded)], exclude)
+        notes += [note] if note else []
         skip &= keep                       # ignore stress only where the material cannot be removed
     measured = np.where(~skip)[0]
     if len(measured) == 0:
@@ -262,6 +265,22 @@ def build_model(problem, mesh):
         weight[close] = np.maximum(weight[close], limit/j.max_stress)
     return Model(problem, mesh, regions, KE, V, edof, fixed, list(problem.load_cases), F, keep, exclude,
                  measured, weight, zones=zones, notes=notes)
+
+
+def _corner_note(mesh, joints, exclude):
+    """A sentence about the sharp inside corners of the design space, or None. Those where stress is
+    not read anyway, next to supports and loads, do not count."""
+    X, F = mesh.nodes, boundary_faces(mesh.tets)[0]
+    a, b = X[inside_corners(X, F)].transpose(1, 0, 2)
+    seen = np.ones(len(a), bool)
+    for r in joints:
+        seen &= ~near(r, 0.5*(a + b), exclude) if len(a) else seen
+    if not seen.any():
+        return None
+    a, b = a[seen], b[seen]
+    at = np.round(0.5*(a + b)[np.linalg.norm(a - b, axis=1).argmax()], 1).tolist()
+    return (f"the design space has sharp inside corners, {np.linalg.norm(a - b, axis=1).sum():.0f} mm of them in all, one near {at}. If "
+            "material stays there, its exact stress is infinite, and no design can meet a stress limit. Round them in the geometry file")
 
 
 def _elements_behind(tets, regions):
