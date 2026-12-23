@@ -1,9 +1,11 @@
 """Shapes with known answers for every clean-up step: distances, holes, gaps, walls."""
 import numpy as np
 import pytest
+from scipy import ndimage
+from scipy.optimize import brentq
 
-from caldera.surface import (Field, close_gaps, contour, distance, find_walls, surface_distance, thicken,
-                             vertex_normals)
+from caldera.surface import (Field, clean, close_gaps, contour, distance, find_walls, near_change, smooth_where, surface_distance,
+                             thicken, trim, vertex_normals, widen)
 
 H = 0.25
 
@@ -158,3 +160,148 @@ def test_a_design_space_that_is_itself_too_thin_is_reported():
     phi = np.full(x.shape, -3.0)                                          # material everywhere
     new, stuck = thicken(phi, H, lo, t=1.5, envelope=np.abs(z) - 0.5)
     assert len(stuck) > 0 and np.isclose(stuck.thickness.min(), 1.0, atol=0.1*H)
+
+
+@pytest.mark.parametrize("lean", [0, 25])                  # leaning by 30 or more, its edge is so sharp that it gets blunted
+def test_a_wall_keeps_its_thickness_up_to_the_face_that_cuts_it(lean):
+    """The design space ends at z = 0 and cuts through a wall of 1 mm, straight or at an angle.
+    Brought up to 2 mm, the wall must be that thick right up to the cut, not end in a round tip."""
+    (x, y, z), lo = grid((10, 6, 10))
+    a = np.radians(lean)
+    new, stuck = thicken(np.abs(x*np.cos(a) + z*np.sin(a)) - 0.5, H, lo, t=2.0, envelope=z)
+    f, across = Field(new, lo, H), np.arange(-2, 2, 0.01)
+    for depth in (0.02, 0.2, 0.5, 1.5):
+        line = np.c_[(across + depth*np.sin(a))/np.cos(a), np.zeros(len(across)), np.full(len(across), -depth)]
+        assert 1.95 < 0.01*(f(line) < 0).sum() < 2.3, depth
+    assert len(stuck) == 0
+
+
+def test_a_layer_on_the_design_space_keeps_its_thickness_up_to_the_next_face():
+    """The same for a layer that lies on one face (x = 0) and is cut by another one (z = 0)."""
+    h = 0.25
+    x, y, z = np.meshgrid(np.arange(-3, 6, h), np.arange(-3, 3, h), np.arange(-8, 3, h), indexing="ij")
+    new, stuck = thicken(x - 1.0, h, np.array([-3.0, -3, -8]), 2.0, envelope=np.maximum(-x, z))
+    f, line = Field(new, [-3.0, -3, -8], h), np.arange(0, 5, 0.01)
+    for depth in (0.02, 0.2, 0.5, 1.5, 4):
+        top = line[f(np.c_[line, 0*line, np.full(len(line), -depth)]) < 0].max()
+        assert 1.93 < top < 2.2, depth
+    assert len(stuck) == 0
+
+
+def test_near_change_misses_nothing():
+    from scipy.ndimage import distance_transform_edt
+    rng = np.random.default_rng(0)
+    for shape in ((40, 33, 27), (16, 16, 16)):
+        x = np.stack(np.meshgrid(*(np.arange(n) for n in shape), indexing="ij"), -1)
+        inside = np.linalg.norm(x - rng.uniform(8, 14, 3), axis=-1) < 7.3
+        inside[8:12] |= x[8:12, :, :, 1] < 4                       # a change exactly between two blocks
+        exact = np.maximum(distance_transform_edt(inside), distance_transform_edt(~inside)) <= 5
+        near = near_change(inside, 5)
+        assert (near | ~exact).all() and (shape[0] == 16 or near.mean() < 0.95)
+
+
+def test_widen_keeps_the_inside_of_a_large_region():
+    m = np.zeros((90, 90, 90), bool)
+    m[25:65, 25:65, 25:65] = True
+    w = widen(m, 3)
+    exact = ndimage.distance_transform_edt(~m) <= 3
+    assert w[exact].all() and w.sum() < 64**3                    # it works in blocks of 4, so up to 11 cells more
+
+
+def test_material_added_at_the_design_space_runs_straight_out_through_its_wall():
+    """A slab 1 mm thick lies on the wall x = 0 of the design space and ends at z = 6. Brought up
+    to 2 mm, its end must meet the wall squarely, not with a feathered or undercut edge."""
+    h = 0.25
+    x, y, z = np.meshgrid(np.arange(-3, 6, h), np.arange(0, 8, h), np.arange(0, 12, h), indexing="ij")
+    origin = np.array([-3.0, 0, 0])
+    phi = np.maximum(x - 1, z - 6)                              # it continues beyond the wall, as in design_field
+    new, stuck = thicken(phi, h, origin, 2.0, envelope=-x)
+    new = close_gaps(new, h, 1.0)
+    f = Field(new, origin, h)
+    heights = []
+    for at in (0.05, 0.4, 0.8, 1.2):
+        line = np.arange(4, 9, 0.01)
+        heights.append(line[f(np.c_[np.full(len(line), at), np.full(len(line), 4.0), line]) < 0].max())
+    assert np.ptp(heights) < 0.12 and len(stuck) == 0
+    middle = f(np.array([[1.9, 4, 3], [2.2, 4, 3]]))
+    assert middle[0] < 0 < middle[1]
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_clean_leaves_no_thin_walls_and_no_narrow_gaps(seed):
+    """Random blobs, cut off by a design space with a flat wall and a round hole."""
+    from scipy.ndimage import gaussian_filter
+    h, t, gap = 0.4, 1.6, 2.4
+    noise = gaussian_filter(np.random.default_rng(seed).normal(size=(56, 48, 44)), 3.2)
+    x, y, z = np.meshgrid(*(h*np.arange(n) for n in noise.shape), indexing="ij")
+    envelope = np.maximum(np.maximum(2 - x, 3 - np.hypot(y - 9, z - 9)), np.maximum(x - 20, np.maximum(2 - z, np.maximum(2 - y, np.maximum(y - 17, z - 15)))))
+    phi = distance(noise.std()*0.1 - noise, h, 4.0)
+    origin = np.zeros(3)
+    before = find_walls(np.maximum(phi, envelope), h, origin, t)
+    new, stuck = clean(phi, h, origin, t, gap, envelope)
+    walls = find_walls(np.maximum(new, envelope), h, origin, t)
+    edge = Field(envelope, origin, h)
+    free = (edge(walls.side_a) < -0.4*h) | (edge(walls.side_b) < -0.4*h)
+    assert before.thickness.min() < 0.5*t                                        # there was something to do
+    assert (walls.thickness[free] < 0.9*t).sum() < 0.005*len(before)
+    assert np.all(new <= phi + 1e-9)                                             # material is only added
+    again = close_gaps(new, h, gap/2)
+    assert ((again < -0.3*h) & (new > 0.3*h) & (envelope < 0)).sum() < 1e-4*new.size
+
+
+def test_a_feather_edge_of_the_design_space_is_cut_off():
+    """Where the design space comes to a point of 25 degrees, nothing can be added. The tip goes
+    up to where a ball of diameter t fits: per mm of edge, r^2 2/sin(25)."""
+    h, t, a = 0.125, 2.0, np.radians(25)
+    x, y, z = np.meshgrid(np.arange(-24, 72)*h, np.arange(48)*h, np.arange(-16, 40)*h, indexing="ij")
+    lo, wedge = np.array([-24*h, 0, -16*h]), np.maximum(-z, z*np.cos(a) - x*np.sin(a))
+    phi, free = np.full(x.shape, -4.0), np.full(x.shape, 4.0)                     # everything is solid
+    _, stuck = clean(phi, h, lo, t, 2*t, wedge)
+    new = trim(phi, h, lo, t, stuck, wedge, free)
+    walls = find_walls(np.maximum(new, wedge), h, lo, t)
+    assert len(stuck) and (walls.thickness > 0.95*t).all()
+    gone = (volume(wedge, h) - volume(np.maximum(new, wedge), h))/(47*h)
+    assert np.isclose(gone, 2/np.sin(a), rtol=0.05)
+    assert np.array_equal(new[x > 7] < 0, phi[x > 7] < 0)                         # nothing else moved
+    held = trim(phi, h, lo, t, stuck, wedge, np.where(y < 3, -1.0, 1.0))
+    assert (held[y < 2.9] < 0).all() and (held[(wedge < 0) & (y > 3.1) & (x < 1)] > 0).all()        # a solid zone keeps its tip
+
+
+def test_trimming_leaves_a_wall_that_is_only_just_thick_enough():
+    """A plate that comes to a point at one end. It is 0.04 grid steps thinner than asked, which
+    counts as thick enough everywhere else, so only the point may go."""
+    h, t, a = 0.25, 1.5, np.radians(25)
+    (x, y, z), lo = grid((14, 6, 6), h)
+    w = t - 0.04*h
+    plate = np.maximum(np.abs(z) - w/2, (z + w/2)*np.cos(a) - (x + 5)*np.sin(a))
+    phi = np.full(x.shape, -4.0)
+    _, stuck = clean(phi, h, lo, t, 2*t, plate)
+    new = trim(phi, h, lo, t, stuck, plate, np.full(x.shape, 4.0))
+    full = -5 + w/np.tan(a)                                       # from here on the plate has its whole thickness
+    middle = (np.abs(z) < h/2) & (plate < 0)
+    assert len(stuck) and (new[middle & (x > full + 0.5)] < 0).all() and (new[middle & (x < full - 0.7)] > 0).all()
+
+
+def test_a_thin_plate_of_the_design_space_is_not_cut():
+    (x, y, z), lo = grid((10, 10, 4))
+    phi, plate = np.full(x.shape, -4.0), np.abs(z) - 0.5
+    new, stuck = clean(phi, H, lo, 2.0, 4.0, plate)
+    assert len(stuck) and trim(phi, H, lo, 2.0, stuck, plate, np.full(x.shape, 4.0)) is phi
+
+
+def test_smoothing_removes_a_step_and_leaves_a_thin_rod_alone():
+    """Where the closing starts to fill a corner it leaves a small step, and a step is a notch."""
+    (x, y, z), lo = grid((14, 8, 14))
+    floor = z + 3 - 0.8*H*(x > -3)                                                # a step of 0.2 mm at x = -3
+    rod = np.hypot(x - 3, z - 3) - 0.6
+    phi = np.minimum(floor, rod)
+    new = smooth_where(phi, np.abs(x + 3) < 1.5*H)
+    v, f, n = contour(new, H, lo)
+    near = (np.abs(v[:, 0] + 3) < 1.0) & (np.abs(v[:, 2] + 3) < 1) & (np.abs(v[:, 1]) < 3)
+    slope = lambda f: np.abs(np.diff([brentq(lambda s: Field(f, lo, H)([[a, 0, s]])[0], -4, -2) for a in np.arange(-5, -1, 0.05)])).max()/0.05
+    assert near.any() and slope(new) < 0.5*slope(phi)
+    assert np.array_equal(new[x > 0], phi[x > 0])                                 # the rod is far from the step
+    all_over = smooth_where(phi, np.ones(phi.shape, bool))
+    walls = find_walls(distance(all_over, H, 2.0), H, lo, 2.0)
+    rod_only = walls.thickness[walls.middle[:, 2] > 1]
+    assert np.isclose(np.median(rod_only), 1.2, atol=0.06)

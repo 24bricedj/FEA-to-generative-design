@@ -1,4 +1,6 @@
 """The finished part: closed, in one piece, exact where it touches the design space."""
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from conftest import box_mesh, write_plate_step
@@ -6,11 +8,12 @@ from test_design_field import design, hole, plate
 from test_optimize import model
 
 from caldera.element import signed_volumes
-from caldera.loads import fit_cylinder, triangle_areas
-from caldera.mesh import MeshError, boundary_faces
+from caldera.loads import triangle_areas
+from caldera.mesh import MeshError, boundary_faces, shells
 from caldera.model import build_model
-from caldera.part import PartError, check_surface, make_part, read_stl, write_stl
+from caldera.part import PartError, adopt, beside, check_surface, even_out, make_part, merge_close, read_stl, room, write_stl
 from caldera.problem import load_problem
+from caldera.surface import Field
 from caldera.geometry import load_geometry
 
 
@@ -40,6 +43,7 @@ def test_surfaces_of_the_design_space_stay_exact_and_keep_their_names(drilled):
     assert np.abs(p.nodes[wall.nodes][:, 0]).max() < 1e-9
     assert np.isclose(triangle_areas(p.nodes, wall.faces).sum(), 24*4, rtol=1e-6)
     assert np.isclose(triangle_areas(p.nodes, tip.faces).sum(), m.regions["tip"].area(m.nodes), rtol=1e-6)
+    assert np.allclose(list(p.checks["regions"].values()), 1, rtol=1e-6)
     assert np.allclose(p.nodes.min(axis=0), 0, atol=1e-9) and np.allclose(p.nodes.max(axis=0), [40, 4, 24], atol=1e-9)
 
 
@@ -51,28 +55,117 @@ def test_the_stl_is_the_same_solid(drilled, tmp_path):
     assert c["watertight"] and np.isclose(c["volume"], p.checks["volume"], rtol=1e-5) and c["holes"] == 1
 
 
-def test_a_hole_in_the_cad_file_comes_out_round(tmp_path):
-    """The design mesh has a coarse polygon there. The part must not."""
+def closed(F):
+    """Every edge is used exactly twice, once in each direction."""
+    e = F[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+    one, back = (np.unique(d, axis=0) for d in (e, e[:, ::-1]))
+    return len(one) == len(e) and np.array_equal(one, back)
+
+
+def test_corners_that_almost_coincide_are_merged():
+    """The boolean cut can put two corners 1e-7 mm apart. MMG keeps such an edge, and TetGen then
+    fails or never returns."""
+    X, T = box_mesh((3, 3, 3), (10, 10, 10))
+    F, _ = boundary_faces(T)
+    u, v = F[7, :2]
+    X2 = np.vstack([X, X[u] + 1e-8*(X[v] - X[u])])                     # a new corner on an edge, right beside one end
+    two = [t for t in range(len(F)) if {u, v} <= set(F[t])]
+    split = [np.where(F[two] == a, len(X), F[two]) for a in (u, v)]
+    F2 = np.vstack([np.delete(F, two, axis=0), *split])
+    ref = np.arange(len(F2))
+    assert closed(F2)
+    X3, F3, ref3 = merge_close(X2, F2, ref, 1e-5)
+    assert closed(F3) and len(F3) == len(F) == len(ref3) and len(X3) == len(X2) - 1 - (len(X) - len(np.unique(F)))
+    assert np.isclose(shells(X3, F3)[1].sum(), 1000) and triangle_areas(X3, F3).min() > 1
+
+
+def test_merging_never_pinches_the_surface():
+    """A three-sided tube that is thinner than the tolerance all the way: its corners may not be
+    merged across it, or the surface would touch itself in a line."""
+    ring = 1e-6*np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]])
+    X = np.vstack([ring + [0, 0, z] for z in range(5)])
+    side = [f for k in range(0, 12, 3) for a, b in ((0, 1), (1, 2), (2, 0)) for f in ((k + a, k + b, k + b + 3), (k + a, k + b + 3, k + a + 3))]
+    F = np.array(side + [(0, 2, 1), (12, 13, 14)])
+    assert closed(F)
+    _, F2, _ = merge_close(X, F, np.ones(len(F), int), 1e-5)
+    assert closed(F2) and len(F2) >= 12 and len(shells(X, F2)[1]) == 1
+
+
+def test_an_stl_from_elsewhere_is_recognised(drilled, tmp_path):
+    """Nothing but triangles comes in. Supports and loads are found by where they are."""
+    m, p = drilled
+    write_stl(tmp_path/"part.stl", p.vertices, p.triangles)
+    q = adopt(m, *read_stl(tmp_path/"part.stl"))
+    assert np.isclose(q.mass, p.mass, rtol=1e-3) and q.checks["holes"] == 1 and q.shape is None
+    for name, r in p.regions.items():
+        assert np.isclose(triangle_areas(q.nodes, q.regions[name].faces).sum(), triangle_areas(p.nodes, r.faces).sum(), rtol=0.02)
+        assert np.isclose(q.checks["regions"][name], 1, atol=0.02)
+
+
+def test_an_stl_of_another_part_is_refused(drilled):
+    m, _ = drilled
+    X, T = box_mesh((3, 3, 3), (10, 10, 10))
+    with pytest.raises(PartError, match="(?s)region '(wall|tip)'.*same coordinates"):
+        adopt(m, X + 5, boundary_faces(T)[0])
+
+
+@pytest.mark.parametrize("kind", ["cad", "mesh"])
+def test_a_hole_in_the_design_space_comes_out_round(tmp_path, kind):
+    """The design mesh has a polygon with 12 sides there: 0.17 mm off in the middle of a side, and
+    a bend of 30 degrees at every corner. The part must have neither."""
     write_plate_step(tmp_path/"plate.step")                               # 40 x 20 x 10 with a hole of radius 5
-    pr = load_problem({
-        "geometry": {"file": str(tmp_path/"plate.step"), "mesh_size": 4},
-        "material": "6061-T6",
-        "regions": {"left": {"plane": {"normal": "x", "offset": 0}}, "hole": {"cylinder": {"axis": "z", "radius": 5}}},
-        "supports": [{"region": "left"}], "load_cases": {"pull": [{"region": "hole", "force": [100, 0, 0]}]},
-        "objective": "compliance", "constraints": {"volume_fraction": 0.9}})
-    m = build_model(pr, load_geometry(pr.geometry, pr.regions))
+    raw = {"geometry": {"file": str(tmp_path/"plate.step"), "mesh_size": 4},
+           "material": "6061-T6",
+           "regions": {"left": {"plane": {"normal": "x", "offset": 0}}, "hole": {"cylinder": {"axis": "z", "radius": 5}}},
+           "supports": [{"region": "left"}], "load_cases": {"pull": [{"region": "hole", "force": [100, 0, 0]}]},
+           "objective": "compliance", "constraints": {"volume_fraction": 0.9}}
+    pr = load_problem(raw)
+    mesh = load_geometry(pr.geometry, pr.regions)
+    if kind == "mesh":                                                    # now there is no CAD file to ask
+        pr = load_problem({**raw, "geometry": {"file": "plate.msh"}})
+    m = build_model(pr, mesh)
     p = make_part(m, design(m, lambda x, y, z: 0*x + 1), h=0.5)
-    assert p.checks["holes"] == 1
-    centre, axis, r = fit_cylinder(p.nodes, p.regions["hole"].faces)
-    assert np.isclose(r, 5, atol=0.03)
-    off = np.hypot(*(p.nodes[p.regions["hole"].nodes] - [20, 10, 0])[:, :2].T) - 5
-    assert np.abs(off).max() < 0.12
+    assert p.checks["holes"] == p.checks["cad_holes"] == 1
+    off = lambda X: np.hypot(X[..., 0] - 20, X[..., 1] - 10) - 5
+    corners = off(p.vertices[np.abs(off(p.vertices)) < 0.5])
+    assert len(corners) > 100 and np.abs(corners).max() < (0.002 if kind == "cad" else 0.03)
+    F = p.regions["hole"].faces
+    assert np.abs(off(p.nodes[F].mean(axis=1))).max() < 0.12              # flat triangles of 2 mm: FLAT times their size
+    assert np.isclose(triangle_areas(p.nodes, F).sum(), 2*np.pi*5*10, rtol=0.01)
 
 
 def test_material_that_is_not_attached_is_dropped_with_a_note():
     m = plate()
     p = make_part(m, design(m, lambda x, y, z: np.maximum(hole(x, y, z, 9), 0.5 + (3 - np.hypot(x - 20, z - 12))/6)), h=0.3)
     assert p.checks["bodies"] == 1 and p.checks["holes"] == 1 and any("loose" in n for n in p.notes)
+
+
+@pytest.fixture
+def web(monkeypatch):
+    """Two round holes with a web of 1.2 mm between them, and walls of at least 2 mm asked for. The
+    clean solid is made 0.2 mm too thin on purpose, so the first attempt falls short."""
+    monkeypatch.setattr("caldera.part.SPARE", -0.2)
+    m = plate(manufacturing={"min_wall": 2.0, "min_gap": 1.0})
+    return m, design(m, lambda x, y, z: np.minimum(hole(x, y, z, 5, (14.4, 12)), hole(x, y, z, 5, (25.6, 12))))
+
+
+def test_a_wall_that_comes_out_too_thin_is_mended(web, monkeypatch):
+    """Only the finished surface shows that, so it is measured, and mended where it falls short."""
+    mended = make_part(*web, h=0.3).checks
+    monkeypatch.setattr("caldera.part.TURNS", 1)
+    first = make_part(*web, h=0.3).checks
+    assert first["thinnest_wall"] < 1.9 and len(first["thin_places"]) > 10
+    assert 2.0 <= mended["thinnest_wall"] < 2.2 and not mended["thin_places"] and mended["holes"] == 2
+    assert mended["volume"] < 1.01*first["volume"]                     # only the web has grown
+
+
+def test_a_failed_attempt_at_mending_does_not_cost_the_part(web, monkeypatch):
+    """On the GE bracket the fourth attempt had a surface that TetGen could not fill. The part from
+    the attempt before was fine but for one thin spot, and that is what the caller should get."""
+    nothing = lambda shape, *a: replace(shape, field=Field(np.abs(shape.field.values) + 1, shape.field.origin, shape.field.h))
+    monkeypatch.setattr("caldera.part.touch_up", nothing)
+    c = make_part(*web, h=0.3).checks
+    assert c["watertight"] and c["holes"] == 2 and 1.6 < c["thinnest_wall"] < 1.9 and c["thin_places"]
 
 
 def test_a_design_that_falls_apart_is_an_error():
@@ -99,3 +192,106 @@ def test_a_sharp_edge_is_not_a_thin_wall():
     X = X @ np.linalg.qr(np.random.default_rng(1).normal(size=(3, 3)))[0]
     c = check_surface(X, boundary_faces(T)[0])
     assert c["thinnest_wall"] > 8.9
+
+
+def solid(m, size=0.4):
+    """Even triangles on a shape made with manifold3d."""
+    g = m.to_mesh64()
+    X, F, _ = even_out(np.asarray(g.vert_properties)[:, :3].copy(), np.asarray(g.tri_verts).astype(np.int64),
+                       np.ones(m.num_tri(), np.int64), size, 0.01)
+    return X, F
+
+
+def test_the_rounded_end_of_a_wall_is_as_thick_as_the_wall():
+    """Flat triangles of 0.25 mm cut 0.25^2/8 = 0.008 mm off a round end of radius 1, on both sides."""
+    import manifold3d as mf
+    lip = mf.Manifold.cube((6, 2, 6)) + mf.Manifold.cylinder(6, 1, 1, 128).rotate((0, 90, 0)).translate((0, 1, 6))
+    c = check_surface(*solid(lip, 0.25), min_wall=1.9)
+    assert np.isclose(c["thinnest_wall"], 2.0, atol=0.04) and c["thin_share"] == 0
+
+
+def test_a_feather_edge_counts_as_thin_but_a_blunt_one_does_not():
+    import manifold3d as mf
+    wedge = lambda angle, *more: mf.CrossSection([[(0, 0), (12, 0), (12, min(10, 12*np.tan(np.radians(angle)))), *more]]).extrude(8)
+    sharp = check_surface(*solid(wedge(25)), min_wall=1.0)
+    blunt = check_surface(*solid(wedge(80, (10/np.tan(np.radians(80)), 10))), min_wall=1.0)
+    assert sharp["thinnest_wall"] < 0.3 and blunt["thinnest_wall"] > 1.0
+    edge = 0.5/np.tan(np.radians(12.5))                   # a ball of 1 mm touches both faces that far from the tip
+    assert np.isclose(sharp["thin_share"]*sharp["area"], 2*8*edge, rtol=0.15)
+
+
+def test_a_rod_and_a_gap_beside_it():
+    """The rod is 1.2 mm thick. The slot beside it is thinner, but a slot is not a wall."""
+    import manifold3d as mf
+    rod = mf.Manifold.cylinder(10, 0.6, 0.6, 64)
+    block = mf.Manifold.cube((6, 6, 10)).translate((1.0, -3, 0))
+    both = rod + block + mf.Manifold.cube((8, 6, 3)).translate((-1, -3, -3))
+    c = check_surface(*solid(both, 0.25), min_wall=1.0)
+    assert np.isclose(c["thinnest_wall"], 1.2, atol=0.04) and c["thin_share"] == 0
+
+
+def test_walls_of_the_cad_file_are_reported_separately():
+    """Nobody but the designer can change them, so they must not hide what the optimizer did."""
+    import manifold3d as mf
+    thin = mf.Manifold.cube((10, 10, 0.8)) + mf.Manifold.cube((3, 10, 6)) + mf.Manifold.cube((1.4, 10, 6)).translate((8, 0, 0))
+    X, F = solid(thin)
+    own = X[F].mean(axis=1)[:, 2] < 0.81
+    c = check_surface(X, F, min_wall=1.0, own=own)
+    assert np.isclose(c["thinnest_wall"], 1.4, atol=0.04) and np.isclose(c["thinnest_cad_wall"], 0.8, atol=0.03)
+    assert c["thin_share"] == 0 and np.isclose(check_surface(X, F, min_wall=1.0)["thinnest_wall"], 0.8, atol=0.03)
+
+
+def test_a_surface_that_hugs_the_design_space_counts_as_the_designers():
+    """The optimizer's surface may run 0.05 mm inside a wall of the CAD file. Whatever thickness it
+    has there was drawn by the designer."""
+    X, T = box_mesh((10, 10, 1), (10, 10, 0.8))
+    F, _ = boundary_faces(T)
+    space, _ = box_mesh((10, 10, 1), (10, 10, 0.9))
+    assert beside(X, F, space, F, 0.15).all()
+    top = X[F].mean(axis=1)[:, 2] > 0.79
+    assert np.array_equal(beside(X, F, space, F, 0.05), ~top)
+
+
+def test_the_narrowest_gap_is_measured_too():
+    """The same ball, on the air side: a stray pinhole cannot hide behind a count of holes."""
+    import manifold3d as mf
+    pin = mf.Manifold.cylinder(6, 0.75, 0.75, 96).translate((3, 3, -1))
+    slot = mf.Manifold.cube((8, 2.4, 10)).translate((8, 2, -1))
+    X, F = solid(mf.Manifold.cube((14, 8, 4)) - pin - slot, 0.3)
+    c = check_surface(X, F, min_wall=1.0)
+    assert np.isclose(c["narrowest_gap"], 1.5, atol=0.03) and np.hypot(*(np.array(c["narrowest_gap_at"])[:2] - 3)) < 0.8
+    own = np.hypot(X[F].mean(axis=1)[:, 0] - 3, X[F].mean(axis=1)[:, 1] - 3) < 0.8       # say the designer drilled it
+    assert np.isclose(check_surface(X, F, min_wall=1.0, own=own)["narrowest_gap"], 2.4, atol=0.03)
+    assert check_surface(*solid(mf.Manifold.cube((5, 5, 5))))["narrowest_gap"] is None
+
+
+def test_the_room_between_two_tips_is_wider_than_their_distance():
+    """Two balls of radius 0.5 come within 1 mm of each other. A third ball that covers the middle
+    may sit beside it: by Pythagoras it touches both when its radius is 0.75. Between two plates
+    there is no way to the side."""
+    import manifold3d as mf
+    ball = mf.Manifold.sphere(0.5, 64)
+    middle = np.zeros((1, 3))
+    assert np.isclose(room(middle, *solid(ball.translate((0, 0, 1)) + ball.translate((0, 0, -1)), 0.1), 3.0)[0], 1.5, atol=0.03)
+    plate = mf.Manifold.cube((5, 5, 1), True)
+    assert np.isclose(room(middle, *solid(plate.translate((0, 0, 1)) + plate.translate((0, 0, -1)), 0.4), 3.0)[0], 1.0, atol=0.01)
+
+
+def test_a_pointed_design_space_gives_a_part_without_a_feather_edge():
+    import manifold3d as mf
+    from caldera.geometry import fill_surface
+    from caldera.mesh import Mesh
+    g = mf.CrossSection([[(0, 0), (30, 0), (30, 30*np.tan(np.radians(25)))]]).extrude(12).to_mesh64()
+    X, T = fill_surface(np.asarray(g.vert_properties)[:, :3], np.asarray(g.tri_verts).astype(np.int64), 2.0)
+    m = build_model(load_problem({
+        "geometry": {"file": "none.vtk"}, "material": "6061-T6",
+        "regions": {"wall": {"plane": {"normal": "x", "offset": 30}},
+                    "foot": {"all_of": [{"plane": {"normal": "y", "offset": 0}}, {"box": [[15, -1, 0], [24, 1, 12]]}]}},
+        "supports": [{"region": "wall"}], "load_cases": {"push": [{"region": "foot", "force": [0, 100, 0]}]},
+        "objective": "compliance", "constraints": {"volume_fraction": 0.9}, "manufacturing": {"min_wall": 2.0}}), Mesh(X, T))
+    p = make_part(m, design(m, lambda x, y, z: 0*x + 1))
+    c = p.checks
+    assert c["watertight"] and c["bodies"] == 1 and c["holes"] == c["cad_holes"] == 0
+    assert c["thinnest_wall"] is None or c["thinnest_wall"] > 1.96
+    assert np.isclose(X[:, 0].min(), 0, atol=1e-6) and 2.5 < p.vertices[:, 0].min() < 5
+    assert np.isclose(triangle_areas(p.nodes, p.regions["wall"].faces).sum(), 12*30*np.tan(np.radians(25)), rtol=1e-6)

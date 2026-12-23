@@ -11,11 +11,11 @@ negative inside the material. Steps that are awkward on triangles are short on f
     close gaps            grow by r, then shrink by r
 
 The order (design_field): density -> distance -> join the solid zones -> close pinholes
-and gaps -> remove loose bits -> thicken thin walls -> smooth. Phase 8's rescore_smooth.py
+and gaps -> remove loose bits -> thicken thin walls -> smooth the kinks. Phase 8's rescore_smooth.py
 worked on a 0/1 image of the solid instead, so its surface was never more accurate than a
 grid cell. A distance keeps the surface where it is between the grid points.
 """
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 
 import numpy as np
 from scipy import ndimage
@@ -23,7 +23,6 @@ from scipy.spatial import cKDTree
 
 from .mesh import boundary_faces
 from .model import shape_distance
-from .regions import Patch
 
 
 class Field:
@@ -70,13 +69,38 @@ def distance(values, h, band):
         return out                                          # all solid or all empty: no surface
     v, f, _ = contour(values, h)
     inside = values < 0
-    flat = np.ones(values.shape, bool)                      # False next to the surface
-    for k in range(3):
-        change = np.moveaxis(inside, k, 0)[1:] != np.moveaxis(inside, k, 0)[:-1]
-        np.moveaxis(flat, k, 0)[:-1][change] = False
-    near = ndimage.distance_transform_edt(flat)*h < band + 2*h
+    near = near_change(inside, band/h + 2)
     d = distance_to_samples(h*np.argwhere(near), v, vertex_normals(v, f), h)
     out[near] = np.clip(np.where(inside[near], -d, d), -band, band)
+    return out
+
+
+def near_change(inside, cells):
+    """Mask of the grid points within `cells` steps of a place where the mask `inside`
+    changes, plus a few more. Working on blocks of 4 x 4 x 4 points makes this many times
+    faster than an exact distance, and it only has to say where to look."""
+    b = 4
+    shape = [-(-n//b) for n in inside.shape]
+    padded = np.pad(inside, [(0, b*m - n) for m, n in zip(shape, inside.shape)], mode="edge")
+    blocks = padded.reshape(shape[0], b, shape[1], b, shape[2], b)
+    some, every = blocks.any(axis=(1, 3, 5)), blocks.all(axis=(1, 3, 5))
+    wide = lambda m, n: ndimage.maximum_filter(m, size=2*n + 1)
+    mixed = wide(some, 1) & wide(~every, 1)                 # the change may lie between two blocks
+    near = wide(mixed, int(np.ceil(cells/b)))
+    for k in range(3):
+        near = np.repeat(near, b, axis=k)
+    return near[tuple(slice(n) for n in inside.shape)]
+
+
+def widen(mask, cells):
+    """The mask and everything within `cells` steps of it."""
+    return mask | near_change(mask, cells)
+
+
+def mark(P, origin, h, shape):
+    """Mask of the grid points nearest to the points P."""
+    out = np.zeros(shape, bool)
+    out[tuple(np.clip(np.round((P - origin)/h).astype(int), 0, np.array(shape) - 1).T)] = True
     return out
 
 
@@ -148,8 +172,9 @@ class Walls:
         return 0.5*(self.side_a - r*self.out_a + self.side_b - r*self.out_b)
 
 
-def find_walls(phi, h, origin, t):
-    """Every place where the material is less than t thick. phi must be a distance.
+def find_walls(phi, h, origin, t, look=None):
+    """Every place where the material is less than t thick. phi must be a distance. `look`, a mask
+    of grid points, limits the search.
 
     Give each grid point inside the material a "foot": the nearest point of the surface.
     Step across the middle of a wall and the foot jumps to the other side. Step around a
@@ -160,6 +185,16 @@ def find_walls(phi, h, origin, t):
     A ball of radius r that touches both feet has its centre at foot - r out on either side.
     Setting the two equal gives r = |foot_b - foot_a| / |out_b - out_a|, which holds for flat
     walls (where the difference of the normals is 2) and for round rods."""
+    if look is not None:
+        found = [Walls.none()]
+        for box, core, mine in boxes_around(look, int(np.ceil(t/h)) + 3):
+            corner = np.array([q.start for q in box])
+            w = find_walls(phi[box], h, origin + h*corner, t)
+            at = np.round((w.middle - origin)/h).astype(int) - corner - [q.start for q in core]
+            ok = ((at >= 0) & (at < mine.shape)).all(axis=1)
+            ok[ok] = mine[tuple(at[ok].T)]
+            found.append(w[ok])
+        return Walls(*(np.concatenate([getattr(q, f.name) for q in found]) for f in fields(Walls)))
     inside = (phi < 0) & (phi > -(t/2 + h))
     if not inside.any() or (phi < 0).all():
         return Walls.none()
@@ -185,37 +220,147 @@ def find_walls(phi, h, origin, t):
     return w[w.thickness < t]
 
 
-def thicken(phi, h, origin, t, envelope=None):
+def thicken(phi, h, origin, t, envelope=None, look=None):
     """Bring every wall up to a thickness of t, and change nothing else.
 
     A ball of diameter t is added at the middle of each thin spot, so a wall of thickness w
     gains t - w. (Phase 10 grew thin walls by t/2 on both sides: a wall of 1.4 mm became
-    3 mm.) Where one side of the wall is the surface of the design space itself, the ball
-    touches that side from within and the wall grows inward.
+    3 mm.) Where one side of the wall is the surface of the design space itself, the wall can
+    only grow inward: the ball touches that side from within. It is also drawn out into a
+    capsule that goes straight through the design space's surface. The part gets cut off
+    there, and so its edge comes out square instead of feathered. A wall that ends at the
+    design space's surface runs on through it for the same reason (see run_on).
 
-    Returns the new field, and the walls that cannot be helped because both of their sides
-    belong to the design space."""
+    `look` limits the search, as in find_walls. Returns the new field, and the walls that cannot
+    be helped because both of their sides belong to the design space."""
     new, r = phi, t/2 + 0.1*h                               # balls a cell apart leave ripples; this covers them
     stuck = Walls.none()
     edge = None if envelope is None else Field(envelope, origin, h)
-    for _ in range(4):
-        walls = find_walls(new if envelope is None else np.maximum(new, envelope), h, origin, t)
+    for turn in range(4):
+        walls = find_walls(new if envelope is None else np.maximum(new, envelope), h, origin, t, look)
         walls = walls[walls.thickness < t - 0.05*h]
         if edge is not None and len(walls):
             on_a, on_b = edge(walls.side_a) > -0.3*h, edge(walls.side_b) > -0.3*h
-            stuck, free = walls[on_a & on_b], ~(on_a & on_b)
+            stuck, free = walls[on_a & on_b] if turn == 0 else stuck, ~(on_a & on_b)
             walls, on_a, on_b = walls[free], on_a[free, None], on_b[free, None]
         else:
             on_a = on_b = np.zeros((len(walls), 1), bool)
         if not len(walls):
             break
         centre = np.where(on_a, walls.side_a - r*walls.out_a, np.where(on_b, walls.side_b - r*walls.out_b, walls.middle))
-        near = (new > -r) & (new < r + 3*h)
+        one_sided, through = (on_a | on_b)[:, 0], np.where(on_a, walls.out_a, walls.out_b)
+        if edge is not None:
+            beyond, of = run_on(edge, centre, walls.out_a - walls.out_b, r, h)
+            centre, one_sided, through = np.vstack([centre, beyond]), np.r_[one_sided, one_sided[of]], np.vstack([through, through[of]])
+        through = through[one_sided]
+        centre = np.vstack([centre] + [centre[one_sided] + s*through for s in np.arange(h, 2*r + 3*h, h)])
+        at = mark(centre, origin, h, phi.shape)
+        near = widen(at, r/h + 2) & (new > -r) & (new < r + 3*h)
         d, _ = cKDTree(centre).query(origin + h*np.argwhere(near), distance_upper_bound=r + 2*h, workers=-1)
         if new is phi:
             new = phi.copy()
         new[near] = np.minimum(new[near], d - r)
+        look = widen(at, 2*t/h)                       # the next turn checks what this one did
     return new, stuck
+
+
+def run_on(edge, centre, across, r, h):
+    """Where the surface of the design space cuts through a wall, let the wall run on beyond it.
+
+    The middle of a wall can only be found down to half its thickness from the cut. Closer to it,
+    the cut face is nearer than either side. Without more balls the wall would end in a round
+    tip there, 0.2 mm thinner than asked for. They follow the middle of the wall, straight out of
+    the design space, until they are 2 grid steps outside.
+
+    edge : signed distance to the surface of the design space. centre, across : middle of the wall
+    at each spot, and the direction from one side of it to the other. Returns the additional
+    centres and the spot that each one belongs to."""
+    depth = -edge(centre)
+    near = np.where(depth < r + h)[0]
+    c, n = centre[near], across[near]/np.linalg.norm(across[near], axis=1, keepdims=True)
+    out = np.stack([edge(c + e) - edge(c - e) for e in 0.5*h*np.eye(3)], axis=1)/h
+    out -= np.einsum("ij,ij->i", out, n)[:, None]*n                       # stay in the middle of the wall
+    slope = np.linalg.norm(out, axis=1)                                   # how fast that leads out: 1 = straight
+    cut = slope > 0.5                                                     # else the wall runs along the surface, not through it
+    near, c, out, slope = near[cut], c[cut], out[cut]/slope[cut, None], slope[cut]
+    s = h*np.arange(1, int(np.ceil(2*(r + 3*h)/h)) + 1)
+    use = s < ((depth[near] + 2*h)/slope)[:, None] + h
+    return (c[:, None] + s[None, :, None]*out[:, None])[use], np.repeat(near, use.sum(axis=1))
+
+
+def boxes_around(where, margin):
+    """The marked grid points, one connected group at a time, each in a box with `margin` grid
+    points to spare on every side. Yields (box, core, mine): slices of the box, slices of the
+    group's own extent inside the box, and the mask of its points there."""
+    label, _ = ndimage.label(where)
+    for k, own in enumerate(ndimage.find_objects(label)):
+        box = tuple(slice(max(q.start - margin, 0), min(q.stop + margin, n)) for q, n in zip(own, where.shape))
+        yield box, tuple(slice(q.start - b.start, q.stop - b.start) for q, b in zip(own, box)), label[own] == k + 1
+
+
+def locally(change, phi, where, margin):
+    """change(phi), worked out only near the marked grid points. `margin` is how many grid steps
+    away a marked point can have an effect."""
+    out = phi.copy()
+    for box, core, mine in boxes_around(widen(where, margin), margin):
+        out[box][core][mine] = change(phi[box])[core][mine]
+    return out
+
+
+def clean(phi, h, origin, t, gap, envelope=None):
+    """Bring walls up to t and close gaps narrower than `gap`, until both rules hold.
+
+    One can undo the other: thicker walls make new narrow gaps beside them, and closing a gap
+    between two pockets can leave a thin web there. Each round only adds material, so this
+    ends: after 1 or 2 rounds on the GE bracket, after about 10 on random blobs. Returns the
+    new field and the walls that cannot be helped (see thicken)."""
+    look = stuck = None
+    for _ in range(20):
+        new, cannot = thicken(phi, h, origin, t, envelope, look)
+        stuck = cannot if stuck is None else stuck
+        added = new < phi - 0.05*h
+        if not added.any():
+            break
+        phi = locally(lambda f: close_gaps(f, h, gap/2), new, added, int(np.ceil(gap/h)) + 5)
+        look = widen(added, (gap + 2*t)/h)
+    return phi, stuck
+
+
+def trim(phi, h, origin, t, stuck, envelope, zone):
+    """Cut off the feather edges that cannot be thickened because the design space comes to a
+    point there. `stuck` are the walls that thicken gave up on.
+
+    Every point near such an edge takes the thickness of the wall it belongs to, that of the
+    nearest places on the wall's middle surface. Where it is less than t, the point goes. The
+    cut runs straight through the wall and leaves a blunt end of width t. Only wedges are cut,
+    where the two sides are at least 15 degrees apart: a thin plate in the geometry file is the
+    designer's business. Solid zones stay whole."""
+    wedge = stuck[np.einsum("ij,ij->i", stuck.out_a, stuck.out_b) > -np.cos(np.radians(15))]
+    if not len(wedge):
+        return phi
+    near = widen(mark(wedge.middle, origin, h, phi.shape), t/h + 2)
+    walls = find_walls(np.maximum(phi, envelope), h, origin, 2*t, widen(near, t/h))
+    d, i = cKDTree(walls.middle).query(origin + h*np.argwhere(near), k=min(12, len(walls)), workers=-1)
+    share = 1/(d + 0.5*h)
+    missing = t - 0.15*h - (share*walls.thickness[i]).sum(axis=1)/share.sum(axis=1)       # thicken leaves up to 0.05 h undone
+    missing[d[:, 0] > t/2 + 4*h] = -t                        # too far from any thin wall to be part of one
+    new = phi.copy()
+    new[near] = np.minimum(np.maximum(phi[near], missing), zone[near])
+    return new
+
+
+def smooth(f, cells):
+    """Remove wiggles shorter than about `cells` grid steps. A plain blur G also shrinks everything
+    that is convex. 2 G - G G removes the same wiggles and leaves a rod at its thickness."""
+    blur = lambda q: ndimage.gaussian_filter(q, cells)
+    f = blur(f)
+    return 2*f - blur(f)
+
+
+def smooth_where(phi, changed, cells=1.0):
+    """Smooth the field, but only around the marked grid points, fading out over a few steps."""
+    share = np.clip(2*ndimage.gaussian_filter(ndimage.binary_dilation(changed, iterations=3).astype(np.float32), 1.5), 0, 1)
+    return locally(lambda f: smooth(f, cells), phi, share > 0.01, 6)*share + phi*(1 - share)
 
 
 # ---------------------------------------------------------------- the whole chain
@@ -225,6 +370,9 @@ class DesignField:
     field: Field
     inside: np.ndarray                 # mask: grid points inside the design space
     level: float                       # density on the surface
+    wall: float = None                 # walls and gaps were brought up to this many mm
+    gap: float = None
+    envelope: np.ndarray = None        # signed distance to the surface of the design space
     notes: list = field(default_factory=list)
     volumes: dict = field(default_factory=dict)          # mm^3 after each step
 
@@ -274,13 +422,9 @@ def zone_field(model, lo, shape, h, band, images):
     for z in model.zones:
         if z.region:                                       # everything within a distance of a surface
             tri = model.regions[z.region].patch
-            i = np.clip(np.floor((tri.min(axis=(0, 1)) - lo - z.thickness - band)/h).astype(int), 0, shape)
-            j = np.clip(np.ceil((tri.max(axis=(0, 1)) - lo + z.thickness + band)/h).astype(int) + 1, 0, shape)
-            block = tuple(slice(a, b) for a, b in zip(i, j))
-            axes = [lo[k] + h*np.arange(i[k], j[k]) for k in range(3)]
-            P = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)
-            d = Patch(tri).closest(P, within=z.thickness + band)[0] - z.thickness
-            lower(block, d.reshape(out[block].shape))
+            S, N = spread_points(tri.reshape(-1, 3), np.arange(3*len(tri)).reshape(-1, 3), 0.3*h)
+            close = widen(mark(S, lo, h, shape), (z.thickness + band)/h + 1)
+            lower(close, distance_to_samples(lo + h*np.argwhere(close), S, N, 0.3*h) - z.thickness)
         else:                                              # a shape or a mesh group, one slice at a time
             group = {name: distance(ndimage.gaussian_filter(0.5 - im.astype(float), 1.0), h, band) for name, im in images.items()}
             Y = np.stack(np.meshgrid(lo[1] + h*np.arange(shape[1]), lo[2] + h*np.arange(shape[2]), indexing="ij"), -1).reshape(-1, 2)
@@ -299,13 +443,17 @@ def _groups(selector):
     return _groups(a) if kind == "all_of" else {a} if kind == "group" else set()
 
 
-def design_field(model, design, h=None):
+def design_field(model, design, h=None, spare=0.0, skin=None):
     """Turn an optimized density into one clean solid.
 
     Parameters
     ----------
     h : float, optional
         Grid step in mm; see cell_size.
+    spare : float
+        mm added to min_wall and min_gap, for what the triangles of the finished part cut off.
+    skin : (nodes, triangles), optional
+        The surface of the design space, if there is a better one than that of the mesh.
     """
     mesh, man, notes = model.mesh, model.problem.manufacturing, []
     t, gap = man.min_wall, man.min_gap or (2*man.min_wall if man.min_wall else mesh.size)
@@ -313,7 +461,8 @@ def design_field(model, design, h=None):
     if t and h > 0.4*t:
         notes.append(f"the part is large compared with min_wall = {t:g} mm: walls are found on a grid of {h:.2g} mm, so "
                      "they are only accurate to about that much")
-    band = max(gap, t or 0)/2 + 4*h
+    wall = t and t + spare
+    band = max(gap, wall or 0)/2 + 4*h
     lo = mesh.nodes.min(axis=0) - 6*h
     shape = tuple(np.ceil((mesh.nodes.max(axis=0) + 6*h - lo)/h).astype(int) + 1)
 
@@ -323,12 +472,8 @@ def design_field(model, design, h=None):
     masks = [np.isin(np.arange(len(mesh.tets)), mesh.tet_groups[n]) for n in names]
     rho, inside, images = sample(mesh, design.nodal, masks, lo, shape, h)
     nearest = tuple(ndimage.distance_transform_edt(~inside, return_distances=False, return_indices=True))
-    # The field is linear inside each element, so its contours have facets. A blur G of half
-    # an element removes them, but it also flattens slim members. 2G - GG removes them just as
-    # well and leaves a member 3 elements wide at its width.
-    blur = lambda f: ndimage.gaussian_filter(f, 0.5*mesh.size/h)
-    rho = blur(rho[nearest].astype(np.float32))
-    rho = 2*rho - blur(rho)
+    # the field is linear inside each element, so its contours have facets: smooth them away
+    rho = smooth(rho[nearest].astype(np.float32), 0.5*mesh.size/h)
     zone = zone_field(model, lo, shape, h, band, dict(zip(names, images)))
 
     # Phase 8's rule: the solid encloses the design's own volume, half-dense material included
@@ -347,38 +492,66 @@ def design_field(model, design, h=None):
         volumes[name] = float((inside & (phi < 0)).sum()/inside.sum()*model.V.sum())
 
     count("surface")
+    first = phi
+    gap += spare                                      # the triangles also cut the corners inside a gap
     phi = close_gaps(phi, h, gap/2)
     count("gaps closed")
-    phi = _one_solid(phi, inside, nearest, h, notes)
+    phi = _one_solid(phi, inside, nearest, h, zone, notes)
+    envelope = None
     if t:
-        S, N = spread_points(mesh.nodes, boundary_faces(mesh.tets)[0], 0.75*h)
+        S, N = spread_points(*(skin or (mesh.nodes, boundary_faces(mesh.tets)[0])), 0.75*h)
         envelope = np.where(inside, -band, band)
-        rim = inside & (ndimage.distance_transform_edt(inside)*h < band) | ~inside & (ndimage.distance_transform_edt(~inside)*h < band)
+        rim = near_change(inside, band/h)
         d = distance_to_samples(lo + h*np.argwhere(rim), S, N, 0.75*h)
         envelope[rim] = np.clip(np.where(inside[rim], -d, d), -band, band)
-        new, stuck = thicken(phi, h, lo, t, envelope)
-        if new is not phi:
-            phi = close_gaps(new, h, gap/2)                # rounds the creases beside the added material
-            count("walls thickened")
+        phi, stuck = clean(phi, h, lo, wall, gap, envelope)
+        count("walls thickened")
+        if len(stuck):
+            phi = trim(phi, h, lo, wall, stuck, envelope, zone)
+            count("feather edges cut")
+            facing = np.einsum("ij,ij->i", stuck.out_a, stuck.out_b) < -np.sqrt(0.5)          # blunter edges are edges (part.thin_walls)
+            stuck = stuck[facing & (stuck.thickness < 0.95*t) & (Field(phi, lo, h)(stuck.middle) < 0)]
         if len(stuck):
             at = np.round(stuck.middle[stuck.thickness.argmin()], 1).tolist()
             notes.append(f"the design space itself is only {stuck.thickness.min():.2f} mm thick near {at}, less than min_wall = "
                          f"{t:g} mm. Only a change of the geometry file can fix that")
-    return DesignField(Field(phi, lo, h), inside, level, notes, volumes)
+    # where one of these steps begins or ends it leaves a small kink, and a kink is a notch
+    phi = np.minimum(smooth_where(phi, np.abs(phi - first) > 0.05*h), zone)
+    return DesignField(Field(phi, lo, h), inside, level, wall, gap, envelope, notes, volumes)
 
 
-def _one_solid(phi, inside, nearest, h, notes):
+def touch_up(shape, thin, narrow, more):
+    """A little more material where the finished surface turned out thinner than asked for (at the
+    points `thin`), or a gap in it narrower (`narrow`). The rest stays as it is.
+
+    more : mm by which walls and gaps are made wider there than in the first attempt."""
+    f = shape.field
+    phi, h = f.values, f.h
+    look = lambda P, r: widen(mark(np.asarray(P), f.origin, h, phi.shape), r/h)
+    if len(thin):
+        phi, _ = thicken(phi, h, f.origin, shape.wall + more, shape.envelope, look(thin, shape.wall))
+    if len(narrow):
+        gap = shape.gap + more
+        phi = locally(lambda q: close_gaps(q, h, gap/2), phi, look(narrow, gap), int(np.ceil(gap/h)) + 5)
+    phi = np.minimum(smooth_where(phi, phi < f.values - 0.05*h), f.values)
+    return replace(shape, field=Field(phi, f.origin, h))
+
+
+def _one_solid(phi, inside, nearest, h, zone, notes):
     """Remove material that is not attached to the part, and fill closed cavities, which
-    would trap powder."""
+    would trap powder. A piece that holds a solid zone is never loose: if there are two of
+    those, the design fell apart, and part.py says so."""
     part = inside & (phi < 0)
     label, n = ndimage.label(part)
     if n > 1:
-        size = np.bincount(label.ravel())[1:]
-        loose = part & (label != size.argmax() + 1)
+        size = np.bincount(label.ravel(), minlength=n + 1)
+        needed = np.bincount(label[part & (zone < 0)], minlength=n + 1) > 0
+        needed[size[1:].argmax() + 1] = needed[0] = True
+        loose = ~needed[label]
         phi = np.where(loose[nearest], np.maximum(np.abs(phi), 0.01*h), phi)
         lost = loose.sum()*h**3
         if lost > 1.0:
-            notes.append(f"removed {n - 1} loose bits of material ({lost:.0f} mm^3) that were not attached to the part")
+            notes.append(f"removed {(~needed).sum()} loose bits of material ({lost:.0f} mm^3) that were not attached to the part")
     label, n = ndimage.label(~(inside & (phi < 0)))
     if n > 1:
         open_air = np.unique(np.r_[label[0, 0, 0], label[~inside]])

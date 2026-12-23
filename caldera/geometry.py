@@ -7,11 +7,15 @@ From a file to a tet mesh, whatever the file is:
 
 CAD meshing follows Phase 8's mesh_ge.py, without anything specific to one part.
 """
+import subprocess
+import sys
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from .mesh import Mesh, MeshError, read_mesh_3d
+from .mesh import Mesh, MeshError, boundary_faces, read_mesh_3d, shells
 from .element import fix_orientation
 
 CAD = (".step", ".stp", ".iges", ".igs", ".brep")
@@ -41,19 +45,74 @@ def load_geometry(geometry, regions, coarsen=1.0):
 
 
 # ------------------------------------------------------------------------- surfaces
-def fill_surface(surf, h):
+TETGEN = """
+import sys
+import numpy as np
+import tetgen
+d = np.load("in.npz")
+t = tetgen.TetGen(d["X"], d["F"], d["marks"])
+for point in d["cavities"]:
+    t.add_hole(point)
+try:
+    t.tetrahedralize(switches=sys.argv[1])
+except RuntimeError as err:
+    sys.exit(str(err))
+np.savez("out.npz", nodes=t.node, tets=t.elem, faces=t.trifaces, marks=t.triface_markers)
+"""
+
+
+def fill_surface(X, F, h, marks=None, patience=None):
     """Fill a closed surface with good tets of size about h. (Phase 8's remesh.)
 
     TetGen switches: p = mesh a closed surface, q1.5/10 = radius-edge ratio at most 1.5
-    and dihedral angles of at least 10 degrees, a = largest tet volume, Q = quiet."""
-    import pyvista as pv
-    import tetgen
-    tg = tetgen.TetGen(surf.triangulate())
-    try:
-        tg.tetrahedralize(switches=f"pq1.5/10a{h**3/5:.6f}Q")
-    except RuntimeError as err:
-        raise MeshError(f"TetGen could not fill the surface ({err}). It probably crosses itself.") from err
-    return np.asarray(tg.grid.points, float), tg.grid.cells_dict[pv.CellType.TETRA].astype(np.int64)
+    and dihedral angles of at least 10 degrees, a = largest tet volume, Q = quiet.
+
+    With `marks`, one number per triangle, it also returns the boundary triangles of the
+    tet mesh (outward normals) and the number of the surface triangle each one lies on.
+
+    TetGen runs in a process of its own. On a bad surface it can crash, or never return, and
+    then only that process is lost. `patience` is the time it gets, in seconds. The default is
+    some 25 times what it needs (0.02 s per 1000 tets)."""
+    X, marks_in = np.asarray(X, float), np.ones(len(F)) if marks is None else marks
+    if patience is None:
+        patience = 60 + 5e-4*(len(F) + abs(shells(X, F)[1].sum())/(h**3/5))
+    with TemporaryDirectory() as away:                       # it also leaves files in its folder when something is wrong
+        np.savez(Path(away)/"in.npz", X=X, F=F.astype(np.int32), marks=np.asarray(marks_in, np.int32),
+                 cavities=np.reshape(cavity_points(X, F), (-1, 3)))
+        try:
+            done = subprocess.run([sys.executable, "-c", TETGEN, f"pq1.5/10a{h**3/5:.6f}Q"], cwd=away, capture_output=True, text=True,
+                                  timeout=patience)
+        except subprocess.TimeoutExpired as err:
+            raise MeshError(f"TetGen gave no answer within {patience:.0f} s. The surface probably crosses or touches itself.") from err
+        if done.returncode or not (Path(away)/"out.npz").exists():
+            why = (done.stderr.strip().splitlines() or [f"it stopped with code {done.returncode}"])[-1]
+            raise MeshError(f"TetGen could not fill the surface ({why}). It probably crosses itself.")
+        with np.load(Path(away)/"out.npz") as out:
+            nodes, tets, known_faces, known_marks = (out[k] for k in ("nodes", "tets", "faces", "marks"))
+    nodes = nodes.astype(float)
+    tets = fix_orientation(nodes, tets.astype(np.int64))
+    if marks is None:
+        return nodes, tets
+    faces, _ = boundary_faces(tets)
+    n = len(nodes)
+    code = lambda f: np.sort(f, axis=1).astype(np.int64) @ np.array([n*n, n, 1])
+    known = code(known_faces)
+    order = np.argsort(known)
+    return nodes, tets, faces, known_marks[order[np.searchsorted(known, code(faces), sorter=order)]]
+
+
+def cavity_points(X, F):
+    """One point inside every closed cavity. A cavity is a closed surface of its own whose
+    normals point inward, so its enclosed volume counts as negative. TetGen has to be told
+    where they are, or it fills them."""
+    label, volume = shells(X, F)
+    out = []
+    for k in np.where(volume < 0)[0]:
+        f = F[label == k]
+        n = np.cross(X[f[:, 1]] - X[f[:, 0]], X[f[:, 2]] - X[f[:, 0]])
+        i = np.linalg.norm(n, axis=1).argmax()                       # just behind the middle of its largest triangle
+        out.append(X[f[i]].mean(axis=0) + 1e-3*n[i]/np.linalg.norm(n[i])**0.5)
+    return out
 
 
 def mesh_surface(geometry, coarsen):
@@ -65,8 +124,7 @@ def mesh_surface(geometry, coarsen):
     if geometry.refine:
         raise MeshError("geometry.refine works with CAD files (STEP); a surface file gets one uniform mesh_size")
     surf.points = np.asarray(surf.points, float)*geometry.scale
-    nodes, tets = fill_surface(surf, geometry.mesh_size*coarsen)
-    return Mesh(nodes, fix_orientation(nodes, tets))
+    return Mesh(*fill_surface(np.asarray(surf.points), surf.faces.reshape(-1, 4)[:, 1:], geometry.mesh_size*coarsen))
 
 
 # ------------------------------------------------------------------------------ CAD
@@ -92,17 +150,15 @@ def _hex(colour):
     return "#{:02x}{:02x}{:02x}".format(*colour[:3])
 
 
-def mesh_cad(geometry, regions, coarsen=1.0):
-    """Mesh a CAD file with Gmsh. Coloured faces become groups named like "#ff0000"; several
-    solids that touch are joined into one conforming mesh, and each becomes a tet group."""
+@contextmanager
+def _open_cad(geometry):
+    """Gmsh with the CAD file loaded. Several solids that touch are joined, so that their meshes
+    fit together. Yields gmsh, and a function that finds the colours of faces."""
     import gmsh
-    from .regions import select
-    h = geometry.mesh_size*coarsen
     gmsh.initialize(interruptible=False)
     try:
-        set_ = gmsh.option.setNumber
-        set_("General.Terminal", 0)
-        set_("Geometry.OCCImportLabels", 1)
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.option.setNumber("Geometry.OCCImportLabels", 1)
         try:
             gmsh.open(str(geometry.file))
         except Exception as err:
@@ -124,33 +180,43 @@ def mesh_cad(geometry, regions, coarsen=1.0):
             occ.fragment(solids, [])
             occ.synchronize()
 
+        def colours(tags):
+            """{colour: face numbers}"""
+            out = {}
+            for t in tags:
+                here = np.array([*occ.getCenterOfMass(2, t), occ.getMass(2, t)])
+                c = next((c for there, c in painted if np.allclose(here, there, atol=1e-3, rtol=1e-6)), None)
+                if c:
+                    out.setdefault(c, []).append(t)
+            return out
+        yield gmsh, colours
+    finally:
+        gmsh.finalize()
+
+
+def mesh_cad(geometry, regions, coarsen=1.0):
+    """Mesh a CAD file with Gmsh. Coloured faces become groups named like "#ff0000"; several
+    solids that touch are joined into one conforming mesh, and each becomes a tet group."""
+    from .regions import select
+    h = geometry.mesh_size*coarsen
+    with _open_cad(geometry) as (gmsh, colours):
+        model, set_ = gmsh.model, gmsh.option.setNumber
         set_("Mesh.MeshSizeMax", h)
         set_("Mesh.MeshSizeMin", min([h/3] + [r.size*coarsen for r in geometry.refine]))
         set_("Mesh.MeshSizeFromCurvature", 12)             # keep small holes round
         model.mesh.generate(2)
 
-        # which CAD faces carry each region: pick triangles by shape, look up their face
         X, row = _nodes(gmsh)
         by_face = _triangles_by_face(gmsh)
-        colour = {}
-        for t in by_face:
-            here = np.array([*occ.getCenterOfMass(2, t), occ.getMass(2, t)])
-            colour[t] = next((c for there, c in painted if np.allclose(here, there, atol=1e-3, rtol=1e-6)), None)
+        colour = colours(by_face)
 
-        def groups(faces_of):
-            out = {}
-            for t, c in colour.items():
-                if c:
-                    out.setdefault(c, []).append(row_of(faces_of[t]))
-            return {c: np.vstack(f) for c, f in out.items()}
+        def groups(by_face, row):
+            return {c: np.vstack([row[by_face[t]] for t in tags]) for c, tags in colour.items()}
 
-        def row_of(tags):
-            return row[tags]
-
-        if geometry.refine:
+        if geometry.refine:                                # pick triangles by shape, then look up their CAD face
             tags = np.concatenate([np.full(len(f), t) for t, f in by_face.items()])
             tri = row[np.vstack(list(by_face.values()))]
-            skin = Mesh(X, np.zeros((0, 4), int), groups(by_face))
+            skin = Mesh(X, np.zeros((0, 4), int), groups(by_face, row))
             key = {tuple(sorted(f)): t for f, t in zip(tri.tolist(), tags.tolist())}
             thresholds, field = [], model.mesh.field
             for r in geometry.refine:
@@ -176,12 +242,10 @@ def mesh_cad(geometry, regions, coarsen=1.0):
         X, row = _nodes(gmsh)
         tets, solid = [], {}
         for _, v in model.getEntities(3):
-            n = row[gmsh.model.mesh.getElementsByType(4, v)[1].astype(np.int64)].reshape(-1, 4)
+            n = row[model.mesh.getElementsByType(4, v)[1].astype(np.int64)].reshape(-1, 4)
             solid[f"solid {v}"] = np.arange(len(n)) + sum(map(len, tets))
             tets.append(n)
-        tets, faces = np.vstack(tets), groups(_triangles_by_face(gmsh))
-    finally:
-        gmsh.finalize()
+        tets, faces = np.vstack(tets), groups(_triangles_by_face(gmsh), row)
 
     used, inverse = np.unique(tets, return_inverse=True)       # drop nodes on curves and points only
     new = np.full(len(X), -1, dtype=np.int64)
@@ -189,3 +253,34 @@ def mesh_cad(geometry, regions, coarsen=1.0):
     tets = inverse.reshape(-1, 4)
     return Mesh(X[used], fix_orientation(X[used], tets), {k: new[f] for k, f in faces.items()}, {},
                 solid if len(solid) > 1 else {})
+
+
+def cad_surface(geometry, regions, size, around=48):
+    """The outer surface of a CAD file in fine triangles: `around` of them around a full circle,
+    at most `size` mm where it is flat. The optimizer's mesh is too coarse to cut out the
+    finished part: a fillet of 2.5 mm radius on the GE bracket came out with bends of 18
+    degrees, and stress peaks at every one of them.
+
+    Returns the nodes, the triangles (normals outward) and the regions on them."""
+    from .regions import select
+    with _open_cad(geometry) as (gmsh, colours):
+        set_ = gmsh.option.setNumber
+        set_("Mesh.MeshSizeMax", size)
+        set_("Mesh.MeshSizeMin", 0.02*size)
+        set_("Mesh.MeshSizeFromCurvature", around)
+        try:
+            gmsh.model.mesh.generate(2)
+            for _, v in gmsh.model.getEntities(3):
+                gmsh.model.mesh.setOutwardOrientation(v)
+        except Exception as err:
+            raise MeshError(f"Gmsh could not mesh the surface of {Path(geometry.file).name}: {err}") from err
+        X, row = _nodes(gmsh)
+        by_face = _triangles_by_face(gmsh)
+        groups = {c: np.vstack([by_face[t] for t in tags]) for c, tags in colours(by_face).items()}
+    F = row[np.vstack(list(by_face.values()))]
+    used, inverse = np.unique(F, return_inverse=True)
+    new = np.full(len(X), -1, dtype=np.int64)
+    new[used] = np.arange(len(used))
+    X, F = X[used], inverse.reshape(-1, 3)
+    skin = Mesh(X, np.zeros((0, 4), int), {c: new[row[f]] for c, f in groups.items()})
+    return X, F, {name: select(name, s, skin, F) for name, s in regions.items()}

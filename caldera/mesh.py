@@ -157,6 +157,16 @@ def pieces(n_nodes, cells):
     return int(cell_label.max()) + 1, cell_label
 
 
+def shells(X, F):
+    """The separate closed surfaces of a triangulated solid: (label of each triangle, volume
+    each one encloses). A body counts as positive. A cavity has normals that point into it,
+    so it counts as negative."""
+    _, label = pieces(int(F.max()) + 1, F)
+    X = X - X[F[0, 0]]                                          # near the origin the sum loses fewer digits
+    cone = np.einsum("ij,ij->i", X[F[:, 0]], np.cross(X[F[:, 1]], X[F[:, 2]]))/6
+    return label, np.bincount(label, cone)
+
+
 # ---------------------------------------------------------------------------- checks
 def check_mesh(mesh):
     """Raise MeshError for anything that would ruin the analysis; return warnings."""

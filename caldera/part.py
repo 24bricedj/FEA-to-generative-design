@@ -1,0 +1,505 @@
+"""
+The finished part: a closed surface to print, and the same solid filled with elements.
+
+    clean solid (surface.py)  --marching cubes-->  smooth surface, a little too large
+    cut by the design space   --boolean-->         exact holes, faces and edges of the CAD file
+    even triangles            --MMG-->             good for printing and for analysis
+    tets                      --TetGen-->          the mesh the verifier works on
+
+Every triangle remembers which face of the design space it came from, through all four
+steps, so bolt holes and load surfaces are known on the finished part without searching.
+
+The printed part and the verified part are the same solid. MeshFix, which Phase 8 needed
+to repair its surfaces, is not used: the boolean library only produces closed surfaces.
+"""
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+import numpy as np
+from scipy import ndimage
+from scipy.spatial import cKDTree
+
+from .curved import corner_normals, rounded
+from .geometry import CAD, cad_surface, fill_surface
+from .loads import triangle_areas, triangle_normals
+from .mesh import MeshError, boundary_faces, pieces, shells
+from .regions import Patch, Region
+from .surface import DesignField, contour, design_field, touch_up
+
+
+FLAT = 0.05            # flat triangles may miss the smooth surface by this share of their edge length
+SPARE = 3*FLAT         # so walls and gaps are made wider by this share of the edge length than asked for
+TURNS = 4              # attempts to get the thickness of the finished walls right
+
+
+class PartError(ValueError):
+    """The design cannot be turned into one sound part."""
+
+
+@dataclass
+class Part:
+    vertices: np.ndarray               # the surface that gets printed
+    triangles: np.ndarray
+    nodes: np.ndarray                  # the same solid, filled with tets
+    tets: np.ndarray
+    regions: dict                      # name -> Region, on the tet mesh
+    checks: dict                       # see check_surface; also cad_holes: openings through the design space,
+                                       # and regions: name -> share of its area that is left
+    mass: float                        # g
+    shape: DesignField = None          # the smooth solid it was made from
+    notes: list = field(default_factory=list)
+
+
+def make_part(model, design, h=None, size=None):
+    """Optimized density -> finished part.
+
+    Parameters
+    ----------
+    h : float, optional
+        Grid step of the clean solid, see surface.cell_size.
+    size : float, optional
+        Edge length of the triangles in mm. Default: half an element, or the thinnest wall.
+    """
+    t = model.problem.manufacturing.min_wall
+    size = size or min(0.5*model.mesh.size, t or np.inf)
+    nodes, faces, regions = outer_surface(model, size)
+    shape = design_field(replace(model, regions=regions), design, h, spare=SPARE*size, skin=(nodes, faces))
+    mark, names = mark_regions(faces, regions)
+    best, least, more = None, np.inf, 0.0
+    for turn in range(TURNS):
+        try:
+            notes = list(shape.notes)
+            X, F, source = cut_out(shape, nodes, faces)
+            X, F, ref = one_piece(X, F, np.where(source >= 0, mark[source], 1), names, notes)
+            part = _finish(model, X, F, ref, names, (nodes, faces, regions), size, notes, shape)
+        except PartError:
+            if best is None:
+                raise
+            break                                        # mending went wrong: what was there before is still good
+        c = part.checks
+        short = max(t - c["thinnest_wall"] if c["thin_places"] else 0,
+                    wanted_gap(model.problem) - c["narrowest_gap"] if c["narrow_places"] else 0)
+        if short < least:
+            best, least = part, short
+        if short == 0:
+            break
+        # The triangles took off more than there was to spare, mostly at the edge of a wedge. Add
+        # what is missing, there only, and measure again.
+        more += short + 0.1*shape.field.h
+        shape = touch_up(shape, c["thin_places"], c["narrow_places"], more)
+    return best
+
+
+def adopt(model, X, F, size=None, tol=0.3):
+    """A part that was made elsewhere, given by its triangles, made ready for the verifier.
+
+    Supports and loads are found by place: a triangle belongs to a region if it lies within
+    `tol` mm of it and faces the same way."""
+    size = size or min(0.5*model.mesh.size, model.problem.manufacturing.min_wall or np.inf)
+    nodes, faces, regions = outer_surface(model, size)
+    member = np.stack([beside(X, F, nodes, r.faces, tol) for r in regions.values()], axis=1)
+    area, notes = triangle_areas(X, F), []
+    for (name, r), on in zip(regions.items(), member.T):
+        share = area[on].sum()/r.area(nodes)
+        if share < 0.5:
+            raise PartError(f"only {100*share:.0f}% of region {name!r} can be found on this part. Is it in the same coordinates as "
+                            f"{Path(model.problem.geometry.file).name}, and in mm?")
+    combo, names = _number(member, list(regions))
+    ref = np.where((combo > 2) | beside(X, F, nodes, faces, tol), combo, 1)
+    return _finish(model, X, F, ref, names, (nodes, faces, regions), size, notes)
+
+
+def _finish(model, X, F, ref, names, space, size, notes, shape=None):
+    """Even triangles, elements, regions and checks for a closed surface whose triangles are marked."""
+    (nodes, faces, regions), t = space, model.problem.manufacturing.min_wall
+    X, F, ref, P, tets, tri, tri_ref = even_and_fill(X, F, ref, size)
+    found, left = {}, {}
+    for name, r in regions.items():
+        mine = tri[np.isin(tri_ref, [k for k, s in names.items() if name in s])]
+        left[name] = float(triangle_areas(P, mine).sum()/r.area(nodes)) if len(mine) else 0.0
+        if len(mine) == 0:
+            notes.append(f"nothing is left of region {name!r} on the finished part")
+        found[name] = Region(name, mine, np.unique(mine), r.patch)
+    checks = check_surface(X, F, t, own=(ref > 1) | beside(X, F, nodes, faces, 0.1*(t or size)), min_gap=wanted_gap(model.problem))
+    checks.update(cad_holes=genus(faces), regions=left)
+    if checks["thinnest_cad_wall"] and t and checks["thinnest_cad_wall"] < 0.95*t:
+        notes.append(f"the geometry file itself has a wall of {checks['thinnest_cad_wall']:.2f} mm, thinner than min_wall = {t:g} mm. "
+                     "Only a change of that file can fix it")
+    return Part(X, F, P, tets, found, checks, checks["volume"]*model.problem.material.density, shape, notes)
+
+
+# ---------------------------------------------------------------------------- the steps
+def outer_surface(model, size):
+    """The surface of the design space, in triangles fine enough to cut out the finished part.
+
+    The optimizer's own mesh is too coarse for that. At a fillet of 2.5 mm radius on the GE
+    bracket it bends by 18 degrees from one triangle to the next, and the stress peaks at every
+    bend. So a CAD file is meshed again, finer. Where there is only a mesh, its triangles are
+    split and the new nodes moved onto the smooth surface through the old ones.
+
+    Returns nodes, triangles, and the regions on them."""
+    problem, mesh = model.problem, model.mesh
+    if Path(problem.geometry.file).suffix.lower() in CAD and not problem.void:
+        return cad_surface(problem.geometry, problem.regions, size)
+    faces, _ = boundary_faces(mesh.tets)
+    row = {tuple(f): i for i, f in enumerate(np.sort(faces, axis=1).tolist())}
+    X, F, old = rounded(mesh.nodes, faces)
+    regions = {}
+    for name, r in model.regions.items():
+        member = np.zeros(len(faces), bool)
+        member[[row[tuple(f)] for f in np.sort(r.faces, axis=1).tolist()]] = True
+        f = F[member[old]]
+        regions[name] = Region(name, f, np.unique(f), X[f])
+    return X, F, regions
+
+
+def mark_regions(faces, regions):
+    """One number per boundary triangle of the design space, see _number."""
+    row = {tuple(f): i for i, f in enumerate(np.sort(faces, axis=1).tolist())}
+    member = np.zeros((len(faces), len(regions)), bool)
+    for k, r in enumerate(regions.values()):
+        member[[row[tuple(f)] for f in np.sort(r.faces, axis=1).tolist()], k] = True
+    return _number(member, list(regions))
+
+
+def _number(member, regions):
+    """Which regions does a triangle belong to? One number per triangle: 2 for none, 3, 4, ... for
+    each combination that occurs (regions may overlap). 1 is left for the surfaces that the
+    optimizer makes. Returns the numbers and what they stand for."""
+    combos, which = np.unique(member, axis=0, return_inverse=True)
+    names, mark = {}, np.full(len(member), 2, dtype=np.int64)
+    for c, combo in enumerate(combos):
+        if combo.any():
+            names[len(names) + 3] = {n for n, on in zip(regions, combo) if on}
+            mark[which.ravel() == c] = len(names) + 2
+    return mark, names
+
+
+def _manifold(X, F, tag):
+    import manifold3d
+    used, inv = np.unique(F, return_inverse=True)
+    m = manifold3d.Manifold(manifold3d.Mesh64(
+        vert_properties=np.ascontiguousarray(X[used], np.float64), tri_verts=inv.reshape(-1, 3).astype(np.uint64),
+        run_index=np.array([0, 3*len(F)], np.uint64), run_original_id=np.array([tag], np.uint32),
+        face_id=np.arange(len(F), dtype=np.uint64)))
+    return m, m.status().name if hasattr(m.status(), "name") else str(m.status())
+
+
+def cut_out(shape, nodes, faces):
+    """The smooth solid, cut by the exact surface of the design space.
+
+    Returns vertices, triangles, and for each triangle the boundary face of the design mesh
+    it lies on (-1: the optimizer's surface)."""
+    import manifold3d
+    f, inside = shape.field, shape.inside
+    if not (inside & (f.values < 0)).any():
+        raise PartError("there is no material left in this design")
+    beyond = ndimage.distance_transform_edt(~inside)*f.h            # let it stick out 2 to 3 cells, so that
+    X, F, _ = contour(np.maximum(f.values, beyond - 2.5*f.h), f.h, f.origin)      # only the exact wall cuts it
+    a = manifold3d.Manifold.reserve_ids(2)
+    design, ok = _manifold(X, F, a)
+    space, ok2 = _manifold(nodes, faces, a + 1)
+    if "NoError" not in ok:
+        raise PartError(f"the optimized surface is not a closed solid ({ok})")
+    if "NoError" not in ok2:
+        raise PartError(f"the surface of the design space is not a closed solid ({ok2}): it touches itself along an edge or "
+                        "in a point. Separate those places in the geometry file")
+    m = (design ^ space).to_mesh64()
+    X, F = np.asarray(m.vert_properties)[:, :3].copy(), np.asarray(m.tri_verts).astype(np.int64)
+    same = np.arange(len(X))
+    same[np.asarray(m.merge_from_vert).astype(np.int64)] = np.asarray(m.merge_to_vert).astype(np.int64)
+    origin = np.repeat(np.asarray(m.run_original_id), np.diff(np.asarray(m.run_index).astype(np.int64))//3)
+    return X, same[F], np.where(origin == a + 1, np.asarray(m.face_id).astype(np.int64), -1)
+
+
+def one_piece(X, F, ref, names, notes):
+    """Keep the main body. Crumbs are dropped and cavities filled, but a design whose
+    supports and loads ended up on different bodies is refused."""
+    label, volume = shells(X, F)
+    main = volume.argmax()
+    on = [set().union(*(names.get(r, set()) for r in np.unique(ref[label == k]))) for k in range(len(volume))]
+    split = [k for k in range(len(volume)) if k != main and volume[k] > 0 and on[k]]
+    if split:
+        rest = set().union(*(on[k] for k in split))
+        raise PartError(f"the design is not connected: {', '.join(map(repr, sorted(rest)))} sits on a piece of its own, apart from "
+                        f"{', '.join(map(repr, sorted(on[main]))) or 'the largest piece'}. The members in between are too thin for this mesh "
+                        "or density. Use a smaller mesh_size, or check that the limits ask for a part at all")
+    keep = [main]
+    for k in range(len(volume)):
+        if k != main and volume[k] < 0 and (ref[label == k] != 1).any():
+            keep.append(k)                                      # a cavity of the geometry file was put there on purpose
+    crumbs = sum(volume[k] for k in range(len(volume)) if k not in keep and volume[k] > 0)
+    if crumbs > 1.0:
+        notes.append(f"dropped loose pieces of {crumbs:.0f} mm^3 in total")
+    pick = np.isin(label, keep)
+    used, inv = np.unique(F[pick], return_inverse=True)
+    return X[used], inv.reshape(-1, 3), ref[pick]
+
+
+def merge_close(X, F, ref, tol):
+    """Merge corners of a closed surface that are closer than `tol`, with the triangles between them.
+
+    Where the optimizer's surface meets the design space, the boolean cut now and then puts two
+    corners 1e-7 mm apart. The sliver between them can face anywhere, so MMG takes its sides for
+    sharp edges and leaves them alone, and TetGen then fails on them or never returns. Only such
+    accidents should be merged: with 1e-3 instead of 1e-5 triangle sizes, neighbours of the GE
+    part began to fold over.
+
+    Two corners may only be merged if they have no more than two neighbours in common, the third
+    corners of the two triangles between them (link condition). Otherwise the surface would touch
+    itself afterwards."""
+    F, merged = F.copy(), True
+    while merged:
+        e = F[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+        e = np.unique(np.sort(e[np.linalg.norm(X[e[:, 0]] - X[e[:, 1]], axis=1) < tol], axis=1), axis=0)
+        around = {p: set() for p in np.unique(e).tolist()}                      # corner -> its triangles
+        for t in np.flatnonzero(np.isin(F, e).any(axis=1)).tolist():
+            for p in F[t].tolist():
+                if p in around:
+                    around[p].add(t)
+        gone, busy, merged = [], set(), False
+        for u, v in e.tolist():
+            a, b = (set(F[list(around[p])].ravel().tolist()) for p in (u, v))
+            if busy & (a | b) or len(a & b) != 4:                               # u, v and the two third corners
+                continue
+            both = around[u] & around[v]
+            rest = list(around[v] - both)
+            F[rest] = np.where(F[rest] == v, u, F[rest])
+            gone += both
+            busy |= a | b                                                       # its surroundings have to wait for the next pass
+            merged = True
+        F, ref = np.delete(F, gone, axis=0), np.delete(ref, gone)
+    used, inv = np.unique(F, return_inverse=True)
+    return X[used], inv.reshape(-1, 3), ref
+
+
+def even_out(X, F, ref, size, tol):
+    """Replace the triangles by even ones with edges of about `size`, nowhere farther than
+    `tol` from the smooth surface through the old ones. Sharp edges stay sharp, borders
+    between differently marked triangles stay where they are, and the flat facets of a round
+    hole become round. (MMG; Dapogny, Dobrzynski and Frey, 2014.)"""
+    import mmgpy
+    m = mmgpy.MmgMeshS()
+    m.set_mesh_size(vertices=len(X), triangles=len(F))
+    m.set_vertices(X)
+    m.set_triangles(F.astype(np.int32), ref.astype(np.int64))
+    m.remesh(hmin=0.3*size, hmax=1.5*size, hausd=tol, hgrad=1.3, verbose=-1)
+    F, ref = m.get_triangles_with_refs()
+    return np.asarray(m.get_vertices(), float), np.asarray(F).astype(np.int64), np.asarray(ref).astype(np.int64)
+
+
+def even_and_fill(X, F, ref, size):
+    """even_out, then fill the result with tets. Now and then moving the corners of triangles by
+    a few hundredths of a millimetre makes the surface cross itself where it is strongly
+    curved. TetGen notices, and a finer surface cures it."""
+    X, F, ref = merge_close(X, F, ref, 1e-5*size)
+    for finer in (1.0, 0.8, 0.64, 0.5):
+        X2, F2, ref2 = even_out(X, F, ref, finer*size, tol=FLAT*finer*size)
+        try:
+            return X2, F2, ref2, *fill_surface(X2, F2, size, ref2)
+        except MeshError as err:
+            problem = err
+    raise PartError(f"the finished surface could not be filled with elements ({problem}). A smaller mesh_size usually helps") from problem
+
+
+# --------------------------------------------------------------------------- the checks
+def wanted_gap(problem):
+    """Narrower holes and gaps get closed. Without a value of its own: twice the wall."""
+    man = problem.manufacturing
+    return man.min_gap or (man.min_wall and 2*man.min_wall)
+
+
+def check_surface(X, F, min_wall=None, own=None, min_gap=None):
+    """Is this a printable solid? The questions a slicer or CAD import would trip over,
+    after Phase 8's check_stl.py:
+
+      watertight      every edge is shared by exactly two triangles, facing the same way
+      bodies          separate solids (1 = in one piece), cavities: closed holes inside
+      holes           openings that go all the way through
+      degenerate      triangles without area
+      thinnest_wall   mm, and where (see thin_walls), or None if nothing is a wall
+      thin_share      share of the surface that belongs to walls below min_wall
+      narrowest_gap   mm, and where: the tightest place in the air, such as a pinhole (see room)
+      thin_places, narrow_places   points in walls below min_wall, and in gaps below min_gap
+
+    `own` marks triangles on the surface of the design space (see beside). Walls and gaps with
+    both sides there were drawn by the designer, not made by the optimizer. Such walls are
+    reported as thinnest_cad_wall, and both are left out of the other numbers."""
+    e = F[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+    code = e[:, 0]*(F.max() + 1) + e[:, 1]
+    back = e[:, 1]*(F.max() + 1) + e[:, 0]
+    watertight = len(np.unique(code)) == len(code) and bool(np.isin(code, back).all())
+    (label, volume), area = shells(X, F), triangle_areas(X, F)
+    out = dict(triangles=len(F), watertight=watertight, bodies=int((volume > 0).sum()), cavities=int((volume < 0).sum()),
+               holes=genus(F, label) if watertight else None, degenerate=int((area < 1e-8).sum()), volume=float(volume.sum()),
+               area=float(area.sum()), size=np.ptp(X, axis=0).tolist(), thinnest_wall=None, thinnest_at=None, thinnest_cad_wall=None,
+               thin_share=None, narrowest_gap=None, narrowest_gap_at=None, thin_places=[], narrow_places=[])
+    if not watertight:
+        return out
+    own = np.zeros(len(F), bool) if own is None else own
+    way = straight_through(X, F)
+    if min_wall:
+        a, b, _ = thin_walls(X, F, min_wall, way)
+        out["thin_share"] = float(area[a[~(own[a] & own[b])]].sum()/area.sum())
+    out["thinnest_wall"], out["thinnest_at"], out["thinnest_cad_wall"], out["thin_places"] = _narrowest(X, F, own, way, min_wall)
+    out["narrowest_gap"], out["narrowest_gap_at"], _, out["narrow_places"] = _narrowest(X, F, own, straight_through(X, F, air=True), min_gap or min_wall, air=True)
+    return out
+
+
+def beside(X, F, nodes, faces, tol):
+    """Which triangles run along the surface of the design space (nodes, faces): at most `tol` mm
+    away from it, and facing the same way."""
+    space = Patch(nodes[faces])
+    far, _, which = space.closest(X[F].mean(axis=1), within=tol)
+    return np.isfinite(far) & (np.einsum("ij,ij->i", triangle_normals(X, F), space.normal[which]) > np.sqrt(0.5))
+
+
+def genus(F, label=None):
+    """Number of openings that go through a closed surface, by Euler: V - E + F = 2 - 2 genus for
+    each separate surface."""
+    label = pieces(int(F.max()) + 1, F)[1] if label is None else label
+    return int(sum(round(1 - (len(np.unique(f)) - 0.5*len(f))/2) for f in (F[label == k] for k in range(label.max() + 1))))
+
+
+def _narrowest(X, F, own, way, start, air=False):
+    """The thinnest wall (or gap) that the optimizer made, its place, the thinnest one in the
+    geometry file, and all places below `start`. Looks for thicker and thicker ones until there
+    is one."""
+    cad, limit = None, start or 1.05*way.min()
+    while limit < 1.5*np.ptp(X, axis=0).max():
+        a, b, t = thin_walls(X, F, limit, way, air)
+        mine = own[a] & own[b]
+        if mine.any() and cad is None:
+            cad = float(t[mine].min())
+        a, b, t = a[~mine], b[~mine], t[~mine]
+        middle = 0.5*(X[F[a]] + X[F[b]]).mean(axis=1)
+        if air and len(t):
+            t = room(middle, X, F, 1.5*limit, t)
+        if len(t) and t.min() < limit:
+            return float(t.min()), middle[t.argmin()].tolist(), cad, middle.tolist() if t.min() < (start or 0) else []
+        limit *= 1.4
+    return None, None, cad, []
+
+
+def room(P, X, F, most, least=None):
+    """Diameter of the widest ball of air that covers each of the points P, looking up to `most`.
+
+    That is the usual measure of how wide a gap is at a point (local thickness; Hildebrand and
+    Rueegsegger, 1997). It is not the distance between the two sides: where two rounded tips
+    face each other, a wider ball covers the middle from the side, and powder gets out.
+
+    A ball covers P if its centre c is no farther from P than its radius. So the answer is the
+    largest 2 d(c) with d(c) >= |c - P|, d being the distance to the surface. It is searched on a
+    grid of centres, then on two finer ones around the best.
+
+    `least`, the distance between the sides, saves work when only the smallest answer matters:
+    points in a ball that is already known to be wider than that get the ball's diameter."""
+    space, g = Patch(X[F]), np.linspace(-1, 1, 11)
+    G = np.stack(np.meshgrid(g, g, g, indexing="ij"), axis=-1).reshape(-1, 3)
+    G = G[np.linalg.norm(G, axis=1) <= 1]
+    out, smallest = np.zeros(len(P)), np.inf
+    centres, radii = np.zeros((len(P), 3)), np.zeros(len(P))
+    for n, i in enumerate(np.argsort(least) if least is not None else range(len(P))):
+        if least is not None:
+            covers = radii[:n]*(np.linalg.norm(centres[:n] - P[i], axis=1) <= radii[:n])
+            if n and max(2*covers.max(), least[i]) >= smallest:
+                out[i] = max(2*covers.max(), least[i])
+                continue
+        c, r, step = P[i], 0.0, 0.5*most
+        for _ in range(3):
+            at = c + step*G
+            d, _, _ = space.closest(at)
+            d = np.where(d >= np.linalg.norm(at - P[i], axis=1), d, 0)
+            if d.max() > r:
+                c, r = at[d.argmax()], d.max()
+            step *= 0.25
+        centres[n], radii[n], out[i] = c, r, min(2*r, most)
+        smallest = min(smallest, out[i])
+    return out
+
+
+def straight_through(X, F, air=False):
+    """Length of the way from every triangle straight into the material until it ends, or with
+    `air` straight out until the next surface. Infinite where nothing comes."""
+    solid, ok = _manifold(X, F, 0)
+    n, c = triangle_normals(X, F)*(1 if air else -1), X[F].mean(axis=1)
+    reach, skin = 1.1*np.linalg.norm(np.ptp(X, axis=0)), 1e-3
+    out = np.full(len(F), np.inf)
+    if "NoError" in ok:
+        for i, (a, b) in enumerate(zip((c + skin*n).tolist(), (c + reach*n).tolist())):
+            hit = solid.ray_cast(a, b)
+            if hit:
+                out[i] = skin + hit[0].distance*(reach - skin)
+    return out
+
+
+def thin_walls(X, F, upto, way=None, air=False):
+    """Triangles on walls thinner than `upto`, the triangle facing each of them, and the
+    thickness. With `air`, gaps narrower than `upto` instead.
+
+    The thickness is measured as in surface.find_walls, by a ball that touches two surfaces
+    facing each other. Two faces that meet at less than 45 degrees count as a wall, a thin one;
+    blunter edges are edges. (find_walls draws the line at 60 degrees, so that edges near the
+    line do not keep failing the check after they were treated.) If the ball touches the first
+    triangle at p and the plane of the second one, which contains q, its radius is
+
+        r = (q - p) . n_q / (1 - n_p . n_q)
+
+    The ball counts if it touches the second triangle itself and fits into the material, so it
+    is no wider than the way straight through. That way alone would not do: beside a sharp
+    edge it is short although there is no wall.
+
+    The points are those of the flat triangles, because these get printed. The normals are those
+    of the smooth surface: on the round end of a wall, 2 degrees of error in a normal cost 1% of
+    the thickness."""
+    n, c = corner_normals(X, F).sum(axis=1), X[F].mean(axis=1)
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-300)*(-1 if air else 1)
+    way = straight_through(X, F, air) if way is None else way
+    size = np.linalg.norm(X[F] - c[:, None], axis=2).max(axis=1)
+    near = np.where(way < 1.6*upto)[0]                           # between faces up to 60 degrees apart, the way is at most 1.5 balls
+    none = np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64), np.zeros(0)
+    if not len(near):
+        return none
+    everything, found = cKDTree(c), []
+    for part in np.array_split(near, len(near)//5000 + 1):
+        m = cKDTree(c[part]).sparse_distance_matrix(everything, upto + size.max(), output_type="coo_matrix")
+        i, j = part[m.row], m.col
+        turn = np.einsum("ij,ij->i", n[i], n[j])
+        i, j, turn = (q[turn < -np.sqrt(0.5)] for q in (i, j, turn))
+        r = np.einsum("ij,ij->i", c[j] - c[i], n[j])/(1 - turn)
+        on = (r > 0) & (2*r < upto) & (2*r < 1.02*way[i])
+        i, j, r = i[on], j[on], r[on]
+        touch = c[i] + r[:, None]*(n[j] - n[i])
+        A, B, C = X[F[j]].transpose(1, 0, 2)
+        full = np.einsum("ij,ij->i", np.cross(B - A, C - A), n[j])
+        parts = [np.einsum("ij,ij->i", np.cross(v - u, touch - u), n[j])/full for u, v in ((A, B), (B, C), (C, A))]
+        on = np.min(parts, axis=0) > -0.1
+        found.append((i[on], j[on], 2*r[on]))
+    i, j, t = (np.concatenate(q) for q in zip(*found))
+    if not len(i):
+        return none
+    order = np.lexsort((t, i))
+    i, j, t = i[order], j[order], t[order]
+    first = np.r_[True, i[1:] != i[:-1]]                         # the thinnest one for each triangle
+    return i[first], j[first], t[first]
+
+
+# ------------------------------------------------------------------------------- files
+_STL = np.dtype([("normal", "<f4", 3), ("corners", "<f4", (3, 3)), ("spare", "<u2")])
+
+
+def write_stl(path, X, F):
+    """Binary STL."""
+    t = np.zeros(len(F), _STL)
+    t["normal"], t["corners"] = triangle_normals(X, F), X[F]
+    with open(path, "wb") as fh:
+        fh.write(b"caldera part, units: mm".ljust(80) + np.uint32(len(F)).tobytes() + t.tobytes())
+
+
+def read_stl(path):
+    """Vertices and triangles of an STL file, with equal corners joined."""
+    import pyvista as pv
+    if not Path(path).exists():
+        raise PartError(f"{path} does not exist")
+    s = pv.read(str(path)).triangulate().clean(tolerance=0.0, absolute=True)
+    return np.asarray(s.points, float), s.faces.reshape(-1, 4)[:, 1:].astype(np.int64)

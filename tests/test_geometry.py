@@ -4,8 +4,10 @@ import numpy as np
 import pytest
 from conftest import box_mesh, write_plate_step
 
-from caldera.geometry import load_geometry
-from caldera.mesh import MeshError, boundary_faces, check_mesh
+from caldera.element import signed_volumes
+from caldera.geometry import cad_surface, fill_surface, load_geometry
+from caldera.loads import triangle_areas
+from caldera.mesh import MeshError, boundary_faces, check_mesh, shells
 from caldera.problem import Geometry, Refine
 from caldera.regions import RegionError, select
 
@@ -89,3 +91,59 @@ def test_holes_are_found_by_radius_and_axis_alone(bracket_file):
         assert np.array_equal(found.nodes, select(group, {"group": group}, m, faces).nodes)
     with pytest.raises(RegionError, match="radius 0.2.*radii found.*0.15"):
         select("x", {"cylinder": dict(axis="y", radius=0.2)}, m, faces)
+
+
+def test_a_closed_cavity_stays_empty():
+    """TetGen fills everything inside the outer surface unless it is told where the cavities are."""
+    X, T = box_mesh((4, 4, 4), (4, 4, 4))
+    Xi, Ti = box_mesh((2, 2, 2), (2, 2, 2))
+    F, Fi = boundary_faces(T)[0], boundary_faces(Ti)[0]
+    S, G = np.vstack([X, Xi + 1]), np.vstack([F, Fi[:, ::-1] + len(X)])
+    marks = np.r_[np.full(len(F), 5), np.full(len(Fi), 7)]
+    nodes, tets, tri, on = fill_surface(S, G, 0.7, marks)
+    assert np.isclose(signed_volumes(nodes, tets).sum(), 64 - 8)
+    assert np.isclose(triangle_areas(nodes, tri[on == 7]).sum(), 24) and np.isclose(triangle_areas(nodes, tri[on == 5]).sum(), 96)
+
+
+def test_tetgen_gets_a_limited_time():
+    """On some surfaces it never returns. The caller must get an answer all the same."""
+    X, T = box_mesh((4, 4, 4), (10, 10, 10))
+    with pytest.raises(MeshError, match="no answer within"):
+        fill_surface(X, boundary_faces(T)[0], 0.3, patience=0.01)
+
+
+def test_a_surface_that_crosses_itself_is_an_error_and_leaves_no_files(tmp_path, monkeypatch):
+    """TetGen writes what it could not use into the current folder, which is the user's."""
+    monkeypatch.chdir(tmp_path)
+    X, T = box_mesh((2, 2, 2), (2, 2, 2))
+    F, _ = boundary_faces(T)
+    with pytest.raises(MeshError, match="crosses itself"):
+        fill_surface(np.vstack([X, X + [1.1, 0.9, 1.3]]), np.vstack([F, F + len(X)]), 0.5)
+    assert list(tmp_path.iterdir()) == []
+
+
+def bends(X, F):
+    """Angle in degrees between the two triangles at every edge."""
+    n = np.cross(X[F[:, 1]] - X[F[:, 0]], X[F[:, 2]] - X[F[:, 0]])
+    n /= np.linalg.norm(n, axis=1)[:, None]
+    e = np.sort(F[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
+    order = np.lexsort(e.T)
+    a, b = np.repeat(np.arange(len(F)), 3)[order].reshape(-1, 2).T            # closed surface: edges come in pairs
+    return np.degrees(np.arccos(np.clip(np.einsum("ij,ij->i", n[a], n[b]), -1, 1)))
+
+
+def test_the_fine_surface_of_a_cad_file(step):
+    """For cutting out the finished part: closed, outward, round, with the same regions."""
+    X, F, regions = cad_surface(Geometry(step, 4.0), {"hole": HOLE, "left": {"plane": dict(normal="x", offset=0)}}, 2.0)
+    label, volume = shells(X, F)
+    assert len(volume) == 1 and np.isclose(volume[0], PLATE, rtol=5e-4)
+    r = np.hypot(*(X[regions["hole"].nodes][:, :2] - [20, 10]).T)
+    assert np.allclose(r, 5, atol=1e-6) and regions["left"].area(X) == pytest.approx(200)
+    b = bends(X, F)
+    assert b[(b > 0.1) & (b < 60)].max() < 10                                 # the design mesh has 30 degrees there
+
+
+def test_colours_and_several_solids_survive_on_the_fine_surface(tmp_path):
+    write_plate_step(tmp_path/"red.step", colour_hole=(255, 0, 0))
+    X, F, regions = cad_surface(Geometry(tmp_path/"red.step", 4.0), {"hole": {"color": "red"}}, 2.0)
+    assert np.allclose(np.hypot(*(X[regions["hole"].nodes][:, :2] - [20, 10]).T), 5, atol=1e-6)

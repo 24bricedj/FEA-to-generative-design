@@ -89,9 +89,14 @@ def cut_mesh(mesh, keep):
 
 
 # ------------------------------------------------------- supports and loads, on any mesh
-def supports_and_loads(X, regions, problem):
+def supports_and_loads(X, regions, problem, area=1.0):
     """Fixed DOFs and one load vector per case. Used for the design mesh and again for the
-    finished part, whose regions were found on a completely different mesh."""
+    finished part, whose regions were found on a completely different mesh.
+
+    For quadratic tets, pass the middle quarter of every face as the region's faces, all nodes
+    as its nodes, and area=4. A uniform pressure puts a third of a face's force on each edge
+    midpoint and nothing on its corners, and that is what the rule for linear faces gives for
+    the middle quarter, times 4."""
     ndof = 3*len(X)
     fixed = np.unique(np.concatenate([3*regions[s.region].nodes + k for s in problem.supports for k in s.axes]))
     held = np.zeros(ndof, bool)
@@ -114,7 +119,7 @@ def supports_and_loads(X, regions, problem):
                     w = None if l.spread == "equal" else nodal_areas(X, r.faces)[r.nodes]
                     F[:, c] += spread_load(X, r.nodes, ndof, force, l.moment, w)
                 if l.pressure:
-                    F[:, c] += pressure_load(X, r.faces, ndof, l.pressure)
+                    F[:, c] += area*pressure_load(X, r.faces, ndof, l.pressure)
             except ValueError as err:
                 raise ProblemError(f"{where}: {err}") from err
     return fixed, F

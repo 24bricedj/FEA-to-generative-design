@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "caldera"
 version = "0.1.0"
 description = "Loads, supports and a design space in; a printable part with a verified peak stress out"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26",
     "scipy>=1.12",
@@ -15,16 +15,19 @@ dependencies = [
     "pyamg>=5.0",
     "pypardiso>=0.4.6; platform_machine == 'AMD64' or platform_machine == 'x86_64'",
     "pyvista>=0.43",
+    "scikit-image>=0.22",     # marching cubes
+    "manifold3d>=4.0",        # exact boolean cut
+    "mmgpy>=0.18",            # even triangles
     "tetgen>=0.6.5",
-    "pyacvd>=0.3",
-    "pymeshfix>=0.17",
     "PyYAML>=6",
     "psutil>=5.9",
     "matplotlib>=3.8",
+    "pillow>=10",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-xdist>=3.5", "trimesh>=4"]
+phases = ["pyacvd>=0.3", "pymeshfix>=0.17", "trimesh>=4"]          # only the scripts in the phase folders use these
 
 [project.scripts]
 caldera = "caldera.__main__:main"
@@ -36,4 +39,4 @@ packages = ["caldera"]
 testpaths = ["tests"]
 addopts = "-m 'not slow'"
 markers = ["slow: GE results and full optimization runs (needs licensed data; minutes, not seconds)"]
-filterwarnings = ["ignore::RuntimeWarning:meshio"]
+filterwarnings = ["ignore::RuntimeWarning:meshio", "ignore::DeprecationWarning:skimage"]
