@@ -188,7 +188,7 @@ def next_try(model, tries, final):
     v, spare = t.checked, SPARE**(2 if final else len(tries))
     lessons = learn(model, t.design, [] if final else v.checks, t.lessons, v.compliance, v.displacement, t.part.checks["volume"],
                     whole=[] if final else hot_spots(t.part.nodes, v, model.mesh.size), spare=spare)
-    missed = max([value/limit for name, value, limit, met in v.limits if name.startswith("max_stress") and not met], default=None)
+    missed = max([max(value/limit, 1.0) for name, value, limit, met in v.limits if name.startswith("max_stress") and not met], default=None)
     if final and missed:
         lessons.known, lessons.usual = lessons.known*missed/spare, lessons.usual*missed/spare
     return lessons, t.design.rho
@@ -233,12 +233,19 @@ def better(old, new):
     return new["objective"] < old["objective"] if new["ok"] else new["over"] < old["over"]
 
 
+def verdict(value, limit, met):
+    """In words, whether a limit is met. A peak that is below its limit but still speeds up on finer
+    meshes is neither met nor missed: nobody knows where it ends."""
+    return "met" if met else f"missed by {100*(value/limit - 1):.1f}%" if value > limit else "not bounded"
+
+
 def _row(number, model, design, part, checked, final=False):
     """One line for the table of rounds."""
-    over = [max(value/limit - 1, 0.001) for _, value, limit, met in checked.limits if not met]
+    over, says = max([(max(value/limit - 1, 0.001), verdict(value, limit, met)) for _, value, limit, met in checked.limits if not met],
+                     default=(0.0, "met"))
     mass = model.problem.objective == "mass"
     return dict(round=number, final=final, iterations=len(design.history), design_mass=design.info["mass"], mass=part.mass, peak=checked.peak,
-                ok=not over, over=max(over, default=0.0), objective=part.mass if mass else float(np.mean(list(checked.compliance.values()))),
+                ok=not over, over=over, verdict=says, objective=part.mass if mass else float(np.mean(list(checked.compliance.values()))),
                 worst=max(((n, v, l) for n, v, l, _ in checked.limits), key=lambda q: q[1]/q[2], default=None))
 
 
@@ -323,7 +330,7 @@ def _run(problem, out, preview, rounds, say):
         if preview:
             break
         tries.append(Try(design, part, checked, lessons, _row(k + 1, model, design, part, checked, final=0 < k == rounds)))
-        say(f"round {k + 1}: {part.mass:.4g} g, " + "; ".join(f"{n} {v:.4g} of {l:.4g}{'' if ok else ' MISSED'}" for n, v, l, ok in checked.limits))
+        say(f"round {k + 1}: {part.mass:.4g} g, " + "; ".join(f"{n} {v:.4g} of {l:.4g}{'' if ok else ', ' + verdict(v, l, ok)}" for n, v, l, ok in checked.limits))
         if tries[-1].row["ok"] or k == rounds:
             break
         lessons, start = next_try(model, tries, final=k + 1 == rounds)

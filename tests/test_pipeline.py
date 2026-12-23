@@ -144,6 +144,15 @@ def test_the_last_round_finishes_the_best_design_instead_of_learning(designed):
     assert start is other.rho and np.allclose(lessons.kappa, second.kappa*14.1/14/SPARE**2)
 
 
+def test_the_last_round_never_makes_a_design_weaker(designed):
+    """The peak is below the limit, but at one place it is not bounded: that counts as missed too."""
+    m, d = designed
+    v = SimpleNamespace(checks=[], limits=[("max_stress (MPa)", 13.0, 14.0, False)], compliance={}, displacement=[], stress={}, allowed=None)
+    t = Try(d, SimpleNamespace(nodes=np.zeros((0, 3)), checks={"volume": 1.0}), v, Lessons.none(m), dict(ok=False, over=0.001))
+    lessons, _ = next_try(m, [t], final=True)
+    assert np.allclose(lessons.kappa, 1/SPARE**2)
+
+
 def test_later_rounds_aim_lower(designed):
     m, d = designed
     s, P = seen(m, d), m.mesh.centroids[m.measured]

@@ -12,7 +12,7 @@ from caldera.mesh import Mesh, boundary_faces
 from caldera.model import build_model
 from caldera.part import even_out
 from caldera.problem import load_problem
-from caldera.verify import Ball, WholePart, children, judge, onto, split, verify
+from caldera.verify import Ball, WholePart, children, judge, look_closer, onto, split, verify
 
 BAR = {"geometry": {"file": "none.vtk"},
        "material": {"name": "steel", "E": 200000, "nu": 0.3, "density": 7.8e-3},
@@ -147,6 +147,47 @@ def test_a_sharp_inside_corner_is_reported_as_unbounded():
     worst = max(v.checks, key=lambda c: c.finest)
     assert np.allclose(np.array(worst.x)[[0, 2]], [10, 20], atol=1.0)
     assert worst.growing and len(worst.levels) == 4 and not v.bounded and any("sharp inside corner" in n for n in v.notes)
+
+
+@pytest.mark.parametrize("series, limit, meshes, bounded, met", [
+    ([238.0, 238.8, 240.7, 244.0, 246.3], 300, 5, True, True),       # at a tight fillet of the engine mount: settles late
+    ([238.0, 239.0, 240.6, 243.2, 247.4], 300, 5, False, False),     # speeds up for good
+    ([256.4, 270.9, 282.8, 288.0, 290.2], 300, 4, True, True),       # three meshes leave 283 to 319, so the limit lies in between
+    ([256.4, 270.9, 282.8, 288.0, 290.2], 350, 3, True, True)])      # and here three are enough
+def test_a_place_gets_more_meshes_until_the_answer_is_clear(monkeypatch, series, limit, meshes, bounded, met):
+    """Measured readings instead of solutions, so this only tests which meshes are asked for."""
+    class Readings:
+        verdicts = Ball.verdicts
+
+        def __init__(self, part, P, radius):
+            self.part, self.peaks, self.where = part, [], np.zeros((1, 1, 3)) + P
+            self.refine()
+
+        def refine(self):
+            self.peaks.append(np.array([[series[len(self.peaks)]]]))
+
+    monkeypatch.setattr("caldera.verify.Ball", Readings)
+    m, v = bar(*box_mesh((3, 3, 8), (10, 10, 40)), constraints={"max_stress": limit})
+    assert all(np.allclose(c.levels, series[:meshes]) for c in v.checks)
+    assert v.bounded == bounded and v.limits[0][3] == met
+
+
+def test_smaller_balls_agree_with_the_larger_one(cavity):
+    """The closer the cut comes to the peak, the lower a ball reads, but the step from one mesh to
+    the next is the same. So a smaller ball may add its last step to what the larger one has read."""
+    m, v = cavity
+    part = WholePart(m.problem, m.nodes, m.tets, m.regions, m.exclude)
+    x = np.array(max(v.checks, key=lambda c: c.upper).x)
+    key, three = (0, 0), Ball(part, x, 4.5)
+    three.refine()
+    three.refine()
+    found = {key: three.verdicts()[key]}
+    look_closer(part, found, lambda key, v: len(v["levels"]) < 4)
+    four = Ball(part, x, 4.5)
+    for _ in range(3):
+        four.refine()
+    exact = four.verdicts()[key]["levels"]
+    assert len(found[key]["levels"]) == 4 and np.allclose(found[key]["levels"], exact, rtol=2e-3)
 
 
 def test_nothing_counts_as_over_its_limit_on_the_word_of_two_meshes():

@@ -22,8 +22,9 @@ What is new compared with Phases 8 and 10:
     ball itself can show that. (tests/test_verify.py has this case.)
   * New nodes on a curved surface are moved onto it by curved patches (Curved). That works
     for any surface, also for one that only exists as an STL file.
-  * Where the steps grow instead of shrink, the band means nothing. Those places get another
-    mesh in a smaller ball. If the stress still speeds up, the result is called unbounded.
+  * Where the steps grow instead of shrink, the band means nothing, and where it is wide, the limit
+    may lie inside it. Those places get a fourth mesh in a smaller ball, and if need be a
+    fifth (look_closer). If the stress still speeds up, the result is called unbounded.
   * The hottest place on the whole part need not hold the highest stress. Every place is
     checked whose stress there, times the largest correction seen so far, could exceed the
     verified peak.
@@ -43,7 +44,7 @@ from .regions import Region
 from .solver import NestedSolver, have_pardiso, make_solver
 
 RADIUS, GAP, APART = 4.5, 1.0, 4.5      # in elements: ball, zone next to the cut that is not read, spacing
-SMALL_RADIUS = 2.5                      # for the places that need a fourth mesh
+CLOSER = 2.5, 1.6                       # smaller balls, for the places that need a fourth and a fifth mesh
 FS, P_MIN, P_MAX = 1.25, 0.5, 1.0       # Roache's safety factor; the range the rate is clipped to
 
 
@@ -345,6 +346,30 @@ class Ball:
                 for c in range(P.shape[1]) for z in range(P.shape[2]) if np.isfinite(P[:, c, z]).all()}
 
 
+def look_closer(part, found, doubtful):
+    """Give every place where `doubtful(key, verdict)` holds a fourth mesh, and if that is not enough a fifth.
+
+    Each finer mesh has 8 times as many tets, so its ball has to be smaller, and the cut comes closer to the
+    peak. That lowers all its readings a little, but hardly changes the step from one mesh to the next. So a
+    smaller ball only adds its last step to what the larger one has read."""
+    for radius in CLOSER:
+        balls = []
+        for key in [k for k, v in found.items() if doubtful(k, v)]:
+            old, x = found[key]["levels"], np.array(found[key]["x"])
+            if radius == CLOSER[-1] and _sharp_inside_corner(part, x):
+                continue                                                         # the exact stress is infinite there
+            ball = next((b for at, n, b in balls if n == len(old) and np.linalg.norm(at - x) < 0.3*part.size), None)
+            if ball is None:                                                     # often several load cases peak at one place
+                ball = Ball(part, x, radius)
+                for _ in old:
+                    ball.refine()
+                balls.append((x, len(old), ball))
+            step = ball.peaks[-1][key] - ball.peaks[-2][key]
+            if np.isfinite(step):
+                levels = old + [float(old[-1] + step)]
+                found[key] = dict(judge(levels), levels=levels, x=ball.where[key].tolist(), h=part.size/2**(len(levels) - 1))
+
+
 # --------------------------------------------------------------------------- everything
 def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=60, log=print):
     """Verified stress, stiffness and limits of a finished part.
@@ -386,11 +411,14 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=60, log=
         if worst(ball.verdicts()) > min(peak, problem.constraints.max_stress or peak) or _sharp_inside_corner(part, P):
             ball.refine()
         found = ball.verdicts()
-        if any(v["growing"] and share*v["upper"]*relative[z] > 0.6*max(peak, worst(found)) for (_, z), v in found.items()):
-            small = Ball(part, P, SMALL_RADIUS)
-            for _ in range(3):
-                small.refine()
-            found.update({k: v for k, v in small.verdicts().items() if found.get(k, v)["growing"]})
+
+        def doubtful(key, v):
+            """Is the stress still speeding up, or so uncertain that nobody can tell whether it is too high?"""
+            bound = share*v["upper"]*relative[key[1]]
+            return (v["growing"] and bound > 0.6*max(peak, worst(found))
+                    or v["upper"] > 1.05*v["finest"] and bound > (problem.constraints.max_stress or peak) and len(v["levels"]) > 2)
+
+        look_closer(part, found, doubtful)
         for (c, z), v in found.items():
             v["upper"] *= share
             checks.append(Check(why=why, case=cases[c], zone=joints[z - 1].region if z else "", limit=part.limit_at(z - 1), **v))
@@ -401,7 +429,7 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=60, log=
         done.append(node)
         covered[inside] = True
         log(f"[{len(done):2d}] {why:14s} at ({P[0]:.0f}, {P[1]:.0f}, {P[2]:.0f}): {hot[inside].max():.0f} MPa on the whole part, "
-            f"at most {best:.0f} after {len(ball.peaks)} meshes")
+            f"at most {best:.0f} after {max(len(v['levels']) for v in found.values())} meshes")
 
     first = []
     for c, case in enumerate(cases):

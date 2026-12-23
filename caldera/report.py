@@ -302,7 +302,7 @@ def _looks(r):
 def _limits(r):
     if not r.checked:
         return ""
-    rows = [(f"<span>{mark('good' if met else 'bad')}{esc(n)}</span>", num(limit, 4), num(value, 4), f"{100*value/limit:.1f}%")
+    rows = [(f"<span>{mark('good' if met else 'bad')}{esc(n)}</span>", num(limit, 4), num(value, 4), f"{100*value/limit:.1f}%" if met or value > limit else "not bounded")
             for n, value, limit, met in r.checked.limits]
     if not rows:
         return ""
@@ -336,7 +336,7 @@ def _stress(r):
     head = ["Place (mm)", "Load case", "MPa on finer and finer meshes", "Extrapolated", "At most", "Limit", "Trend"]
     more = f"<details><summary>All {len(v.checks)} readings</summary>{table(head, map(row, v.checks), (3, 4, 5))}</details>" if len(v.checks) > 12 else ""
     return (f"<section><h2>How sure is the stress?</h2><p>One mesh reads peaks too low. So the whole part was solved with {len(r.part.tets):,} quadratic elements of about "
-            f"{num(v.size, 2)} mm, and {v.places} hot places were cut out and solved again with elements half and a quarter that size. “At most” is the finest reading "
+            f"{num(v.size, 2)} mm, and {v.places} hot places were cut out and solved again with elements half and a quarter that size, and finer still where that left a doubt. “At most” is the finest reading "
             "plus 1.25 times the change still expected (grid convergence index). It is an estimate with a safety factor, not a proof. Places were added until no "
             f"other one could exceed the peak.</p>{table(head, map(row, shown[:12]), (3, 4, 5))}{more}</section>")
 
@@ -356,7 +356,7 @@ def _history(r):
     out.append("<h3>The tightest limit</h3>" + line_chart(x, [100*(1 + h["violation"]) for h in steps], "%", "iteration", (100, "limit"), breaks))
     if len(r.rounds) > 1:
         rows = [(k["round"], k["iterations"], num(k["design_mass"], 4), num(k["mass"], 4), num(k["peak"], 4), k["worst"][0] if k["worst"] else "-",
-                 f"<span>{mark('good' if k['ok'] else 'bad')}{'met' if k['ok'] else f'missed by {100*k['over']:.1f}%'}</span>") for k in r.rounds]
+                 f"<span>{mark('good' if k['ok'] else 'bad')}{k['verdict']}</span>") for k in r.rounds]
         last = r.rounds[-1]
         out.append("<h3>Rounds</h3><p class=dim>When the verified part missed a limit, the optimizer was told where its own numbers were off and by how much, and went on "
                    "from its last design." + (f" Round {last['round']}, the last one, made the best design so far stronger everywhere instead." if last["final"] else "")
