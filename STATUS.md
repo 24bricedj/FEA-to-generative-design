@@ -1,26 +1,38 @@
 # Status of the `caldera/` package
 
-Branch `caldera-package`. Updated 2026-12-22.
+Branch `caldera-package`. Updated 2026-12-23.
+
+**In short:** one command now goes from a problem file to a finished part, its verified peak
+stress and a report. So far that is proven on a small test plate (80 seconds, 3 rounds, 13.98 MPa
+verified against a limit of 14). Next come the engine mount example and then the GE bracket
+through the same command.
+
+```
+python -m caldera check   problem.yaml            # complete? possible at all? (seconds)
+python -m caldera preview problem.yaml            # a coarse design, not verified
+python -m caldera run     problem.yaml            # -> results/<name>/ with report.html, part.stl, part.vtu, summary.json
+python -m caldera verify  part.stl problem.yaml   # judge a part that was made elsewhere
+```
 
 ## Where it stands
 
 | Piece | State |
 |---|---|
-| Element, loads, supports | done, tested against the phase originals and exact elasticity |
+| Element, loads, supports, regions, mesh checks | done, tested |
 | Solver (direct, multigrid fallback, no silent failures) | done, tested |
-| Filter, projection, stress measure and adjoint | done, tested against finite differences |
-| MMA with several constraints | done, tested against published optima |
-| Mesh reading and health checks | done, tested |
-| Regions that survive a re-mesh | done, tested |
-| Problem file and validation | next |
-| Optimization loop with checkpoints | next |
-| Density to clean STL (holes, minimum wall) | to do |
-| Nested-mesh stress verifier | to do |
-| Report and one-command pipeline | to do |
-| GE bracket from a problem file | to do |
-| 254 g part cleaned up and re-verified | to do |
+| Filter, projection, stress measure, all gradients | done, tested against finite differences |
+| Optimizer: GCMMA with several limits, checkpoints | done, tested |
+| Problem file, early checks with clear messages | done, tested |
+| Density to a clean, closed part with minimum walls and gaps | done, tested. On the GE bracket the last thin spots are being worked on |
+| Stress verifier on nested meshes | done, tested against exact solutions |
+| Pipeline, report, command line | done, tested on a small plate |
+| Example that is not GE (engine mount, STEP file) | problem file written, preview runs, full run next |
+| GE bracket from a problem file, compared with Phase 10 | to do |
+| 254 g part cleaned up and verified again | to do |
+| Second demo (suspension upright, STEP file) | to do |
+| Learning notes, README section, install from a fresh clone | to do |
 
-Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (6 seconds).
+Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (277 tests, 2 minutes).
 
 ## Baseline: the phase scripts before anything was changed
 
@@ -42,18 +54,34 @@ largest, so their single-element differences are round-off. The gradient itself 
 
 ## Findings so far
 
-1. **The 1.93% torsion mismatch was a load error, and it is solved.** `rbe3_moment_z` assumes the
+1. **The 682 MPa of the 254 g part is not confirmed yet.** The verifier of Phases 8 and 10 solves
+   the whole part with linear tets and holds each ball at those displacements. Where a thin wall
+   bends, that solution is too stiff and pulls the ball too gently. In a test case (a plate with a
+   hole, two elements through the thickness) the old way levels off near 180 MPa, and the
+   right answer is about 286. Nothing in the ball shows it. In a wall with four elements the
+   error is 7%, in pure tension 2%. How much it matters for the 254 g part (and for the 481 MPa of
+   the 387 g part) has not been measured. The new verifier uses quadratic tets for the whole
+   part and will be run on it.
+2. **It is also an estimate, not a strict bound.** The error band assumes that the change from level
+   to level shrinks. In 10 of the 52 checks above 450 MPa it grows, including the two that set
+   682 and 678. The new verifier refines further there, or says that it cannot bound them.
+3. **The 1.93% torsion mismatch was a load error, and it is solved.** `rbe3_moment_z` assumes the
    loaded nodes are balanced around the axis. The winner's pin nodes are not, so the formula adds
    a stray moment (1.7% of the torque, about y). With the full inertia matrix of the node
    group (`caldera.loads.spread_load`) the displacement field matches OptiStruct to 0.0000%.
    The winner's torsion peak on the 1 mm mesh becomes 855 MPa instead of 847.
-2. **The linear solver was the bottleneck.** On the 392k-tet GE mesh a direct solver (PARDISO)
+4. **The linear solver was the bottleneck.** On the 392k-tet GE mesh a direct solver (PARDISO)
    factorizes in 1.1 s and solves four load cases in 0.6 s with residuals near 1e-11.
    One multigrid iteration took about 89 s.
-3. **682 MPa is an estimate, not a strict bound.** The GCI rule assumes that the change from level
-   to level shrinks. In 10 of the 52 checks above 450 MPa it grows, including the two that set
-   682 and 678. The new verifier has to refine further there or say that it cannot bound them.
-4. **The "3 stray holes" in the 254 g part look like 2 pinholes and 1 window.** The pinholes
+5. **An optimizer hides stress where nobody looks.** Next to a support the stress is not read, so
+   material was thinned exactly there. The package keeps a solid layer behind every support and
+   load, as Phase 10 did by hand for the bolts.
+6. **A faceted fillet gives false stress peaks.** The design mesh bends by up to 18 degrees from
+   one triangle to the next at the 2.5 mm fillets of the GE bracket. The finished part gets its
+   surface from the CAD file instead, meshed finer.
+7. **The "3 stray holes" in the 254 g part look like 2 pinholes and 1 window.** The pinholes
    are about 0.6 and 1.1 mm in radius. The third opening is still open at 4.5 mm radius.
-5. **Gmsh 5 changes the default file format** to 4.2, which meshio cannot read. The package
+8. **Two corners that almost coincide can hang TetGen forever.** They come from the exact cut and are
+   merged now. TetGen also runs in a process of its own with a time limit.
+9. **Gmsh 5 changes the default file format** to 4.2, which meshio cannot read. The package
    pins Gmsh below 5 and explains the problem if someone brings such a file.

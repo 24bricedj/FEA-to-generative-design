@@ -18,7 +18,7 @@ What is new compared with Phases 8 and 10:
 
   * Step 1 uses quadratic tets. "Good enough" is not true for linear ones where a thin wall
     bends: with two layers through the thickness they are 50% too stiff, so the ball is
-    pulled too gently, and the stress settles neatly on a value 31% too low. Nothing in the
+    pulled too gently, and the stress settles neatly on 180 MPa where 286 is right. Nothing in the
     ball itself can show that. (tests/test_verify.py has this case.)
   * New nodes on a curved surface are moved onto it by curved patches (Curved). That works
     for any surface, also for one that only exists as an STL file.

@@ -171,6 +171,11 @@ class Walls:
         r = 0.5*self.thickness[:, None]
         return 0.5*(self.side_a - r*self.out_a + self.side_b - r*self.out_b)
 
+    @property
+    def wedge(self):
+        """Are the two sides at least 15 degrees from parallel?"""
+        return np.einsum("ij,ij->i", self.out_a, self.out_b) > -np.cos(np.radians(15))
+
 
 def find_walls(phi, h, origin, t, look=None):
     """Every place where the material is less than t thick. phi must be a distance. `look`, a mask
@@ -220,7 +225,7 @@ def find_walls(phi, h, origin, t, look=None):
     return w[w.thickness < t]
 
 
-def thicken(phi, h, origin, t, envelope=None, look=None):
+def thicken(phi, h, origin, t, envelope=None, look=None, only=None, ends=0.0):
     """Bring every wall up to a thickness of t, and change nothing else.
 
     A ball of diameter t is added at the middle of each thin spot, so a wall of thickness w
@@ -231,40 +236,49 @@ def thicken(phi, h, origin, t, envelope=None, look=None):
     there, and so its edge comes out square instead of feathered. A wall that ends at the
     design space's surface runs on through it for the same reason (see run_on).
 
-    `look` limits the search, as in find_walls. Returns the new field, and the walls that cannot
-    be helped because both of their sides belong to the design space."""
-    new, r = phi, t/2 + 0.1*h                               # balls a cell apart leave ripples; this covers them
-    stuck = Walls.none()
+    ends : mm by which the round end of a wedge is made thicker than t. One triangle of the
+    finished part spans up to 40 degrees of it, and cuts off more there than on a flat wall.
+
+    `look` limits the search, as in find_walls. The next passes follow the changes, also out of
+    that area, unless the mask `only` forbids it. Returns the new field, and the walls that
+    cannot be helped because both of their sides belong to the design space."""
+    new, stuck = phi, Walls.none()
     edge = None if envelope is None else Field(envelope, origin, h)
     for turn in range(4):
-        walls = find_walls(new if envelope is None else np.maximum(new, envelope), h, origin, t, look)
-        walls = walls[walls.thickness < t - 0.05*h]
+        walls = find_walls(new if envelope is None else np.maximum(new, envelope), h, origin, t + ends, look)
+        walls = walls[walls.thickness < t + ends*walls.wedge - 0.05*h]
         if edge is not None and len(walls):
             on_a, on_b = edge(walls.side_a) > -0.3*h, edge(walls.side_b) > -0.3*h
-            stuck, free = walls[on_a & on_b] if turn == 0 else stuck, ~(on_a & on_b)
+            stuck, free = walls[on_a & on_b & (walls.thickness < t - 0.05*h)] if turn == 0 else stuck, ~(on_a & on_b)
             walls, on_a, on_b = walls[free], on_a[free, None], on_b[free, None]
         else:
             on_a = on_b = np.zeros((len(walls), 1), bool)
         if not len(walls):
             break
+        r = (t + ends*walls.wedge[:, None])/2 + 0.1*h       # balls a cell apart leave ripples; the 0.1 h covers them
         centre = np.where(on_a, walls.side_a - r*walls.out_a, np.where(on_b, walls.side_b - r*walls.out_b, walls.middle))
         one_sided, through = (on_a | on_b)[:, 0], np.where(on_a, walls.out_a, walls.out_b)
+        most = r.max()
         if edge is not None:
-            beyond, of = run_on(edge, centre, walls.out_a - walls.out_b, r, h)
-            centre, one_sided, through = np.vstack([centre, beyond]), np.r_[one_sided, one_sided[of]], np.vstack([through, through[of]])
-        through = through[one_sided]
-        centre = np.vstack([centre] + [centre[one_sided] + s*through for s in np.arange(h, 2*r + 3*h, h)])
+            beyond, of = run_on(edge, centre, walls.out_a - walls.out_b, np.where(one_sided[:, None], through, 0), most, h)
+            centre, r, one_sided, through = (np.concatenate([q, w]) for q, w in ((centre, beyond), (r, r[of]), (one_sided, one_sided[of]), (through, through[of])))
+        steps = np.arange(h, 2*most + 3*h, h)
+        centre = np.concatenate([centre] + [centre[one_sided] + s*through[one_sided] for s in steps])
+        r = np.concatenate([r] + [r[one_sided]]*len(steps))[:, 0]
         at = mark(centre, origin, h, phi.shape)
-        near = widen(at, r/h + 2) & (new > -r) & (new < r + 3*h)
-        d, _ = cKDTree(centre).query(origin + h*np.argwhere(near), distance_upper_bound=r + 2*h, workers=-1)
+        near = widen(at, most/h + 2) & (new > -most) & (new < most + 3*h)
+        P = origin + h*np.argwhere(near)
         if new is phi:
             new = phi.copy()
-        new[near] = np.minimum(new[near], d - r)
+        for size in np.unique(r):
+            d, _ = cKDTree(centre[r == size]).query(P, distance_upper_bound=size + 2*h, workers=-1)
+            new[near] = np.minimum(new[near], d - size)
         look = widen(at, 2*t/h)                       # the next turn checks what this one did
+        look = look if only is None else look & only
     return new, stuck
 
 
-def run_on(edge, centre, across, r, h):
+def run_on(edge, centre, across, own, r, h):
     """Where the surface of the design space cuts through a wall, let the wall run on beyond it.
 
     The middle of a wall can only be found down to half its thickness from the cut. Closer to it,
@@ -273,15 +287,17 @@ def run_on(edge, centre, across, r, h):
     the design space, until they are 2 grid steps outside.
 
     edge : signed distance to the surface of the design space. centre, across : middle of the wall
-    at each spot, and the direction from one side of it to the other. Returns the additional
-    centres and the spot that each one belongs to."""
+    at each spot, and the direction from one side of it to the other. own : the direction out of
+    the design space where the wall lies on its surface, else 0. That face does not cut the wall.
+    Returns the additional centres and the spot that each one belongs to."""
     depth = -edge(centre)
     near = np.where(depth < r + h)[0]
     c, n = centre[near], across[near]/np.linalg.norm(across[near], axis=1, keepdims=True)
     out = np.stack([edge(c + e) - edge(c - e) for e in 0.5*h*np.eye(3)], axis=1)/h
+    other = np.einsum("ij,ij->i", out, own[near]) < np.sqrt(0.5)
     out -= np.einsum("ij,ij->i", out, n)[:, None]*n                       # stay in the middle of the wall
     slope = np.linalg.norm(out, axis=1)                                   # how fast that leads out: 1 = straight
-    cut = slope > 0.5                                                     # else the wall runs along the surface, not through it
+    cut = other & (slope > 0.5)                                           # else the wall runs along the surface, not through it
     near, c, out, slope = near[cut], c[cut], out[cut]/slope[cut, None], slope[cut]
     s = h*np.arange(1, int(np.ceil(2*(r + 3*h)/h)) + 1)
     use = s < ((depth[near] + 2*h)/slope)[:, None] + h
@@ -307,16 +323,16 @@ def locally(change, phi, where, margin):
     return out
 
 
-def clean(phi, h, origin, t, gap, envelope=None):
+def clean(phi, h, origin, t, gap, envelope=None, ends=0.0):
     """Bring walls up to t and close gaps narrower than `gap`, until both rules hold.
 
     One can undo the other: thicker walls make new narrow gaps beside them, and closing a gap
     between two pockets can leave a thin web there. Each round only adds material, so this
     ends: after 1 or 2 rounds on the GE bracket, after about 10 on random blobs. Returns the
-    new field and the walls that cannot be helped (see thicken)."""
+    new field and the walls that cannot be helped (see thicken, also for `ends`)."""
     look = stuck = None
     for _ in range(20):
-        new, cannot = thicken(phi, h, origin, t, envelope, look)
+        new, cannot = thicken(phi, h, origin, t, envelope, look, ends=ends)
         stuck = cannot if stuck is None else stuck
         added = new < phi - 0.05*h
         if not added.any():
@@ -335,7 +351,7 @@ def trim(phi, h, origin, t, stuck, envelope, zone):
     cut runs straight through the wall and leaves a blunt end of width t. Only wedges are cut,
     where the two sides are at least 15 degrees apart: a thin plate in the geometry file is the
     designer's business. Solid zones stay whole."""
-    wedge = stuck[np.einsum("ij,ij->i", stuck.out_a, stuck.out_b) > -np.cos(np.radians(15))]
+    wedge = stuck[stuck.wedge]
     if not len(wedge):
         return phi
     near = widen(mark(wedge.middle, origin, h, phi.shape), t/h + 2)
@@ -375,6 +391,7 @@ class DesignField:
     envelope: np.ndarray = None        # signed distance to the surface of the design space
     notes: list = field(default_factory=list)
     volumes: dict = field(default_factory=dict)          # mm^3 after each step
+    ends: float = 0.0                  # mm more than `wall` at the round end of a wedge (see thicken)
 
 
 def cell_size(mesh, min_wall=None, most=5e7):
@@ -504,7 +521,7 @@ def design_field(model, design, h=None, spare=0.0, skin=None):
         rim = near_change(inside, band/h)
         d = distance_to_samples(lo + h*np.argwhere(rim), S, N, 0.75*h)
         envelope[rim] = np.clip(np.where(inside[rim], -d, d), -band, band)
-        phi, stuck = clean(phi, h, lo, wall, gap, envelope)
+        phi, stuck = clean(phi, h, lo, wall, gap, envelope, ends=spare)
         count("walls thickened")
         if len(stuck):
             phi = trim(phi, h, lo, wall, stuck, envelope, zone)
@@ -517,7 +534,7 @@ def design_field(model, design, h=None, spare=0.0, skin=None):
                          f"{t:g} mm. Only a change of the geometry file can fix that")
     # where one of these steps begins or ends it leaves a small kink, and a kink is a notch
     phi = np.minimum(smooth_where(phi, np.abs(phi - first) > 0.05*h), zone)
-    return DesignField(Field(phi, lo, h), inside, level, wall, gap, envelope, notes, volumes)
+    return DesignField(Field(phi, lo, h), inside, level, wall, gap, envelope, notes, volumes, ends=spare)
 
 
 def touch_up(shape, thin, narrow, more):
@@ -527,9 +544,16 @@ def touch_up(shape, thin, narrow, more):
     more : mm by which walls and gaps are made wider there than in the first attempt."""
     f = shape.field
     phi, h = f.values, f.h
-    look = lambda P, r: widen(mark(np.asarray(P), f.origin, h, phi.shape), r/h)
+
+    def look(P, r):
+        """The grid points within r of the points P."""
+        near = widen(mark(np.asarray(P), f.origin, h, phi.shape), r/h)
+        near[near] = cKDTree(P).query(f.origin + h*np.argwhere(near), distance_upper_bound=r)[0] <= r
+        return near
+
     if len(thin):
-        phi, _ = thicken(phi, h, f.origin, shape.wall + more, shape.envelope, look(thin, shape.wall))
+        here = look(thin, shape.wall)
+        phi, _ = thicken(phi, h, f.origin, shape.wall + more, shape.envelope, here, only=here, ends=shape.ends)
     if len(narrow):
         gap = shape.gap + more
         phi = locally(lambda q: close_gaps(q, h, gap/2), phi, look(narrow, gap), int(np.ceil(gap/h)) + 5)

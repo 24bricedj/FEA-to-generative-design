@@ -4,8 +4,8 @@ import pytest
 from scipy import ndimage
 from scipy.optimize import brentq
 
-from caldera.surface import (Field, clean, close_gaps, contour, distance, find_walls, near_change, smooth_where, surface_distance,
-                             thicken, trim, vertex_normals, widen)
+from caldera.surface import (DesignField, Field, clean, close_gaps, contour, distance, find_walls, near_change, run_on, smooth_where,
+                             surface_distance, thicken, touch_up, trim, vertex_normals, widen)
 
 H = 0.25
 
@@ -186,6 +186,46 @@ def test_a_layer_on_the_design_space_keeps_its_thickness_up_to_the_next_face():
         top = line[f(np.c_[line, 0*line, np.full(len(line), -depth)]) < 0].max()
         assert 1.93 < top < 2.2, depth
     assert len(stuck) == 0
+
+
+def test_a_wall_runs_on_only_through_another_face_than_its_own():
+    """The design space ends at z = 0. A wall that stands on that face, or a layer that lies on another
+    one (x = 0), goes on beyond it. A lip that lies on the face itself does not, even if its two
+    sides are 60 degrees apart: on the GE bracket such lips grew 2 mm up the bolt recesses."""
+    (x, y, z), lo = grid((8, 8, 8))
+    edge, centre, r = Field(z, lo, H), np.array([[0, 0, -0.8]]), 0.8
+    go = lambda across, own: run_on(edge, centre, np.array([across], float), np.array([own], float), r, H)
+    for own in ((0, 0, 0), (1, 0, 0)):
+        beyond, of = go((2, 0, 0), own)
+        assert np.allclose(beyond[:, :2], 0) and 1.9*H < beyond[:, 2].max() < 3.1*H and (of == 0).all()
+    half = np.radians(31)                                                         # 60 degrees and a little noise
+    assert len(go((1.7*np.sin(half), 0, 1.7*np.cos(half)), (0, 0, 1))[0]) == 0
+
+
+@pytest.mark.parametrize("angle", [30, 45, 55])
+def test_the_blunt_end_of_a_wedge_gets_a_little_more(angle):
+    """A triangle on the round end of a wedge spans up to 40 degrees of it and cuts off more than one on a
+    flat wall does: 0.2 mm instead of 0.1 on the GE bracket. `ends` makes up for that, and only there."""
+    (x, y, z), lo = grid((10, 6, 14))
+    a, t, ends = np.radians(angle), 2.0, 0.3
+    def thinnest(phi, **more):
+        new = np.maximum(thicken(phi, H, lo, t, envelope=-x, **more)[0], -x)            # the design space ends at x = 0
+        walls = find_walls(new, H, lo, 1.3*t)
+        return walls[np.abs(walls.middle[:, 2]) < 4].thickness.min()
+    wedge, flat = np.maximum(x*np.cos(a) + z*np.sin(a), -9 - x), np.maximum(x - 1, -9 - x)
+    assert thinnest(wedge) < t + 0.3*H and thinnest(wedge, ends=ends) > t + ends - 0.2*H         # a slanted end is only accurate to that
+    assert np.isclose(thinnest(flat, ends=ends), thinnest(flat))
+
+
+def test_mending_stays_where_it_is_needed():
+    """One spot of a large wall of 1.5 mm is to become 1.8 mm thick. The rest of the wall is thinner than
+    that too, but nobody asked for it to grow."""
+    (x, y, z), lo = grid((8, 16, 16))
+    wall = DesignField(Field(np.abs(x) - 0.75, lo, H), np.ones(x.shape, bool), 0.5, wall=1.5, gap=3.0, envelope=np.full(x.shape, -9.0))
+    new = touch_up(wall, [[0, 0, 0]], [], 0.3).field
+    grown = new.values < wall.field.values - 0.02
+    assert 1.75 < 2*np.interp(0, new(np.c_[np.linspace(0, 2, 200), np.zeros((200, 2))]), np.linspace(0, 2, 200)) < 2.0
+    assert 1.0 < np.hypot(y, z)[grown].max() < 4.0
 
 
 def test_near_change_misses_nothing():
