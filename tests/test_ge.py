@@ -3,7 +3,7 @@ The GE bracket through the package, against Phase 10's own code on the same mesh
 
 The geometry is licensed and not in the repository, so these tests only run on a computer that has it:
 
-    pytest -m slow tests/test_ge.py          (2 minutes, 6 GB)
+    pytest -m slow tests/test_ge.py          (1 minute, 6 GB)
 
 The reference numbers were computed with phase10-printability/ge_joint.py (setup and stress_pnorm, its
 solver at a tolerance of 1e-10) for the stored design ge_jk1_rho.npy.
@@ -16,15 +16,20 @@ import pytest
 from scipy.spatial import cKDTree
 from validate_566 import rbe3_moment_z
 
+from caldera.element import precompute_3d_fast
 from caldera.filters import DesignChain, PDEFilter
 from caldera.geometry import load_geometry
+from caldera.loads import spread_load
 from caldera.model import build_model
 from caldera.problem import load_problem
 from caldera.responses import Responses
+from caldera.solver import make_solver
 
 ROOT = Path(__file__).parents[1]
 MESH, DESIGN = ROOT/"phase8-ge-benchmark"/"ge_envelope_ref1.msh", ROOT/"phase10-printability"/"ge_jk1_rho.npy"
-pytestmark = [pytest.mark.slow, pytest.mark.skipif(not (MESH.exists() and DESIGN.exists()), reason="needs the licensed GE data")]
+WINNER = ROOT/"phase8-ge-benchmark"/"data"/"566.vtk"
+pytestmark = [pytest.mark.slow, pytest.mark.skipif(not (MESH.exists() and DESIGN.exists() and WINNER.exists()), reason="needs the licensed GE data")]
+LBF = 4.4482216152605
 
 
 @pytest.fixture(scope="module")
@@ -54,7 +59,7 @@ def test_phase_10s_inputs_give_phase_10s_numbers(ge):
     far, joint = np.where(free & (d_bolt > 10))[0], np.where(free & (d_bolt <= 10))[0]
     assert (len(far), len(joint), keep.sum()) == (222558, 101343, 66767)
     F = m.F.copy()
-    F[:, 3] = rbe3_moment_z(X, pin, 3*len(X), 5000*4.4482216152605*25.4)
+    F[:, 3] = rbe3_moment_z(X, pin, 3*len(X), 5000*LBF*25.4)
     theirs = replace(m, F=F, keep=keep, fixed=np.unique(3*bolt[:, None] + np.arange(3)), measured=np.r_[far, joint],
                      weight=np.r_[np.ones(len(far)), np.full(len(joint), 706/600)])
 
@@ -88,3 +93,30 @@ def test_the_problem_file_differs_in_ways_that_are_known(ge):
     e, _ = evaluate(m, pde, lock=True)
     assert np.isclose(e.info["mass"], 257.87, atol=0.02)
     assert np.allclose(list(e.info["peak"].values()), [680.2, 687.3, 655.8, 650.9], atol=0.5)
+
+
+def test_the_winning_bracket_moves_as_in_optistruct():
+    """SimJEB publishes OptiStruct's displacements for the winner of the GE challenge (design 566). Phase 8
+    matched three load cases and missed the torsion by 1.93%, because of the stray moment in its load."""
+    import csv
+    import meshio
+    mesh = meshio.read(WINNER)
+    with open(WINNER.with_suffix(".csv"), newline="") as f:
+        rows = csv.reader(f)
+        head = next(rows)
+        table = np.array([[float(q or "nan") for q in row] for row in rows])
+    column = {name: table[:, i] for i, name in enumerate(head) if name.endswith("disp") or name == "surf"}
+    X = mesh.points
+    KE, V, edof, T = precompute_3d_fast(X, mesh.cells_dict["tetra"], 113.8e3, 0.342)
+    bolt, pin, n = np.where(column["surf"] == 2)[0], np.where(column["surf"] == 3)[0], 3*len(X)
+    a = np.radians(42)
+    loads = dict(ver=dict(force=(0, 0, 8000*LBF)), hor=dict(force=(-8500*LBF, 0, 0)),
+                 dia=dict(force=(-9500*LBF*np.sin(a), 0, 9500*LBF*np.cos(a))), tor=dict(moment=(0, 0, 5000*LBF*25.4)))
+    solver = make_solver(KE, edof, n, (3*bolt[:, None] + np.arange(3)).ravel(), X)
+    solver.factor(np.ones(len(T)))
+    U = solver.solve(np.column_stack([spread_load(X, pin, n, **q) for q in loads.values()]))
+    for name, u in zip(loads, U.T):
+        theirs = np.stack([column[f"{name}_{k}disp"] for k in "xyz"], axis=1).ravel()
+        error = np.linalg.norm(u - theirs)/np.linalg.norm(theirs)
+        print(f"{name}: {100*error:.5f}%")
+        assert error < 5e-6
