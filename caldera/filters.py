@@ -72,7 +72,11 @@ class PDEFilter:
     def backward(self, g):
         """Gradient with respect to rho_t -> gradient with respect to rho. The same
         chain read backwards, each matrix transposed:  T^T A^-1 P^T g."""
-        return self.T.T @ self.A.solve(self.P.T @ g)
+        return self.backward_nodal(self.P.T @ g)
+
+    def backward_nodal(self, g):
+        """Gradient with respect to the nodal values -> gradient with respect to rho."""
+        return self.T.T @ self.A.solve(g)
 
 
 class Projection:
@@ -98,6 +102,11 @@ class Projection:
         b, n = self.beta, self.eta
         denom = np.tanh(b*n) + np.tanh(b*(1 - n))
         return b*(1 - np.tanh(b*(rt - n))**2)/denom
+
+    def curvature(self, rt):
+        """d^2 rho_b / d rho_t^2."""
+        t = np.tanh(self.beta*(rt - self.eta))
+        return -2*self.beta*t*self.grad(rt)
 
     def backward(self, rt, g):
         """Chain d(.)/d rho_b back to d(.)/d rho_t."""

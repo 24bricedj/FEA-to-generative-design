@@ -29,7 +29,7 @@ from .geometry import load_geometry
 from .mesh import MeshError
 from .model import E_MIN, build_model, check_targets
 from .optimize import fingerprint, optimize
-from .overhang import STEEP, hanging, least_support
+from .overhang import STEEP, hanging, islands, least_support
 from .part import LOOK, PartError, adopt, make_part, read_stl, wanted_gap, write_stl
 from .problem import ProblemError, load_problem
 from .regions import RegionError
@@ -80,6 +80,7 @@ class Lessons:
     compliance: dict = field(default_factory=dict)       # load case -> factor on its limit
     displacement: dict = field(default_factory=dict)     # number of the limit -> factor on it
     volume: float = 1.0
+    overhang: float = 1.0
 
     @classmethod
     def none(cls, model):
@@ -112,7 +113,7 @@ def hot_spots(X, checked, spacing, least=0.5):
     return out
 
 
-def learn(model, design, checks, old, compliance=None, displacement=None, volume=None, whole=(), spare=SPARE):
+def learn(model, design, checks, old, compliance=None, displacement=None, volume=None, overhang=None, whole=(), spare=SPARE):
     """Compare one design with its finished part, and add what that teaches to `old`.
 
     Stress: near every checked place, true stress / computed stress, clipped to 1 to 2 and never
@@ -127,9 +128,9 @@ def learn(model, design, checks, old, compliance=None, displacement=None, volume
     Corners get sharper while the optimizer reacts to their correction. So a place that had one
     and is still over its limit gets what was missing twice.
 
-    Compliance, displacement, volume: computed / true, as a factor on the limit."""
+    Compliance, displacement, volume, overhang: computed / true, as a factor on the limit."""
     c = model.problem.constraints
-    new = Lessons(old.known.copy(), old.usual.copy(), dict(old.compliance), dict(old.displacement), old.volume)
+    new = Lessons(old.known.copy(), old.usual.copy(), dict(old.compliance), dict(old.displacement), old.volume, old.overhang)
     hot = [k for k in checks if k.limit and k.upper > 0.6*k.limit and len(k.levels) > 2]
     if c.max_stress and hot:
         s, reach = computed_stress(model, design), 1.5*model.mesh.size
@@ -161,6 +162,8 @@ def learn(model, design, checks, old, compliance=None, displacement=None, volume
         new.displacement[j] = min(f, old.displacement.get(j, 1.0))
     if volume and (c.max_volume or c.volume_fraction):
         new.volume = min(old.volume, design.info["volume"]/volume)
+    if overhang and c.max_overhang:
+        new.overhang = min(old.overhang, design.info["overhang"]/overhang*spare)
     return new
 
 
@@ -188,6 +191,7 @@ def next_try(model, tries, final):
             t = other if better(t.row, other.row) else t
     v, spare = t.checked, SPARE**(2 if final else len(tries))
     lessons = learn(model, t.design, [] if final else v.checks, t.lessons, v.compliance, v.displacement, t.part.checks["volume"],
+                    overhang=next((found for name, found, _, met in v.limits if name.startswith("max_overhang") and not met), None),
                     whole=[] if final else hot_spots(t.part.nodes, v, model.mesh.size), spare=spare)
     missed = max([max(value/limit, 1.0) for name, value, limit, met in v.limits if name.startswith("max_stress") and not met], default=None)
     if final and missed:
@@ -201,7 +205,8 @@ def taught(model, lessons):
     c = model.problem.constraints
     tight = replace(c, max_compliance={k: v*lessons.compliance.get(k, 1.0) for k, v in c.max_compliance.items()},
                     max_displacement=[replace(d, limit=d.limit*lessons.displacement.get(j, 1.0)) for j, d in enumerate(c.max_displacement)],
-                    max_volume=c.max_volume and c.max_volume*lessons.volume, volume_fraction=c.volume_fraction and c.volume_fraction*lessons.volume)
+                    max_volume=c.max_volume and c.max_volume*lessons.volume, volume_fraction=c.volume_fraction and c.volume_fraction*lessons.volume,
+                    max_overhang=c.max_overhang and c.max_overhang*lessons.overhang)
     new = replace(model, problem=replace(model.problem, constraints=tight), kappa=lessons.kappa if c.max_stress else None)
     new.__dict__.update({k: model.__dict__[k] for k in ("solver", "stress") if k in model.__dict__})        # the mesh is the same
     return new
@@ -409,7 +414,8 @@ def summary(r):
     p, v, man = r.problem, r.checked, r.problem.manufacturing
     best, least = least_support(r.part.vertices, r.part.triangles)
     support = dict(flatter_than=STEEP, least_mm2=least, least_along=best, build_direction=man.build_direction,
-                   area_mm2=None if man.build_direction is None else hanging(r.part.vertices, r.part.triangles, [man.build_direction])[0])
+                   area_mm2=None if man.build_direction is None else hanging(r.part.vertices, r.part.triangles, [man.build_direction])[0],
+                   starts_in_air=islands(r.part.nodes, r.part.tets, best if man.build_direction is None else man.build_direction))
     out = dict(name=p.name, caldera=__version__, created=datetime.now().isoformat(timespec="seconds"), problem_file=p.source.name, ok=r.ok,
                preview=r.preview, verified=v is not None, mass_g=r.part.mass, volume_mm3=r.part.checks["volume"],
                design_space_g=float(r.model.V.sum()*p.material.density), seconds=round(r.seconds, 1),

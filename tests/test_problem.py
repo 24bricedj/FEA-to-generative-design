@@ -132,3 +132,11 @@ def test_displacement_and_combined_limits():
     assert c.max_compliance == {"up": 2000}
     d = c.max_displacement[0]
     assert (d.region, d.case, d.limit) == ("pin", "up", pytest.approx(0.508)) and np.allclose(d.direction, [0, 1, 0])
+
+
+def test_a_limit_on_overhangs_needs_a_build_direction():
+    limits = {"max_stress": 600, "max_overhang": "5 cm^2"}
+    p = load_problem(variant(constraints=limits, manufacturing={"build_direction": "-z"}))
+    assert p.constraints.max_overhang == pytest.approx(500) and np.allclose(p.manufacturing.build_direction, [0, 0, -1])
+    with pytest.raises(ProblemError, match="max_overhang.*build_direction"):
+        load_problem(variant(constraints=limits, manufacturing={}))

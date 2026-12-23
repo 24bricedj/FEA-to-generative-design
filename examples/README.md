@@ -123,6 +123,8 @@ constraints:
     - {region: hub, limit: 0.15, case: cornering, direction: y}       # case and direction are optional
   max_compliance: {lift: 5000}           # N mm, per load case or one number for all
   max_mass: 120 g                        # also max_volume, or volume_fraction: 0.3
+  max_overhang: 10 cm^2                  # undersides that a printer has to support, see manufacturing
+manufacturing: {build_direction: z}      # max_overhang needs it
 ```
 
 A displacement limit applies to the mean displacement of the region.
@@ -162,9 +164,11 @@ manufacturing: {min_wall: 1.5, min_gap: 3}
 Walls and rods below `min_wall` are thickened, holes and gaps below `min_gap` are closed. Without `min_gap` it is twice
 `min_wall`.
 
-Overhangs are not limited yet, only measured. The report says how much of the surface is an underside flatter than 45
-degrees, which a printer has to support, and which build direction has the least of it. To measure along a direction of
-your own, add `build_direction: z` (or `-x`, or `[0, 1, 1]`).
+The report says how much of the surface is an underside flatter than 45 degrees, which a printer has to support, and
+which build direction has the least of it. To choose the direction yourself, add `build_direction: z` (or `-x`, or
+`[0, 1, 1]`). With `constraints: {max_overhang: 10 cm^2}` the optimizer keeps that area below a limit, for some extra
+weight. The solid zones count too, so a limit near zero may not be possible. Only the slope of a surface is limited. A
+tip that points down is steep enough, but it starts in mid-air and still needs a support, so the report counts those.
 
 `min_gap` also rounds inside corners: their radius is at least half of it. A larger one lowers stress peaks for almost no
 weight. On the engine mount, 6 mm instead of 3 lowered the peak of the first round by 5% and added 0.1 g.

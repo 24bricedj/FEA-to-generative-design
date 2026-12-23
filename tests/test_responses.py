@@ -119,3 +119,14 @@ def test_adds_up_to_phase10s_combined_stress_measure():
     pn_old, dpn_old, *_ = stress_pnorm(old, rho, Locked(4.0))
     assert np.isclose(total, pn_old, rtol=1e-9)
     assert np.allclose(combined, dpn_old, rtol=1e-6, atol=1e-9*np.abs(dpn_old).max())
+
+
+def test_the_overhang_limit_and_its_gradient():
+    """The only response that sees the filtered density itself, and not the projected one."""
+    r = responses("mass", {"max_stress": 200, "max_overhang": 100}, manufacturing={"build_direction": "z"})
+    rho, d = design(r, 2)
+    e = r.evaluate(rho)
+    i = e.names.index("overhang")
+    assert np.isclose(e.f[i], e.info["overhang"]/100 - 1) and e.info["overhang"] > 0
+    # a random density is nearly flat, and there |grad phi| bends within a small step
+    assert np.isclose(e.df[i] @ d, directional_fd(lambda x: r.evaluate(x, gradients=False).f[i], rho, d, h=1e-5), rtol=1e-6)

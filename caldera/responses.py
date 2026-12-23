@@ -12,6 +12,7 @@ gives its whole gradient for one extra linear solve:
     compliance      0                        F, so lam = u and no extra solve is needed
     displacement    0                        L, a unit force spread over the region
     stress p-norm   w q rho^(q-1) vm         see stress.py
+    overhang        (none: it depends on the filtered density at the nodes, see overhang.py)
 
 All cases share one factorization, and all adjoint loads go into one solve. Then the
 design chain carries every gradient back from rho_b to the design variable.
@@ -22,6 +23,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .model import E_MIN, displacement_load
+from .overhang import Undersides
 
 
 @dataclass
@@ -56,6 +58,7 @@ class Responses:
         # one row per displacement limit: the three load vectors that average x, y and z
         self.L = [np.column_stack([displacement_load(X, model.regions[d.region], e) for e in np.eye(3)])
                   for d in c.max_displacement]
+        self.under = Undersides(X, model.tets, p.manufacturing.build_direction) if c.max_overhang else None
         if p.objective == "compliance":                 # measured against the solid part
             model.solver.factor(np.ones(len(model.V)))
             self.c_solid = np.einsum("ij,ij->j", model.F, model.solver.solve(model.F))
@@ -113,6 +116,13 @@ class Responses:
                     direct.append(np.zeros(len(rb)))
                     loads.append((len(f) - 1, i, 1/d.limit, L @ way))
 
+        if self.under:
+            inside, outside, dphi = self.under.areas(self.chain.filt.nodal(rho))
+            info["overhang"] = inside + outside
+            names.append("overhang")
+            f.append(info["overhang"]/c.max_overhang - 1)
+            direct.append(np.zeros(len(rb)))
+
         f0 = volume/self.total if p.objective == "mass" else float(np.mean(compliance/self.c_solid))
         if not gradients:
             return Evaluation(float(f0), None, names, np.array(f), None, rb, info)
@@ -123,6 +133,8 @@ class Responses:
 
         d0 = m.V/self.total if p.objective == "mass" else np.mean([d/c0 for d, c0 in zip(dcomp, self.c_solid)], axis=0)
         back = self.chain.backward(rt, np.column_stack([d0] + direct))
+        if self.under:
+            back[:, 1 + names.index("overhang")] = self.chain.filt.backward_nodal(dphi)/c.max_overhang
         return Evaluation(float(f0), back[:, 0], names, np.array(f), back[:, 1:].T, rb, info)
 
     def _stress(self, rb, U, info, names, f, direct, loads, gradients):

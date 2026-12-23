@@ -42,6 +42,7 @@ UNITS = {
                "psi": LBF/IN**2, "ksi": 1e3*LBF/IN**2, "Msi": 1e6*LBF/IN**2},
     "density": {"g/mm^3": 1, "g/cm^3": 1e-3, "g/cc": 1e-3, "kg/m^3": 1e-6, "lb/in^3": LB/IN**3},
     "mass": {"g": 1, "kg": 1e3, "mg": 1e-3, "lb": LB, "oz": LB/16},
+    "area": {"mm^2": 1, "cm^2": 100, "m^2": 1e6, "in^2": IN**2},
     "volume": {"mm^3": 1, "cm^3": 1e3, "cc": 1e3, "m^3": 1e9, "in^3": IN**3},
 }
 UNITS["moment"] = {f"{f}*{d}": a*b for f, a in UNITS["force"].items() for d, b in UNITS["length"].items()}
@@ -154,6 +155,7 @@ class Constraints:
     volume_fraction: float = None      # of the whole design space
     max_compliance: dict = field(default_factory=dict)       # load case -> N mm
     max_displacement: list = field(default_factory=list)     # [DisplacementLimit]
+    max_overhang: float = None         # mm^2 of undersides that need support in the build direction (overhang.py)
 
 
 @dataclass
@@ -294,6 +296,7 @@ class _Reader:
                 raise ProblemError(f"units.{kind}: {name!r} is not a unit of {kind} that I know{_hint(name, UNITS[kind])}")
             self.unit[kind] = factor
         self.unit["moment"] = self.unit["energy"] = self.unit["force"]*self.unit["length"]
+        self.unit["area"] = self.unit["length"]**2
         self.unit["volume"] = self.unit["length"]**3
 
     def geometry(self):
@@ -423,7 +426,7 @@ class _Reader:
 
     def constraints(self, material):
         c = _table(self.raw.get("constraints") or {}, "constraints", (),
-                   ("max_stress", "max_mass", "max_volume", "volume_fraction", "max_compliance", "max_displacement"))
+                   ("max_stress", "max_mass", "max_volume", "volume_fraction", "max_compliance", "max_displacement", "max_overhang"))
         out, w = Constraints(), "constraints."
         if "max_stress" in c:
             out.max_stress = self.pos(c["max_stress"], "stress", w + "max_stress")
@@ -439,6 +442,8 @@ class _Reader:
             out.volume_fraction = float(c["volume_fraction"])
             if not 0 < out.volume_fraction < 1:
                 raise ProblemError(f"constraints.volume_fraction must be between 0 and 1, got {out.volume_fraction:g}")
+        if "max_overhang" in c:
+            out.max_overhang = self.pos(c["max_overhang"], "area", w + "max_overhang")
         if "max_compliance" in c:
             v = c["max_compliance"]
             v = v if isinstance(v, dict) else {name: v for name in self.cases}
@@ -514,6 +519,8 @@ class _Reader:
             self.pos(m["min_wall"], "length", "manufacturing.min_wall") if "min_wall" in m else None,
             self.pos(m["min_gap"], "length", "manufacturing.min_gap") if "min_gap" in m else None,
             self.axis(m["build_direction"], "manufacturing.build_direction") if "build_direction" in m else None)
+        if c.max_overhang and manufacturing.build_direction is None:
+            raise ProblemError("constraints.max_overhang needs manufacturing.build_direction, for example build_direction: z")
         void = [self.zone(z, f"void[{i}]") for i, z in enumerate(self.raw.get("void") or [])]
         if geometry.file.suffix.lower() in CAD:            # shapes can be cut out exactly, before there is a mesh
             shape = [bool(z.selector) and is_shape(z.selector) for z in void]

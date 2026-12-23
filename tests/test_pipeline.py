@@ -203,6 +203,16 @@ def test_which_of_two_rounds_is_better():
     assert better(row(False, 0.10, 70), row(False, 0.02, 90))
 
 
+def test_a_missed_overhang_limit_is_tightened_for_the_next_round():
+    """The coarse field promised 100 mm^2 and the finished part has 125. So next time it aims for 80 of 100."""
+    m = model(constraints={"max_stress": 14, "max_overhang": 100}, manufacturing={"build_direction": "z"})
+    design = SimpleNamespace(info=dict(overhang=100.0))
+    lessons = learn(m, design, [], Lessons.none(m), overhang=125.0)
+    assert np.isclose(taught(m, lessons).problem.constraints.max_overhang, 80*SPARE)
+    assert np.isclose(learn(m, design, [], lessons, overhang=90.0).overhang, lessons.overhang)       # never taken back
+    assert m.problem.constraints.max_overhang == 100
+
+
 def test_printable_means_every_single_check():
     good = dict(watertight=True, bodies=1, cavities=0, degenerate=0, holes=3, cad_holes=1, thinnest_wall=1.6, narrowest_gap=3.2,
                 thinnest_cad_wall=None, regions={"bolts": 1.0, "pin": 0.995})

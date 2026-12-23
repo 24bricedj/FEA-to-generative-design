@@ -18,7 +18,7 @@ import numpy as np
 from . import __version__
 from .loads import triangle_areas
 from .model import may_read
-from .overhang import STEEP, hanging, least_support
+from .overhang import STEEP, hanging, islands, least_support
 
 # one blue for all quantities (dark = more); green, amber and red only for verdicts
 RAMP = ["#cce3fd", "#9cc8fa", "#66a8f4", "#338ced", "#1a68c0", "#0e3d7e"]
@@ -303,8 +303,14 @@ def _limits(r):
             f"estimated error of the mesh ({100*r.checked.stiffness_error:.1f}%).</p>" + table(["Limit", "Allowed", "Found", "Used"], rows, (1, 2, 3)) + "</section>")
 
 
+def _overhang_note(r):
+    if r.problem.constraints.max_overhang:
+        return ""
+    return " The problem file sets no limit on overhangs (constraints.max_overhang), so they are only measured."
+
+
 def _support(r):
-    """What a printer has to support, as (question, answer). It is measured only: no limit applies to it."""
+    """What a printer has to support, as rows (question, answer)."""
     X, F, way = r.part.vertices, r.part.triangles, r.problem.manufacturing.build_direction
     whole = triangle_areas(X, F).sum()
 
@@ -317,9 +323,11 @@ def _support(r):
         return "along " + (name if np.abs(u[axis]) > 1 - 1e-6 else "(" + ", ".join(f"{q:.2f}" for q in u) + ")")
     best, least = least_support(X, F)
     name = f"undersides flatter than {STEEP:g}°, which need support"
+    tips = islands(r.part.nodes, r.part.tets, best if way is None else way)
+    row = (f"places that start in mid-air, printed {along(best if way is None else way)}", f"{tips}, which need support too" if tips else "none")
     if way is None:
-        return name, f"{size(least)}, printed {along(best)}, the best of 500 directions"
-    return f"{name}, printed {along(way)}", f"{size(hanging(X, F, [way])[0])}. Least: {size(least)} {along(best)}"
+        return [(name, f"{size(least)}, printed {along(best)}, the best of 500 directions"), row]
+    return [(f"{name}, printed {along(way)}", f"{size(hanging(X, F, [way])[0])}. Least: {size(least)} {along(best)}"), row]
 
 
 def _printing(r):
@@ -333,9 +341,9 @@ def _printing(r):
                      + (f", the optimizer opened {made} more" if made > 0 else f", {-made} of them lost the material around them" if made < 0 else "")))
     if c["thinnest_cad_wall"] and man.min_wall and c["thinnest_cad_wall"] < man.min_wall:
         rows.append((f"<span>{mark('warn')}the geometry file has a thinner wall</span>", f"{c['thinnest_cad_wall']:.2f} mm, both sides given"))
-    rows.append(_support(r))
+    rows += _support(r)
     rows.append(("size", " x ".join(num(s) for s in c["size"]) + f" mm, {c['triangles']:,} triangles"))
-    return ("<section><h2>Can it be printed?</h2><p class=dim>Measured on the triangles in part.stl. The optimizer does not avoid overhangs yet, so the last lines are for your information.</p>"
+    return ("<section><h2>Can it be printed?</h2><p class=dim>Measured on the triangles in part.stl." + _overhang_note(r) + "</p>"
             + table(["Check", "Found"], rows) + "</section>")
 
 

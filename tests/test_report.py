@@ -35,10 +35,17 @@ def test_the_report_says_what_the_printer_has_to_support():
     from caldera.report import _support
     X, T = box_mesh((6, 6, 5), (30, 30, 25))
     c = X[T].mean(axis=1)
-    F = boundary_faces(T[(c[:, 2] > 20) | (np.abs(c[:, :2] - 15) < 5).all(axis=1)])[0]
-    part = SimpleNamespace(vertices=X, triangles=F)
+    T = T[(c[:, 2] > 20) | (np.abs(c[:, :2] - 15) < 5).all(axis=1)]
+    part = SimpleNamespace(vertices=X, triangles=boundary_faces(T)[0], nodes=X, tets=T)
     row = lambda way: _support(SimpleNamespace(part=part, problem=SimpleNamespace(manufacturing=SimpleNamespace(build_direction=way))))
-    name, found = row(np.array([0.0, 0, 1]))
+    (name, found), (air, places) = row(np.array([0.0, 0, 1]))
     assert "45" in name and "along z" in name and found.startswith("8.00 cm") and "none along -z" in found
-    name, found = row(None)
-    assert "along" not in name and "none, printed along -z" in found
+    assert "mid-air" in air and "along z" in air and places == "none"
+    (name, found), (air, places) = row(None)
+    assert "along" not in name and "none, printed along -z" in found and "along -z" in air
+
+
+def test_the_report_only_calls_overhangs_unlimited_when_they_are():
+    from caldera.report import _overhang_note
+    note = lambda limit: _overhang_note(SimpleNamespace(problem=SimpleNamespace(constraints=SimpleNamespace(max_overhang=limit))))
+    assert "max_overhang" in note(None) and "no limit" in note(None) and note(500.0) == ""

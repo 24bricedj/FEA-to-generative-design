@@ -9,6 +9,7 @@ from caldera.element import von_mises
 from caldera.filters import DesignChain, PDEFilter
 from caldera.model import build_model
 from caldera.optimize import optimize, start_design
+from caldera.overhang import Undersides
 from caldera.problem import load_problem
 from caldera.responses import Responses
 from test_model import BEAM
@@ -126,3 +127,15 @@ def test_quick_mode_is_shorter():
     full, quick = (optimize(model(constraints={"max_stress": 14}), quick=q, log=quiet) for q in (False, True))
     assert len(quick.history) < 0.5*len(full.history)
     assert np.isclose(quick.info["mass"], full.info["mass"], rtol=0.15)
+
+
+def test_a_limit_on_overhangs_is_kept():
+    """The stiffest plate, printed standing up. Half of the undersides that need support go away
+    for a few percent of its stiffness."""
+    free = model(objective="compliance", constraints={"volume_fraction": 0.4})
+    a = optimize(free, log=quiet)
+    area = sum(Undersides(free.nodes, free.tets, np.array([0, 0, 1.0])).areas(a.nodal)[:2])
+    b = optimize(model(objective="compliance", constraints={"volume_fraction": 0.4, "max_overhang": 0.5*area},
+                       manufacturing={"build_direction": "z"}), log=quiet)
+    assert area > 40 and b.info["overhang"] <= 1.01*0.5*area
+    assert a.info["compliance"]["down"] < b.info["compliance"]["down"] < 1.25*a.info["compliance"]["down"]

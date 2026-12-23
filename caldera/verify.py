@@ -39,6 +39,7 @@ from .element import add_midpoints, fix_orientation, iso_D_3d, mises, precompute
 from .loads import free_motions
 from .mesh import boundary_faces
 from .model import average_displacement, may_read, near, supports_and_loads
+from .overhang import hanging
 from .problem import ProblemError
 from .regions import Region
 from .solver import NestedSolver, have_pardiso, make_solver
@@ -476,11 +477,11 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=60, log=
                      displacement=moved, stiffness_error=part.stiffness_error, linear_error=part.linear_error, size=s,
                      stress={n: part.stress[:, i] for i, n in enumerate(cases)}, U=part.U, places=len(done), notes=notes,
                      allowed=np.where(ok, np.array([problem.constraints.max_stress or np.nan] + [j.max_stress for j in joints])[joint + 1], np.nan))
-    v.limits = _limits(problem, v, float(part.V.sum()), share)
+    v.limits = _limits(problem, v, float(part.V.sum()), share, X, T)
     return v
 
 
-def _limits(problem, v, volume, share):
+def _limits(problem, v, volume, share, X, T):
     """Every limit of the problem against the finished part."""
     c, rho, rows = problem.constraints, problem.material.density, []
     if c.max_stress:
@@ -497,6 +498,9 @@ def _limits(problem, v, volume, share):
     for d, u in zip(c.max_displacement, v.displacement):
         worst = max(u.values())*share
         rows.append((f"max_displacement {d.region} (mm)", worst, d.limit, worst <= d.limit))
+    if c.max_overhang:
+        area = hanging(X, boundary_faces(T)[0], [problem.manufacturing.build_direction])[0]
+        rows.append(("max_overhang (mm²)", area, c.max_overhang, area <= c.max_overhang))
     return [(n, float(a), float(b), bool(k)) for n, a, b, k in rows]
 
 
