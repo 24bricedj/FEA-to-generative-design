@@ -148,7 +148,7 @@ def learn(model, design, checks, old, compliance=None, displacement=None, volume
             had = np.nan_to_num(old.known[i, here], nan=0.0).max()
             if share > 1 and 0 < had < r:                             # corrected before, and still over the limit
                 r *= r/had
-            r = float(np.clip(r, 1, 2)) if r > 1.0001 else 1.0
+            r = round(float(np.clip(r, 1, 2)), 6)                     # rounded, so that a run that goes on finds its later rounds
             new.known[i, here] = np.fmax(new.known[i, here], r)
             ratios[i].append(r)
         new.usual = np.array([max(np.median(r), 1.0) if r else u for r, u in zip(ratios, old.usual)])

@@ -93,6 +93,21 @@ def test_corners_nobody_checked_are_learned_from_the_whole_part(designed):
     assert np.isclose(k[0, np.linalg.norm(P - corner, axis=1).argmin()], 1.2*1.1/SPARE)
 
 
+def test_an_interrupted_run_recognizes_its_later_rounds(designed, monkeypatch):
+    """The lessons are computed again when a run goes on, and the last digits of a solution depend
+    on how many processors share the work. The later rounds must still be found."""
+    from caldera import pipeline
+    m, d = designed
+    s, P = seen(m, d), m.mesh.centroids[m.measured]
+    checks = [check(P[j], f*s[j]) for j, f in zip(np.argsort(-s)[:200:20], np.linspace(1.05, 1.5, 10))]
+    keys, noise = set(), np.random.default_rng(0)
+    for size in (0, 1e-12, 1e-12):
+        with monkeypatch.context() as mp:
+            mp.setattr(pipeline, "computed_stress", lambda *a: s[None]*(1 + size*noise.standard_normal(len(s))))
+            keys.add(pipeline._key(taught(m, learn(m, d, checks, Lessons.none(m)))))
+    assert len(keys) == 1
+
+
 def test_a_bound_from_two_meshes_teaches_nothing(designed):
     """It lies up to 40% above the truth, because it only has to rule a place out."""
     m, d = designed
