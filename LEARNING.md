@@ -26,6 +26,7 @@ module says which function comes from which phase.
 | 13 | A normal at a node | |
 | 14 | Curved triangles | |
 | 15 | Learning from the finished part | it decides how many rounds a design needs |
+| 16 | Overhangs of a density field | it is how a property of a surface becomes a constraint before there is a surface |
 
 ---
 
@@ -311,3 +312,27 @@ were dropped as soon as its corner is gone?
 
 **Where.** `caldera/pipeline.py`: `learn`, `next_try`. Tests: `test_a_corner_that_was_corrected_and_still_misses_gets_the_shortfall_twice`,
 `test_a_correction_is_remembered_and_never_shrinks`.
+
+## 16. Overhangs of a density field
+
+**What it does.** A printer has to support every underside that lies flatter than 45 degrees. On the finished part that is a sum over
+triangles (`hanging`). The optimizer has no triangles, only the filtered density phi, and its surface is the contour phi = 1/2. The area
+of the undersides is then an integral over the volume, which has a gradient like any other response.
+
+**Derive.**
+1. In one dimension phi(x) rises from 0 to 1 somewhere. Show that the integral of `H'(phi) |phi'| dx` is 1, no matter how phi rises. What
+   does that give for a flat layer in 3D?
+2. The coarea formula says: the integral of `f |grad phi|` over a volume is the integral over t of the integral of f over the contour
+   phi = t. Use it to say what the integral of `chi H'(phi) |grad phi|` over the volume really is.
+3. b is the build direction and `n = grad phi/|grad phi|`. Why is n.b the cosine of the angle between an underside and the plate, and
+   why does a top side never count?
+4. The gradient needs the derivative of `s(g) = |g| chi(c)` with `g = grad phi` and `c = g.b/|g|`. Derive it.
+5. Which share of a ball's surface needs support?
+
+**Hint.** For 1, substitute t = phi(x). For 4, check the result with Euler's rule: s(2g) = 2 s(g), so `g . ds/dg = s`.
+
+**Think about.** The optimizer could turn a flat underside into a row of teeth that point down. What would this integral say about it, and
+what would a printer say? `islands` counts such places. How would you find them if you raise a plane through the part?
+
+**Where.** `caldera/overhang.py`: `Undersides`, `hanging`, `islands`. Tests: `test_a_ball_of_density_has_the_cap_of_a_sphere`,
+`test_gradient_of_the_area`, `test_a_leg_that_ends_in_the_air_is_found`.

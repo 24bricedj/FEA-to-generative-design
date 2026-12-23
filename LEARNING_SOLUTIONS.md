@@ -407,3 +407,28 @@ The plain rule gives 1.26, the double one `1.26^2/1.20 = 1.32`. Too much costs a
 **Think about.** In layout A the bad corner is corrected, so layout B looks lighter and wins. There the other corner is bad and gets its correction.
 If the first one were dropped now, A would look lighter again, and the rounds would go to and fro forever. With both remembered, the optimizer
 compares the two layouts with their true stresses.
+
+## 16. Overhangs of a density field
+
+**1.** With t = phi(x), `dt = phi' dx`, the integral becomes the integral of H'(t) from 0 to 1, which is H(1) - H(0) = 1. (If phi falls instead,
+`|phi'|` takes care of the sign.) A flat layer of area A in 3D is A such lines side by side, so the volume integral is A.
+
+**2.** With `f = chi H'(phi)`: H'(phi) = H'(t) is constant on a contour, so the volume integral is the integral over t of `H'(t) A(t)`, where A(t)
+is the area with property chi on the contour phi = t. H' integrates to 1, so this is a mean of A(t) over the contours, with most of the weight
+near t = 1/2. It is not exactly the area of the contour 1/2, but close to it as long as the contours next to it look alike.
+
+**3.** phi grows into the material. At an underside the material is above, so grad phi points up. n is the normal of the surface and b that of
+the plate, and the angle between two planes is the angle between their normals. A ceiling has n.b = 1 (0 degrees), a wall n.b = 0 (90 degrees). At a
+top side the material is below, n.b < 0, and chi is 0 there.
+
+**4.** `d|g|/dg = n` and `dc/dg = (b - c n)/|g|`. So `ds/dg = chi n + |g| chi' (b - c n)/|g| = chi n + chi' (b - c n)`. Check:
+`g . ds/dg = |g| (chi + chi' (c - c)) = |g| chi = s`. The first term makes the surface smaller, the second one turns it. At g = 0 the function has a
+kink like |g| itself, so the code uses `sqrt(|g|^2 + small^2)`.
+
+**5.** The surface of a slice of a ball depends only on its height h: 2 pi R h. The part that lies flatter than 45 degrees and faces down has
+`h = R (1 - cos 45)`, so its share is `(1 - cos 45)/2 = 14.6%`, whichever way the ball lies.
+
+**Think about.** The sides of the teeth are steep, so the integral hardly sees them; only their round tips count a little. A printer has to start
+every tooth on nothing. Raise a plane from the plate and look at the solid below it: each piece is born at a lowest point and ends where it grows
+together with an older piece. A piece that is born above the plate is a start in mid-air. How long it stays alone says whether it is a tooth or just a
+rough triangle. (In topology this is called persistence.)
