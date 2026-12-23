@@ -374,3 +374,25 @@ R cos(alpha) (1 + 1/2 sin^2(alpha))  =  R (1 - 3/8 alpha^4 + ...)
 
 The terms with alpha^2 cancel: -1/2 from the cosine and +1/2 from the sine. What is left is `3/8 R alpha^4`, or with alpha about c/(2R), `3 c^4/(128 R^3)`.
 Divided by `c^2/(8R)` that is `3/16 (c/R)^2`: 2% for c = R/3.
+
+## 15. Learning from the finished part
+
+**1.** The right one is the fixed point `rho(k*) = k*`: what the optimizer was told is what the verifier finds. If r does not depend on the
+design, `rho` is constant, and the ratio of round 1 is already the answer.
+
+**2.** With `k_new = rho(k)` the error is `k_new - k* = a (k - k*)`: the factor is a. It converges for `|a| < 1`, slowly if a is near 1.
+
+**3.** In logarithms `k_new = 2 rho(k) - k`, so the error becomes `(2a - 1)(k - k*)`. For a between 0 and 1 this always converges. It is better
+than the plain rule when `|2a - 1| < a`, which means `a > 1/3`, and exact for a = 1/2. In general `k_new = k + w (rho(k) - k)` has the factor
+`1 - w (1 - a)`: w = 1 is the plain rule, w = 2 is this one, and `w = 1/(1 - a)` would be exact.
+
+**4.** For a = 0 the factor is -1. The error changes its sign and never gets smaller. But for a = 0 the plain correction of round 1 is already right,
+so the corner does not miss again, and the rule is only used for corners that do.
+
+**5.** Before its first correction the corner had k = 0, so there are two points of the line: `rho(0) = ln 1.20 = 0.182` and
+`rho(0.182) = ln 1.26 = 0.231`. The slope is `a = (0.231 - 0.182)/0.182 = 0.27`. The fixed point is `0.182/(1 - 0.27) = 0.249`, or kappa = 1.28.
+The plain rule gives 1.26, the double one `1.26^2/1.20 = 1.32`. Too much costs a little weight, too little costs another round.
+
+**Think about.** In layout A the bad corner is corrected, so layout B looks lighter and wins. There the other corner is bad and gets its correction.
+If the first one were dropped now, A would look lighter again, and the rounds would go to and fro forever. With both remembered, the optimizer
+compares the two layouts with their true stresses.

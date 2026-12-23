@@ -25,6 +25,7 @@ module says which function comes from which phase.
 | 12 | How wide is a gap? | |
 | 13 | A normal at a node | |
 | 14 | Curved triangles | |
+| 15 | Learning from the finished part | it decides how many rounds a design needs |
 
 ---
 
@@ -280,3 +281,26 @@ then expand in alpha. The terms with alpha^2 cancel.
 
 **Where.** `caldera/curved.py`: `Curved`. Tests: `test_new_surface_nodes_land_on_the_curved_surface`,
 `test_the_rim_of_a_round_bar_follows_the_circle`. The patches are by Vlachos and others (2001).
+
+## 15. Learning from the finished part
+
+**What it does.** The optimizer reads stress on a coarse mesh. The verifier finds the true stress of the finished part. Their ratio
+at a place, r, becomes that place's `kappa` in the next round, and the optimizer keeps `kappa s` below the limit. But the design
+answers: material moves, a corner gets sharper, and r is not what it was.
+
+**Derive.** Look at one corner. Let `k = ln(kappa)` be the correction it had and `rho(k)` the logarithm of the ratio that is found afterwards.
+1. Which k is the right one? What happens in the first round if r does not depend on the design?
+2. Near the right value k\* let `rho(k) = k* + a (k - k*)`. By what factor does the error `k - k*` shrink per round if the new correction
+   is simply the ratio that was found?
+3. `learn` gives a corner that was corrected and still misses its shortfall twice: `kappa_new = r^2/kappa`. Find the factor for that, and
+   the range of a in which it is better.
+4. Why must this rule not be used for a = 0, and why does that case never reach it?
+5. A corner had r = 1.20 and got kappa = 1.20. In the next round r = 1.26. What is a, and which kappa does it ask for?
+
+**Hint.** Write every rule as `k_new = k + w (rho(k) - k)`. Only w differs.
+
+**Think about.** Corrections are never taken back. Imagine two layouts, each with one bad corner. What would the rounds do if a correction
+were dropped as soon as its corner is gone?
+
+**Where.** `caldera/pipeline.py`: `learn`, `next_try`. Tests: `test_a_corner_that_was_corrected_and_still_misses_gets_the_shortfall_twice`,
+`test_a_correction_is_remembered_and_never_shrinks`.
