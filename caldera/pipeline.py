@@ -1,0 +1,368 @@
+"""
+The whole way in one call: problem file -> results folder.
+
+    check       can any design meet these limits? (seconds)
+    optimize    the lightest or stiffest design on the design mesh
+    part        that design as one clean, closed solid
+    verify      its true peak stress and stiffness
+    learn       where a limit is missed, tell the optimizer by how much, and go again
+    report      the STL, and everything that can be said about it
+
+The optimizer needs hundreds of solutions, so its elements are 1 to 3 mm. They read stress too
+low, and by a different amount in every corner. Making the limit stricter by the worst of these
+errors would cost weight all over the part. So the verifier measures the error at the hot
+places, and the optimizer gets a stricter limit only there. (Phase 10's compute_kappa_spots.py
+did this by hand, for one part.)
+"""
+import hashlib
+import json
+import time
+from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+from scipy.spatial import cKDTree
+
+from . import __version__, store
+from .geometry import load_geometry
+from .mesh import MeshError
+from .model import E_MIN, build_model, check_targets
+from .optimize import fingerprint, optimize
+from .part import PartError, adopt, make_part, read_stl, wanted_gap, write_stl
+from .problem import ProblemError, load_problem
+from .regions import RegionError
+from .solver import SolveError
+from .verify import verify
+
+KNOWN = (ProblemError, MeshError, RegionError, PartError, SolveError)       # errors that explain themselves
+COARSER = 1.6             # preview: element sizes times this, so a quarter of the elements
+SPARE = 0.99              # aim this far below a limit that was missed, or the next round misses it by a hair
+
+
+@dataclass
+class Result:
+    problem: object
+    model: object
+    design: object
+    part: object
+    checked: object                    # Verification; None for a preview
+    rounds: list                       # one dict per round
+    histories: list                    # what the optimizer logged in each round
+    ok: bool                           # every limit is met and every printing check passes
+    folder: Path
+    preview: bool
+    seconds: float
+    notes: list = field(default_factory=list)
+
+
+class Log:
+    """Prints lines and keeps them in a file, with the time since the start."""
+
+    def __init__(self, path, show=print):
+        self.show, self.start = show, time.time()
+        self.file = open(path, "a", encoding="utf-8")
+        self.file.write(f"\n===== {datetime.now():%Y-%m-%d %H:%M}, caldera {__version__}\n")
+
+    def __call__(self, text=""):
+        self.show(text)
+        self.file.write(f"{time.time() - self.start:8.1f} s  {text}\n")
+        self.file.flush()
+
+
+# ------------------------------------------------------------- learning from verified numbers
+@dataclass
+class Lessons:
+    """How far the optimizer's own numbers are off."""
+    known: np.ndarray                  # (cases, measured) true / computed stress where it was checked, else nan
+    usual: np.ndarray                  # (cases,) what to expect everywhere else
+    compliance: dict = field(default_factory=dict)       # load case -> factor on its limit
+    displacement: dict = field(default_factory=dict)     # number of the limit -> factor on it
+    volume: float = 1.0
+
+    @classmethod
+    def none(cls, model):
+        return cls(np.full((len(model.cases), len(model.measured)), np.nan), np.ones(len(model.cases)))
+
+    @property
+    def kappa(self):
+        return np.where(np.isnan(self.known), self.usual[:, None], self.known)
+
+
+def computed_stress(model, design):
+    """What the optimizer itself computes for its design: (cases, measured), scaled to the global limit."""
+    s = model.problem.settings
+    model.solver.factor(E_MIN + (1 - E_MIN)*design.rho_b**s.penalty)
+    U = model.solver.solve(model.F)
+    rho = np.maximum(design.rho_b[model.measured], 1e-6)
+    return np.stack([model.stress.evaluate(rho, U[:, i], model.weight)[1] for i in range(len(model.cases))])
+
+
+def learn(model, design, checks, old, compliance=None, displacement=None, volume=None):
+    """Compare one design with its finished part, and add what that teaches to `old`.
+
+    Stress: near every checked place, true stress / computed stress, clipped to 1 to 2 and never
+    taken back (taking it back lets the design jump to and fro between two layouts). A place
+    that was never checked gets the median of its load case. Places far below the limit teach
+    nothing, because they were only checked roughly.
+
+    Compliance, displacement, volume: computed / true, as a factor on the limit."""
+    c = model.problem.constraints
+    new = Lessons(old.known.copy(), old.usual.copy(), dict(old.compliance), dict(old.displacement), old.volume)
+    hot = [k for k in checks if k.limit and k.upper > 0.6*k.limit]
+    if c.max_stress and hot:
+        s, reach = computed_stress(model, design), 1.5*model.mesh.size
+        solid = np.where(design.rho_b[model.measured] > 0.5)[0]
+        tree = cKDTree(model.mesh.centroids[model.measured[solid]])
+        ratios = [[] for _ in model.cases]
+        for k in hot:
+            i, here = model.cases.index(k.case), solid[tree.query_ball_point(k.x, reach)]
+            if len(here) == 0:
+                d, j = tree.query(k.x)
+                if d > 2*reach:
+                    continue
+                here = solid[[j]]
+            true = k.upper*c.max_stress/k.limit                       # a joint has its own limit
+            r = float(np.clip(true/SPARE/s[i, here].max(), 1, 2)) if true/SPARE > 1.0001*s[i, here].max() else 1.0
+            new.known[i, here] = np.fmax(new.known[i, here], r)
+            ratios[i].append(r)
+        new.usual = np.array([max(np.median(r), 1.0) if r else u for r, u in zip(ratios, old.usual)])
+    for case in c.max_compliance if compliance else ():
+        f = min(1.0, design.info["compliance"][case]/compliance[case])*SPARE
+        new.compliance[case] = min(f, old.compliance.get(case, 1.0))
+    for j, moved in enumerate(displacement or []):
+        f = min(1.0, min(design.info["displacement"][j][case]/u for case, u in moved.items() if u > 0))*SPARE
+        new.displacement[j] = min(f, old.displacement.get(j, 1.0))
+    if volume and (c.max_volume or c.volume_fraction):
+        new.volume = min(old.volume, design.info["volume"]/volume)
+    return new
+
+
+def taught(model, lessons):
+    """The model as the optimizer should see it, with the lessons applied. The problem's own
+    limits stay what they are: the finished part is judged by those."""
+    c = model.problem.constraints
+    tight = replace(c, max_compliance={k: v*lessons.compliance.get(k, 1.0) for k, v in c.max_compliance.items()},
+                    max_displacement=[replace(d, limit=d.limit*lessons.displacement.get(j, 1.0)) for j, d in enumerate(c.max_displacement)],
+                    max_volume=c.max_volume and c.max_volume*lessons.volume, volume_fraction=c.volume_fraction and c.volume_fraction*lessons.volume)
+    new = replace(model, problem=replace(model.problem, constraints=tight), kappa=lessons.kappa if c.max_stress else None)
+    new.__dict__.update({k: model.__dict__[k] for k in ("solver", "stress") if k in model.__dict__})        # the mesh is the same
+    return new
+
+
+# ------------------------------------------------------------------------- judging a part
+def printable(checks, min_wall=None, min_gap=None):
+    """[(question, answer, passed)] for everything that has to be true of a part before it is printed."""
+    c, mm = checks, lambda v, what: f"{v:.2f} mm" if v is not None else f"no {what} found"
+    rows = [("closed surface", "yes" if c["watertight"] else "no: it has open edges", bool(c["watertight"])),
+            ("one piece", "yes" if c["bodies"] == 1 else f"no: {c['bodies']} separate bodies", c["bodies"] == 1),
+            ("no closed cavities", f"{c['cavities']} found", c["cavities"] == 0),
+            ("no triangles without area", f"{c['degenerate']} found", c["degenerate"] == 0),
+            ("support and load surfaces complete", ", ".join(f"{k} {100*v:.1f}%" for k, v in c["regions"].items()),
+             all(v > 0.98 for v in c["regions"].values()))]
+    if min_wall:
+        rows.append((f"walls at least {min_wall:g} mm", "thinnest " + mm(c["thinnest_wall"], "wall") if c["thinnest_wall"] is not None
+                     else "no wall found", c["thinnest_wall"] is None or c["thinnest_wall"] >= min_wall))
+    if min_gap:
+        rows.append((f"holes and gaps at least {min_gap:g} mm", "narrowest " + mm(c["narrowest_gap"], "gap") if c["narrowest_gap"] is not None
+                     else "no gap found", c["narrowest_gap"] is None or c["narrowest_gap"] >= min_gap))
+    return rows
+
+
+def better(old, new):
+    """Is round `new` better than round `old`? Meeting the limits comes first, then the objective;
+    among rounds that miss them, the smaller miss wins."""
+    if old["ok"] != new["ok"]:
+        return new["ok"]
+    return new["objective"] < old["objective"] if new["ok"] else new["over"] < old["over"]
+
+
+def _row(number, model, design, part, checked):
+    """One line for the table of rounds."""
+    over = [max(value/limit - 1, 0.001) for _, value, limit, met in checked.limits if not met]
+    mass = model.problem.objective == "mass"
+    return dict(round=number, iterations=len(design.history), design_mass=design.info["mass"], mass=part.mass, peak=checked.peak,
+                ok=not over, over=max(over, default=0.0), objective=part.mass if mass else float(np.mean(list(checked.compliance.values()))),
+                worst=max(((n, v, l) for n, v, l, _ in checked.limits), key=lambda q: q[1]/q[2], default=None))
+
+
+# --------------------------------------------------------------------------- everything
+def run(source, out=None, preview=False, rounds=3, log=print):
+    """Take a problem file all the way to a verified part.
+
+    Parameters
+    ----------
+    source : path
+        The problem file (see problem.py).
+    out : path, optional
+        Results folder. Default: results/<name of the problem file>.
+    preview : bool
+        A coarse answer in a fraction of the time. Nothing about it is verified.
+    rounds : int
+        How often the optimizer may try again after the verifier found a limit missed.
+
+    A run that was interrupted goes on where it stopped when it is started again.
+    """
+    problem = load_problem(source)
+    out = Path(out) if out else Path("results")/(problem.source.stem + ("-preview" if preview else ""))
+    (out/"work").mkdir(parents=True, exist_ok=True)
+    say = Log(out/"log.txt", log)
+    try:
+        result = _run(problem, out, preview, rounds, say)
+        _deliver(result, say)
+        return result
+    except KNOWN as err:
+        say(f"stopped: {err}")
+        raise
+    finally:
+        say.file.close()
+
+
+def check(source, log=print):
+    """Everything that can be found out before the optimization. Raises an error that explains
+    itself if the problem is incomplete or impossible."""
+    return _begin(load_problem(source), 1.0, log)
+
+
+def _begin(problem, coarsen, say):
+    say(f"{problem.name}: reading {Path(problem.geometry.file).name}")
+    model = build_model(problem, load_geometry(problem.geometry, problem.regions, coarsen))
+    supports, X = {s.region for s in problem.supports}, model.nodes
+    for name, r in model.regions.items():
+        used = ["support"]*(name in supports) + [f"load in {c}" for c, ls in problem.load_cases.items() if name in {l.region for l in ls}]
+        say(f"  {name}: {len(r.faces)} triangles, {r.area(X):.4g} mm^2, around {np.round(X[r.nodes].mean(axis=0), 1).tolist()}: " + (", ".join(used) or "not used"))
+    solid = check_targets(model)
+    say(f"{len(model.tets)} elements of about {model.mesh.size:.2g} mm, {len(model.cases)} load cases. Completely solid: "
+        f"{solid.volume*problem.material.density:.4g} g, of which {100*model.V[model.keep].sum()/solid.volume:.0f}% must stay; peak stress "
+        + ", ".join(f"{k} {v:.3g}" for k, v in solid.peak.items()) + " MPa")
+    notes = [*model.notes, *solid.notes]
+    for n in notes:
+        say("note: " + n)
+    return model, notes
+
+
+def _run(problem, out, preview, rounds, say):
+    model, notes = _begin(problem, COARSER if preview else 1.0, say)
+    lessons, table, histories, best, start = Lessons.none(model), [], [], None, None
+    for k in range(1 if preview else rounds + 1):
+        m = taught(model, lessons)
+        key = _key(m)
+        saved = store.load(out/"work"/f"result{k}.npz", key)
+        if saved:
+            design, part, checked = saved
+            say(f"round {k + 1}: already done, taken from the results folder")
+        else:
+            say(f"round {k + 1}: optimizing" + (" again, with what the last part taught" if k else ""))
+            design = optimize(m, start=start, beta_start=problem.settings.beta_max if k else 1.0, checkpoint=out/"work"/f"optimize{k}.npz",
+                              quick=preview, log=say)
+            say(f"{design.reason}. Making the part")
+            part = make_part(model, design)
+            say(f"part: {part.mass:.4g} g (design {design.info['mass']:.4g} g), {len(part.triangles)} triangles")
+            checked = None
+            if not preview:
+                checked = verify(problem, part.nodes, part.tets, part.regions, model.exclude, log=say)
+                store.save(out/"work"/f"result{k}.npz", key, (design, part, checked))
+        histories.append(design.history)
+        if preview:
+            break
+        row = _row(k + 1, model, design, part, checked)
+        table.append(row)
+        say(f"round {k + 1}: {part.mass:.4g} g, " + "; ".join(f"{n} {v:.4g} of {l:.4g}{'' if ok else ' MISSED'}" for n, v, l, ok in checked.limits))
+        if best is None or better(table[best[0]], row):
+            best = k, design, part, checked
+        if row["ok"]:
+            break
+        lessons = learn(model, design, checked.checks, lessons, checked.compliance, checked.displacement, part.checks["volume"])
+        start = design.rho
+    if best:
+        k, design, part, checked = best
+        if not table[k]["ok"]:
+            notes.append(f"no design met every limit after {len(table)} rounds. This is the closest one, from round {k + 1}")
+    notes += [n for n in [*design.notes, *part.notes, *(checked.notes if checked else [])] if n not in notes]
+    ok = bool(best and table[best[0]]["ok"] and _printable(problem, part))
+    return Result(problem, model, design, part, checked, table, histories, ok, out, preview, time.time() - say.start, notes)
+
+
+def verify_stl(source, stl, out=None, log=print):
+    """Judge a part that was made elsewhere: the loads, supports and limits come from the problem
+    file, the shape from an STL in the same coordinates."""
+    problem = load_problem(source)
+    out = Path(out) if out else Path("results")/(Path(stl).stem + "-verified")
+    out.mkdir(parents=True, exist_ok=True)
+    say = Log(out/"log.txt", log)
+    try:
+        say(f"{Path(stl).name}, judged by {problem.source.name}")
+        model = build_model(problem, load_geometry(problem.geometry, problem.regions))
+        part = adopt(model, *read_stl(stl))
+        say(f"part: {part.mass:.4g} g, {len(part.triangles)} triangles")
+        checked = verify(problem, part.nodes, part.tets, part.regions, model.exclude, log=say)
+        ok = all(met for *_, met in checked.limits) and _printable(problem, part)
+        result = Result(problem, model, None, part, checked, [], [], ok, out, False, time.time() - say.start, [*part.notes, *checked.notes])
+        _deliver(result, say)
+        return result
+    except KNOWN as err:
+        say(f"stopped: {err}")
+        raise
+    finally:
+        say.file.close()
+
+
+def _printable(problem, part):
+    return all(fine for *_, fine in printable(part.checks, problem.manufacturing.min_wall, wanted_gap(problem)))
+
+
+def _key(model):
+    """Which problem a saved round belongs to: the optimizer's, and what the later steps use."""
+    p = model.problem
+    return hashlib.sha256(repr((fingerprint(model), p.manufacturing, p.stress, model.zones, __version__)).encode()).hexdigest()[:16]
+
+
+# ------------------------------------------------------------------------------ the output
+def _deliver(r, say):
+    from .report import write_report
+    write_stl(r.folder/"part.stl", r.part.vertices, r.part.triangles)
+    if r.checked:
+        write_fields(r.folder/"part.vtu", r.part, r.checked)
+    (r.folder/"summary.json").write_text(json.dumps(summary(r), indent=1), encoding="utf-8")
+    write_report(r, r.folder/"report.html")
+    verdict = "preview only, nothing verified" if r.preview else "every limit is met" if r.ok else "NOT every check passes, see the report"
+    say(f"{r.part.mass:.4g} g, {verdict}. Results in {r.folder}")
+
+
+def write_fields(path, part, checked):
+    """The finished part with its stress and displacement in every load case, for ParaView."""
+    import pyvista as pv
+    g = pv.UnstructuredGrid({pv.CellType.TETRA: part.tets}, part.nodes)
+    for i, (case, s) in enumerate(checked.stress.items()):
+        g.point_data[f"stress {case} (MPa)"] = s.astype(np.float32)
+        g.point_data[f"displacement {case} (mm)"] = checked.U[:, :, i].astype(np.float32)
+    g.save(str(path))
+
+
+def summary(r):
+    """The result as plain numbers, for other programs."""
+    p, v, man = r.problem, r.checked, r.problem.manufacturing
+    out = dict(name=p.name, caldera=__version__, created=datetime.now().isoformat(timespec="seconds"), problem_file=p.source.name, ok=r.ok,
+               preview=r.preview, verified=v is not None, mass_g=r.part.mass, volume_mm3=r.part.checks["volume"],
+               design_space_g=float(r.model.V.sum()*p.material.density), seconds=round(r.seconds, 1),
+               printing=[dict(check=a, found=b, ok=bool(c)) for a, b, c in printable(r.part.checks, man.min_wall, wanted_gap(p))],
+               part=r.part.checks, rounds=r.rounds, notes=r.notes)
+    if v:
+        out.update(peak_stress=dict(at_most=v.peak, computed=v.finest, extrapolated=v.estimate, whole_part=v.whole, bounded=v.bounded,
+                                    places=v.places, checks=[asdict(c) for c in v.checks]),
+                   limits=[dict(name=n, value=a, limit=b, met=c) for n, a, b, c in v.limits], compliance=v.compliance,
+                   displacement=v.displacement, stiffness_error=v.stiffness_error)
+    else:
+        out["coarse_estimate"] = dict(peak_stress=r.design.info["peak"], compliance=r.design.info["compliance"],
+                                      displacement=r.design.info["displacement"])
+    return _plain(out)
+
+
+def _plain(x):
+    """NumPy numbers and NaN are not JSON."""
+    if isinstance(x, dict):
+        return {str(k): _plain(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_plain(v) for v in x]
+    x = x.item() if isinstance(x, np.generic) else x
+    return None if isinstance(x, float) and not np.isfinite(x) else x
