@@ -152,11 +152,15 @@ def element_stress(nodes, tets, u, E, nu):
     return eps @ iso_D_3d(E, nu).T
 
 
+def mises(s):
+    """Von Mises stress from the 6 stress components in the last axis."""
+    x, y, z, xy, yz, xz = np.moveaxis(s, -1, 0)
+    return np.sqrt(0.5*((x - y)**2 + (y - z)**2 + (z - x)**2) + 3*(xy**2 + yz**2 + xz**2))
+
+
 def von_mises(nodes, tets, u, E, nu):
     """Von Mises stress of every element from the displacement vector u."""
-    s = element_stress(nodes, tets, u, E, nu)
-    return np.sqrt(0.5*((s[:, 0] - s[:, 1])**2 + (s[:, 1] - s[:, 2])**2 + (s[:, 2] - s[:, 0])**2)
-                   + 3*(s[:, 3]**2 + s[:, 4]**2 + s[:, 5]**2))
+    return mises(element_stress(nodes, tets, u, E, nu))
 
 
 def nodal_average(nodes, tets, V, field):
@@ -166,3 +170,80 @@ def nodal_average(nodes, tets, V, field):
     num = np.bincount(tets.ravel(), np.repeat(field, 4)*w, minlength=len(nodes))
     den = np.bincount(tets.ravel(), w, minlength=len(nodes))
     return num/np.maximum(den, 1e-30)
+
+
+# ---------------------------------------------------------------------- quadratic tets
+# A linear tet has one strain for its whole volume. When a thin wall bends, the strain must
+# change from tension to compression across the thickness, and the linear tet resists that:
+# two layers of them make a wall 50% too stiff. A quadratic tet has six more nodes, one in
+# the middle of each edge, and its strain can vary linearly. The optimizer keeps linear tets
+# (they are cheap, and its answer gets checked anyway); the verifier uses quadratic ones.
+EDGES = np.array([[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]])
+
+
+def add_midpoints(nodes, tets):
+    """Nodes and connectivity of the quadratic mesh.
+
+    Returns the nodes (old ones first, then one per edge), the tets with 10 columns (corners,
+    then the edges in the order of EDGES) and, for each new node, the two old ones beside it."""
+    n = len(nodes)
+    e = np.sort(tets[:, EDGES].reshape(-1, 2), axis=1)
+    code, number = np.unique(e[:, 0]*n + e[:, 1], return_inverse=True)
+    ends = np.stack([code//n, code % n], axis=1)
+    return np.vstack([nodes, nodes[ends].mean(axis=1)]), np.hstack([tets, n + number.reshape(-1, 6)]), ends
+
+
+def quadratic_slopes(lam):
+    """How the quadratic shape functions change, written with the linear ones.
+
+    In terms of the linear functions L_1..L_4 (which are also the position inside the tet),
+    the corner function is L_a(2 L_a - 1) and the one of edge ij is 4 L_i L_j. By the chain
+    rule, each gradient is a combination of the four constant gradients of the linear tet:
+
+        grad N_a = (4 L_a - 1) grad L_a,        grad N_ij = 4 L_j grad L_i + 4 L_i grad L_j
+
+    Returns those factors, (10, 4), at the position `lam`."""
+    C = np.zeros((10, 4))
+    C[range(4), range(4)] = 4*np.asarray(lam) - 1
+    for k, (i, j) in enumerate(EDGES):
+        C[4 + k, i], C[4 + k, j] = 4*lam[j], 4*lam[i]
+    return C
+
+
+def gauss_slopes():
+    """quadratic_slopes at the 4 Gauss points of a tet. Each point counts for a quarter of the
+    volume, and the sum is exact for quadratic functions such as B^T D B."""
+    p, q = 0.5854101966249685, 0.1381966011250105
+    return [quadratic_slopes(np.where(np.arange(4) == k, p, q)) for k in range(4)]
+
+
+def quadratic_table():
+    """T[a, i, b, j]: how much of the linear tet's 3x3 block (i, j) goes into block (a, b) of
+    the quadratic tet.
+
+    The stiffness is the integral of B^T D B, and by quadratic_slopes B is a combination of the
+    linear tet's B with factors that depend on the position only. So those factors can be
+    integrated once and for all:
+
+        K10[a, b] = sum over i, j of T[a, i, b, j] K4[i, j]"""
+    return sum(np.einsum("ai,bj->aibj", C, C) for C in gauss_slopes())/4
+
+
+def quadratic_stiffness(KE):
+    """30x30 stiffness of every quadratic tet from the 12x12 one of the linear tet."""
+    K4 = KE.reshape(len(KE), 4, 3, 4, 3)
+    return np.einsum("aibj,eimjn->eambn", quadratic_table(), K4, optimize=True).reshape(len(KE), 30, 30)
+
+
+def quadratic_corner_stress(nodes, tets, tets10, u, E, nu):
+    """Stress at the 4 corners of every quadratic tet, (ne, 4, 6)."""
+    _, G = all_gradients(nodes, tets)
+    ue, D = u.reshape(-1, 3)[tets10], iso_D_3d(E, nu)
+    out = np.empty((len(tets), 4, 6))
+    for k in range(4):
+        slope = quadratic_slopes(np.eye(4)[k])
+        grad = np.einsum("eai,eib->eab", G, np.einsum("ci,ecb->eib", slope, ue))    # d u_b / d x_a
+        eps = np.stack([grad[:, 0, 0], grad[:, 1, 1], grad[:, 2, 2], grad[:, 0, 1] + grad[:, 1, 0],
+                        grad[:, 1, 2] + grad[:, 2, 1], grad[:, 0, 2] + grad[:, 2, 0]], axis=1)
+        out[:, k] = eps @ D.T
+    return out

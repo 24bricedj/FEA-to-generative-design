@@ -180,7 +180,7 @@ def free_motions(nodes, fixed):
     B = rigid_body_modes((nodes - nodes.mean(axis=0))/size)
     B = B[:, [4, 5, 3, 0, 1, 2]]                    # rotations about x, y, z, then x, y, z slides
     rows = B[np.asarray(fixed, dtype=int)] if len(fixed) else np.zeros((1, 6))
-    _, s, Vt = np.linalg.svd(rows, full_matrices=True)
+    _, s, Vt = np.linalg.svd(np.linalg.qr(rows, mode="r"), full_matrices=True)     # QR first: the rest is only 6 x 6
     s = np.r_[s, np.zeros(6 - len(s))]
     free = Vt[s < 1e-6*max(s.max(), 1e-30)]
 

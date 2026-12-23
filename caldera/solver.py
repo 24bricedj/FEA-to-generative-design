@@ -13,21 +13,30 @@ MultigridSolver   Phase 7's FastSolver with Phase 9's AdjointSolver: conjugate g
                   preconditioned by algebraic multigrid. Slower, but needs little memory
                   and no Intel library. Used when PARDISO is missing or would not fit.
 
+A third one, NestedSolver, is for the verifier, whose meshes contain each other.
+
 Every solve is checked: if |K u - F| is not small compared with |F|, SolveError is
 raised. The phase scripts got CG's "did not converge" flag and dropped it, so a failed
 solve would have fed a wrong gradient to the optimizer without a word.
 """
 import os
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import scipy.sparse as sp
 
+from .element import gauss_slopes, quadratic_table
 from .loads import rigid_body_modes
 
 
 class SolveError(RuntimeError):
     """The linear system could not be solved to the requested accuracy."""
+
+
+def threads():
+    """How many cores to use: all but two, at most 16, or what CALDERA_THREADS says."""
+    return int(os.environ.get("CALDERA_THREADS", min(16, max(1, (os.cpu_count() or 4) - 2))))
 
 
 # --------------------------------------------------------------------- PARDISO access
@@ -38,11 +47,10 @@ def _new_pardiso():
         handle = PyPardisoSolver(mtype=2)          # 2 = real, symmetric positive definite
     except Exception:                              # not installed, or no MKL on this CPU
         return None
-    threads = int(os.environ.get("CALDERA_THREADS", min(16, max(1, (os.cpu_count() or 4) - 2))))
-    handle.libmkl.MKL_Set_Num_Threads(threads)
+    os.environ.setdefault("PYPARDISO_MKL_RT", handle.libmkl._name)       # saves a search of 0.3 s next time
+    handle.libmkl.MKL_Set_Num_Threads(threads())
     handle.iparm[0] = 1        # use the settings below, not PARDISO's defaults
     handle.iparm[1] = 3        # ordering: parallel nested dissection
-    handle.iparm[7] = 2        # up to 2 steps of iterative refinement
     handle.iparm[17] = -1      # report the size of the factor
     handle.iparm[23] = 1       # factorization that scales past 8 threads
     return handle
@@ -103,10 +111,12 @@ class Factorization:
                            permc_spec="MMD_AT_PLUS_A", options=dict(SymmetricMode=True))
         return self
 
-    def solve(self, b):
-        """Solve for one right-hand side (n,) or several (n, k)."""
+    def solve(self, b, refine=2):
+        """Solve for one right-hand side (n,) or several (n, k), with up to `refine` steps of
+        iterative refinement."""
         if self.handle is None:
             return self.lu.solve(np.asarray(b, float))
+        self.handle.iparm[7] = refine
         x = self._call(33, b.reshape(self.n, -1))
         return x.reshape(b.shape)
 
@@ -253,6 +263,179 @@ class MultigridSolver(_Solver):
         self._check(self.K @ x - b, b)
         self.warm[(key, b.shape[1])] = x
         return self._expand(x, single)
+
+
+# ------------------------------------------------------- meshes that contain each other
+class NestedSolver:
+    """K u = F on a mesh that contains a coarser one, by geometric multigrid.
+
+    A direct solver is hard to beat on a thin-walled part, but a solid lump makes it slow:
+    28 s for a ball of 660k tets that takes multigrid 3 s. Two facts make this work:
+
+      * A few cheap smoothing steps remove the rough part of the error, the part that
+        changes from node to node.
+      * What is left is smooth, so the coarser mesh can represent it. And because the
+        meshes contain each other, going from coarse to fine is exact: a new node lies in
+        the middle of an old edge and gets the mean of its two ends.
+
+    The coarsest mesh is solved directly. Conjugate gradients around the whole cycle make
+    sure the answer is right, and the number of steps does not grow with the mesh.
+
+    The finer mesh can be the split one (verify.split) or the same mesh with quadratic tets
+    (element.add_midpoints): the nodes are the same.
+
+    Parameters
+    ----------
+    KE : (ne, 12, 12) array
+        Element stiffness of the linear tets, also for a quadratic mesh.
+    tets : (ne, 4) or (ne, 10) array
+    ndof, fixed
+        As for the other solvers.
+    coarse, ends
+        The solver of the coarser mesh (any of the three classes), and the two old nodes
+        beside each new one. Leave them out for the coarsest mesh.
+    """
+    SMOOTH = 2                                             # smoothing steps before and after
+
+    def __init__(self, KE, tets, ndof, fixed, coarse=None, ends=None, tol=1e-6, maxiter=300):
+        self.coarse, self.tol, self.maxiter, self.n = coarse, tol, maxiter, ndof//3
+        self.free = np.ones((ndof, 1))
+        self.free[fixed] = 0
+        self.KE, self.tets = KE, tets
+        # Slabs of rows with equal work: a corner node has 4 times the neighbours of a midpoint. The
+        # size keeps 8 of them at a time below 2 GB.
+        parts = max(8, tets.size*tets.shape[1]//500_000)
+        work = np.cumsum(np.bincount(tets.ravel(), minlength=self.n))
+        cut = np.r_[0, np.searchsorted(work, np.linspace(0, work[-1], parts + 1)[1:-1]) + 1, self.n]
+        slabs, diagonal = zip(*_POOL.map(lambda k: self._slab(KE, tets, cut[k], cut[k + 1]), range(parts)))
+        if coarse is None:
+            K = sp.triu(sp.vstack(slabs, format="csr"), format="csr")
+            K.eliminate_zeros()
+            self.direct = Factorization(K).factor()
+            return
+        old = self.n - len(ends)
+        new = np.arange(old, self.n)
+        self.up = sp.csr_matrix((np.r_[np.ones(old), np.full(2*len(new), 0.5)],
+                                 (np.r_[np.arange(old), new, new], np.r_[np.arange(old), ends[:, 0], ends[:, 1]])), shape=(self.n, old))
+        self.down = self.up.T.tocsr()
+        self.rows = slabs
+        self.inverse = [sp.bsr_matrix((np.linalg.inv(D), np.arange(len(D)), np.arange(len(D) + 1))) for D in diagonal]
+        self.cut = 3*cut
+        x = np.random.default_rng(0).normal(size=(ndof, 1))
+        for _ in range(12):                                # largest eigenvalue, by repeated multiplication
+            x = self._jacobi(self.times(x))
+            size = np.linalg.norm(x)
+            x /= size
+        self.top = 1.1*size
+
+    def _slab(self, KE, tets, lo, hi):
+        """Rows lo to hi (node numbers) of K in 3 x 3 blocks, and the diagonal blocks. Fixed DOFs
+        keep a 1 on the diagonal and zeros elsewhere, so they never move."""
+        k, n = tets.shape[1], self.n
+        table = quadratic_table() if k == 10 else None
+        code, data = [], []
+        for a in range(k):
+            e = np.where((tets[:, a] >= lo) & (tets[:, a] < hi))[0]
+            if table is None:
+                B = KE[e, 3*a:3*a + 3].reshape(-1, 3, 4, 3).transpose(0, 2, 1, 3)
+            else:                                          # see element.quadratic_table
+                K4 = KE[e].reshape(-1, 4, 3, 4, 3).transpose(0, 2, 4, 1, 3).reshape(-1, 16)
+                B = (K4 @ table[a].transpose(0, 2, 1).reshape(16, 10)).reshape(-1, 3, 3, 10).transpose(0, 3, 1, 2)
+            code.append(((tets[e, a] - lo)[:, None]*n + tets[e]).ravel())
+            data.append(B.reshape(-1, 9))
+        code, data = np.concatenate(code), np.concatenate(data)
+        code, where = np.unique(code, return_inverse=True)
+        i, j = code//n, code % n
+        K = np.stack([np.bincount(where, data[:, q]) for q in range(9)], axis=1).reshape(-1, 3, 3)
+        free = self.free.reshape(-1, 3)
+        K *= free[i + lo][:, :, None]*free[j][:, None, :]
+        on = i + lo == j
+        K[on] += np.einsum("ni,ij->nij", 1 - free[lo:hi], np.eye(3))
+        start = np.r_[0, np.cumsum(np.bincount(i, minlength=hi - lo))]
+        return sp.bsr_matrix((K, j.astype(np.int32), start.astype(np.int32)), shape=(3*(hi - lo), 3*n)), K[on]
+
+    def force(self, u):
+        """The nodal forces that belong to displacements u, fixed DOFs included. Goes element by
+        element, but only through those where u is not zero."""
+        u = u.reshape(self.n, 3, -1)
+        nc = u.shape[2]
+        e = np.where(np.abs(u).max(axis=(1, 2))[self.tets].any(axis=1))[0]
+        out = np.zeros_like(u)
+        # At a Gauss point the quadratic tet is a linear one with other displacements at its corners
+        slopes = [np.eye(4)] if self.tets.shape[1] == 4 else gauss_slopes()
+        for part in np.array_split(e, len(e)//50_000 + 1):
+            K, v = self.KE[part], u[self.tets[part]].transpose(0, 2, 3, 1)
+            f = 0
+            for C in slopes:
+                corner = np.matmul(K, (v @ C).transpose(0, 3, 1, 2).reshape(-1, 12, nc))
+                f = f + corner.reshape(-1, 4, 3, nc).transpose(0, 2, 3, 1) @ C.T/len(slopes)
+            nodes = self.tets[part].ravel()
+            for m in range(3):
+                for c in range(nc):
+                    out[:, m, c] += np.bincount(nodes, f[:, m, c].ravel(), self.n)
+        return out.reshape(3*self.n, -1)
+
+    def times(self, x):
+        """K x, one slab of rows per thread."""
+        return np.vstack(list(_POOL.map(lambda rows: rows @ x, self.rows)))
+
+    def _jacobi(self, r):
+        """r times the inverse of every diagonal block."""
+        return np.vstack(list(_POOL.map(lambda k: self.inverse[k] @ r[self.cut[k]:self.cut[k + 1]], range(len(self.inverse)))))
+
+    def _smooth(self, x, r):
+        """Chebyshev's polynomial for the upper 5/6 of the spectrum: the rough part."""
+        middle, half = self.top*7/12, self.top*5/12
+        ratio = half/middle
+        d = self._jacobi(r)/middle
+        for k in range(self.SMOOTH):
+            x, r = x + d, r - self.times(d)
+            if k < self.SMOOTH - 1:
+                new = 1/(2*middle/half - ratio)
+                d, ratio = new*ratio*d + 2*new/half*self._jacobi(r), new
+        return x, r
+
+    @staticmethod
+    def carry(P, x):
+        """Interpolate to the finer mesh (P = up), or add its forces up on the coarser one (P = down)."""
+        return (P @ x.reshape(P.shape[1], -1)).reshape(3*P.shape[0], -1)
+
+    def cycle(self, r):
+        """One pass down to the coarsest mesh and back: an approximate solution of K x = r."""
+        r = self.free*r                                    # held nodes get a share of their neighbours' residual
+        if self.coarse is None:
+            return self.direct.solve(r, refine=0)
+        x, rest = self._smooth(np.zeros_like(r), r)
+        coarse = getattr(self.coarse, "cycle", self.coarse.solve)
+        e = self.free*self.carry(self.up, coarse(self.carry(self.down, rest)))
+        return self._smooth(x + e, rest - self.times(e))[0]
+
+    def solve(self, F, guess=None):
+        """Displacements (ndof, load cases), starting from `guess` if there is one."""
+        b = self.free*F
+        if self.coarse is None:
+            return self.free*self.direct.solve(b)
+        x = np.zeros_like(b) if guess is None else self.free*guess
+        r = b - self.times(x)
+        size = np.maximum(np.linalg.norm(b, axis=0), 1e-300)
+        z = p = self.cycle(r)
+        rz = (r*z).sum(axis=0)
+        for self.steps in range(1, self.maxiter + 1):
+            q = self.times(p)
+            alpha = rz/np.maximum((p*q).sum(axis=0), 1e-300)
+            x, r = x + alpha*p, r - alpha*q
+            if (np.linalg.norm(r, axis=0) <= 0.5*self.tol*size).all():
+                break
+            z = self.cycle(r)
+            rz, old = (r*z).sum(axis=0), rz
+            p = z + rz/np.maximum(old, 1e-300)*p
+        self.residual = float((np.linalg.norm(b - self.times(x), axis=0)/size).max())
+        if not self.residual <= self.tol:
+            raise SolveError(f"nested multigrid did not converge: relative residual {self.residual:.1e} after {self.steps} steps")
+        return x
+
+
+_POOL = ThreadPoolExecutor(8)
 
 
 def free_memory_gb():

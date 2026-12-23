@@ -116,3 +116,14 @@ def test_free_motions_are_named():
     assert sorted(one_node) == ["rotating about x", "rotating about y", "rotating about z"]
     edge = np.where((X[:, 0] < 1e-9) & (X[:, 2] < 1e-9))[0]      # a hinge along y
     assert loads.free_motions(X, (3*edge[:, None] + np.arange(3)).ravel()) == ["rotating about y"]
+
+
+def test_free_motions_needs_little_memory():
+    """The finished GE part has 45,000 held DOFs. A full SVD makes a square matrix of that size."""
+    import tracemalloc
+    X = np.random.default_rng(0).normal(size=(4000, 3))
+    tracemalloc.start()
+    found = loads.free_motions(X, np.arange(9000))
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert found == [] and peak < 20e6

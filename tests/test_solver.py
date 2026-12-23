@@ -97,3 +97,81 @@ def test_a_slightly_wrong_answer_is_caught_by_the_residual_check(beam, kind, mon
         monkeypatch.setattr(sv, "_cg", lambda *a: (1.001*good(*a)[0], 0, 5))
     with pytest.raises(sv.SolveError, match="residual"):
         s.solve(beam["F"])
+
+
+# ------------------------------------------------- multigrid on meshes that contain each other
+def nested(levels, quadratic=False):
+    """A block on rollers, split `levels` times; returns the solver and the last mesh."""
+    from caldera.element import add_midpoints
+    from caldera.mesh import boundary_faces
+    from caldera.verify import split
+    X, T = box_mesh((4, 4, 4), (4, 4, 4), jitter=0.25)
+    faces, solver, ends = boundary_faces(T)[0], None, None
+    for level in range(levels + 1):
+        if level:
+            X, T, faces, ends = split(X, T, faces)
+        KE = precompute_3d_fast(X, T, 200000.0, 0.3)[0]
+        solver = sv.NestedSolver(KE, T, 3*len(X), rollers(X), solver, ends)
+    if quadratic:
+        X, T, ends = add_midpoints(X, T)
+        solver = sv.NestedSolver(KE, T, 3*len(X), rollers(X), solver, ends)
+    return solver, X, T, KE
+
+
+def rollers(X):
+    """Some nodes are held in one direction only."""
+    return np.concatenate([3*np.where(X[:, k] < 1e-9)[0] + k for k in range(3)])
+
+
+def pull(X):
+    F = np.zeros((len(X), 3, 2))
+    F[X[:, 2] > 4 - 1e-9] = [[0, 100], [30, 0], [0, -50]]
+    return F.reshape(-1, 2)
+
+
+@pytest.mark.parametrize("levels, quadratic", [(2, False), (1, True)])
+def test_nested_multigrid_matches_the_direct_solver(levels, quadratic):
+    from caldera.element import quadratic_stiffness
+    s, X, T, KE = nested(levels, quadratic)
+    U = s.solve(pull(X))
+    edof = (3*T[:, :, None] + np.arange(3)).reshape(len(T), -1)
+    d = sv.DirectSolver(quadratic_stiffness(KE) if quadratic else KE, edof, 3*len(X), rollers(X))
+    d.factor(np.ones(len(T)))
+    ref = d.solve(pull(X))
+    assert np.abs(U - ref).max() < 1e-5*np.abs(ref).max()
+    assert np.all(U[rollers(X)] == 0) and s.residual <= s.tol
+    u = np.random.default_rng(0).normal(size=U.shape)
+    K = quadratic_stiffness(KE) if quadratic else KE                  # force() against element by element
+    f = np.zeros_like(u)
+    np.add.at(f, edof, np.einsum("eij,ejc->eic", K, u[edof]))
+    assert np.allclose(s.force(u), f, atol=1e-9*np.abs(f).max())
+
+
+def test_nested_multigrid_needs_no_more_steps_on_a_finer_mesh():
+    """That is the point of multigrid. Plain conjugate gradients need twice as many per level."""
+    steps = []
+    for levels in (1, 2):
+        s, X, *_ = nested(levels)
+        s.solve(pull(X))
+        steps.append(s.steps)
+    assert steps[1] <= steps[0] + 5 and steps[1] < 25
+
+
+def test_nested_multigrid_can_stand_on_either_of_the_other_solvers():
+    from caldera.element import add_midpoints
+    X, T = box_mesh((4, 4, 4), (4, 4, 4), jitter=0.25)
+    KE, _, edof, T = precompute_3d_fast(X, T, 200000.0, 0.3)
+    X10, T10, ends = add_midpoints(X, T)
+    U = []
+    for kind in ("direct", "multigrid"):
+        c = sv.make_solver(KE, edof, 3*len(X), rollers(X), X, kind)
+        c.factor(np.ones(len(T)))
+        U.append(sv.NestedSolver(KE, T10, 3*len(X10), rollers(X10), c, ends).solve(pull(X10)))
+    assert np.allclose(U[0], U[1], atol=1e-5*np.abs(U[0]).max())
+
+
+def test_nested_multigrid_reports_failure():
+    s, X, *_ = nested(1)
+    s.maxiter = 2
+    with pytest.raises(sv.SolveError, match="did not converge"):
+        s.solve(np.random.default_rng(0).normal(size=(3*len(X), 1)))
