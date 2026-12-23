@@ -233,11 +233,11 @@ def better(old, new):
     return new["objective"] < old["objective"] if new["ok"] else new["over"] < old["over"]
 
 
-def _row(number, model, design, part, checked):
+def _row(number, model, design, part, checked, final=False):
     """One line for the table of rounds."""
     over = [max(value/limit - 1, 0.001) for _, value, limit, met in checked.limits if not met]
     mass = model.problem.objective == "mass"
-    return dict(round=number, iterations=len(design.history), design_mass=design.info["mass"], mass=part.mass, peak=checked.peak,
+    return dict(round=number, final=final, iterations=len(design.history), design_mass=design.info["mass"], mass=part.mass, peak=checked.peak,
                 ok=not over, over=max(over, default=0.0), objective=part.mass if mass else float(np.mean(list(checked.compliance.values()))),
                 worst=max(((n, v, l) for n, v, l, _ in checked.limits), key=lambda q: q[1]/q[2], default=None))
 
@@ -322,7 +322,7 @@ def _run(problem, out, preview, rounds, say):
         histories.append(design.history)
         if preview:
             break
-        tries.append(Try(design, part, checked, lessons, _row(k + 1, model, design, part, checked)))
+        tries.append(Try(design, part, checked, lessons, _row(k + 1, model, design, part, checked, final=0 < k == rounds)))
         say(f"round {k + 1}: {part.mass:.4g} g, " + "; ".join(f"{n} {v:.4g} of {l:.4g}{'' if ok else ' MISSED'}" for n, v, l, ok in checked.limits))
         if tries[-1].row["ok"] or k == rounds:
             break

@@ -162,3 +162,33 @@ def test_a_filled_surface_has_no_nearly_flat_tets():
         cos = np.einsum("ij,ij->i", *n)/np.linalg.norm(n[0], axis=1)/np.linalg.norm(n[1], axis=1)
         largest = max(largest, np.degrees(np.arccos(cos.min())))
     assert largest < 173
+
+
+# ------------------------------------------------------------------------- space to keep free
+def plate_with(tmp_path, void):
+    from caldera.problem import load_problem
+    write_plate_step(tmp_path/"plate.step")
+    return load_problem({"geometry": {"file": str(tmp_path/"plate.step"), "mesh_size": 2.5}, "material": "6061-T6",
+                         "regions": {"left": {"plane": {"normal": "x", "offset": 0}}, "right": {"plane": {"normal": "x", "offset": 40}}},
+                         "supports": [{"region": "left"}], "load_cases": {"a": [{"region": "right", "force": [0, 0, -100]}]},
+                         "void": void, "objective": "compliance", "constraints": {"volume_fraction": 0.5}})
+
+
+def test_void_shapes_are_cut_out_of_a_cad_file_exactly(tmp_path):
+    """Removing whole tets would leave a staircase, and every step is a sharp inside corner."""
+    from caldera.model import build_model
+    p = plate_with(tmp_path, [{"cylinder": {"axis": "z", "radius": 3, "centers": [[33, 10]]}}, {"box": [[0, 0, 8], [6, 20, 20]]},
+                              {"all_of": [{"sphere": {"center": [8, 0, 0], "radius": 4}}, {"box": [[0, 0, 0], [8, 9, 9]]}]}])
+    m = build_model(p, load_geometry(p.geometry, p.regions))
+    X, F, _ = cad_surface(p.geometry, p.regions, 1.0)
+    volume = np.einsum("ij,ij->i", X[F[:, 0]], np.cross(X[F[:, 1]], X[F[:, 2]])).sum()/6
+    exact = 40*20*10 - np.pi*25*10 - np.pi*9*10 - 6*20*2 - 4/3*np.pi*64/8
+    assert np.isclose(volume, exact, rtol=1e-3) and np.isclose(m.V.sum(), exact, rtol=0.01)
+    r = np.linalg.norm(m.nodes[:, :2] - [33, 10], axis=1)
+    assert r.min() > 2.999 and (np.abs(r - 3) < 1e-6).sum() > 40
+
+
+def test_a_void_shape_beside_the_part_is_a_mistake(tmp_path):
+    p = plate_with(tmp_path, [{"box": [[0, 0, 8], [6, 20, 20]]}, {"sphere": {"center": [100, 0, 0], "radius": 4}}])
+    with pytest.raises(MeshError, match=r"void\[1\].*does not touch"):
+        load_geometry(p.geometry, p.regions)

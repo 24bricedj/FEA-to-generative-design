@@ -151,6 +151,53 @@ def _hex(colour):
     return "#{:02x}{:02x}{:02x}".format(*colour[:3])
 
 
+def _solids(occ, selector, lo, hi):
+    """A shape from the problem file (the same ones as in model.shape_distance) as CAD solids. A cylinder
+    without a range gets as long as the box from lo to hi asks for."""
+    from .regions import direction
+    if isinstance(selector, list):
+        return [s for q in selector for s in _solids(occ, q, lo, hi)]
+    (kind, a), = selector.items()
+    if kind == "all_of":
+        out = _solids(occ, a[0], lo, hi)
+        for q in a[1:]:
+            out, _ = occ.intersect(out, _solids(occ, q, lo, hi))
+        return out
+    if kind == "box":
+        p, q = np.asarray(a, float)
+        return [(3, occ.addBox(*p, *(q - p)))]
+    if kind == "sphere":
+        return [(3, occ.addSphere(*a["center"], a["radius"]))]
+    axis = direction(a["axis"])
+    corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]) @ axis
+    start, end = a.get("range") or (corners.min() - 1, corners.max() + 1)
+    out = []
+    for p in a.get("centers") or []:
+        p = np.asarray(p, float)
+        if len(p) == 2:                                    # two numbers: skip the axis coordinate
+            p = np.insert(p, int(np.argmax(np.abs(axis))), 0.0)
+        out.append((3, occ.addCylinder(*(p + (start - p @ axis)*axis), *((end - start)*axis), a["radius"])))
+    return out
+
+
+def _cut(gmsh, shapes):
+    """Take the void zones out of the open CAD model. Without this, whole tets would be removed later,
+    and the finished part would have a staircase there: one sharp inside corner beside the other."""
+    occ, model = gmsh.model.occ, gmsh.model
+    volume = lambda: sum(occ.getMass(3, t) for _, t in model.getEntities(3))
+    box = np.array(model.getBoundingBox(-1, -1))
+    for name, selector in shapes:
+        before, solids = volume(), model.getEntities(3)
+        tools = _solids(occ, selector, box[:3], box[3:])
+        if tools:
+            occ.cut(solids, tools)
+            occ.synchronize()
+        if not model.getEntities(3):
+            raise MeshError(f"{name}: nothing of the part is left after this shape is cut out")
+        if not tools or volume() > before*(1 - 1e-9):
+            raise MeshError(f"{name}: this shape does not touch the part, so it cuts nothing out")
+
+
 @contextmanager
 def _open_cad(geometry):
     """Gmsh with the CAD file loaded. Several solids that touch are joined, so that their meshes
@@ -180,6 +227,8 @@ def _open_cad(geometry):
         if len(solids) > 1:
             occ.fragment(solids, [])
             occ.synchronize()
+        if geometry.cut:
+            _cut(gmsh, geometry.cut)
 
         def colours(tags):
             """{colour: face numbers}"""

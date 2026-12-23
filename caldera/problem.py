@@ -26,6 +26,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .geometry import CAD
+
 
 class ProblemError(ValueError):
     """Something in the problem file is missing, misspelled or impossible."""
@@ -102,6 +104,7 @@ class Geometry:
     mesh_size: float = None      # mm; needed when the file is CAD or a surface
     scale: float = 1.0           # file length unit -> mm
     refine: list = field(default_factory=list)     # [Refine]
+    cut: list = field(default_factory=list)        # [(name, shape)] void zones to cut out of a CAD file
 
 
 @dataclass
@@ -511,12 +514,25 @@ class _Reader:
             self.pos(m["min_wall"], "length", "manufacturing.min_wall") if "min_wall" in m else None,
             self.pos(m["min_gap"], "length", "manufacturing.min_gap") if "min_gap" in m else None,
             self.axis(m["build_direction"], "manufacturing.build_direction") if "build_direction" in m else None)
+        void = [self.zone(z, f"void[{i}]") for i, z in enumerate(self.raw.get("void") or [])]
+        if geometry.file.suffix.lower() in CAD:            # shapes can be cut out exactly, before there is a mesh
+            shape = [bool(z.selector) and is_shape(z.selector) for z in void]
+            geometry.cut = [(f"void[{i}]", z.selector) for i, z in enumerate(void) if shape[i]]
+            void = [z for i, z in enumerate(void) if not shape[i]]
         return Problem(
             name=str(self.raw.get("name", "part")), geometry=geometry, material=material, regions=self.regions,
             supports=supports, load_cases=self.cases, objective="compliance" if objective == "compliance" else "mass",
             constraints=c, stress=self.stress(), manufacturing=manufacturing, settings=self.settings(),
             keep=[self.zone(z, f"keep[{i}]") for i, z in enumerate(self.raw.get("keep") or [])],
-            void=[self.zone(z, f"void[{i}]") for i, z in enumerate(self.raw.get("void") or [])])
+            void=void)
+
+
+def is_shape(selector):
+    """Does this selector describe a shape in space, or only a group of a mesh?"""
+    if isinstance(selector, list):
+        return all(map(is_shape, selector))
+    (kind, a), = selector.items()
+    return all(map(is_shape, a)) if kind == "all_of" else kind in ("box", "sphere", "cylinder")
 
 
 def load_problem(source):

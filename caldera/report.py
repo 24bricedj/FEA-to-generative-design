@@ -357,8 +357,10 @@ def _history(r):
     if len(r.rounds) > 1:
         rows = [(k["round"], k["iterations"], num(k["design_mass"], 4), num(k["mass"], 4), num(k["peak"], 4), k["worst"][0] if k["worst"] else "-",
                  f"<span>{mark('good' if k['ok'] else 'bad')}{'met' if k['ok'] else f'missed by {100*k['over']:.1f}%'}</span>") for k in r.rounds]
-        out.append("<h3>Rounds</h3><p class=dim>Where the verified part missed a limit, the optimizer was told by how much its own stress was too low there, and went on "
-                   "from its last design.</p>" + table(["Round", "Iterations", "Design (g)", "Part (g)", "Verified peak (MPa)", "Tightest limit", "Limits"], rows, (1, 2, 3, 4)))
+        last = r.rounds[-1]
+        out.append("<h3>Rounds</h3><p class=dim>When the verified part missed a limit, the optimizer was told where its own numbers were off and by how much, and went on "
+                   "from its last design." + (f" Round {last['round']}, the last one, made the best design so far stronger everywhere instead." if last["final"] else "")
+                   + "</p>" + table(["Round", "Iterations", "Design (g)", "Part (g)", "Verified peak (MPa)", "Tightest limit", "Limits"], rows, (1, 2, 3, 4)))
     return "".join(out) + "</section>"
 
 
