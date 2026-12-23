@@ -1,0 +1,191 @@
+# Writing a problem file
+
+A problem file describes one job: the space the part may use, where it is held, the loads, the
+material and the goal. Three complete ones are in this folder:
+
+| File | What it is |
+|---|---|
+| `engine_mount.yaml` | an engine mount from a STEP file: the lightest part that stays below 300 MPa in three load cases |
+| `upright.yaml` | a suspension upright from a STEP file: lightest part with a stress limit and a displacement limit |
+| `ge_bracket.yaml` | the GE bracket of Phases 8 to 10. Its geometry is licensed and not in this repository |
+
+```bash
+caldera check   examples/engine_mount.yaml     # is everything there, and possible at all? (seconds)
+caldera preview examples/engine_mount.yaml     # a coarse design, not verified
+caldera run     examples/engine_mount.yaml     # results/engine_mount/ with report.html, part.stl, part.vtu, summary.json
+```
+
+Always start with `check`. It lists the regions it found with their size and position, so a load on the
+wrong hole shows up before an hour of computing. A run that was interrupted goes on where it stopped when
+the same command is given again.
+
+## Using your own part
+
+1. In CAD, model the **design space**, not the part: everything the part may occupy, with its holes and
+   interfaces already in it, and with room for tools and neighbours cut out.
+2. Export it as STEP. One solid is best. Several solids that touch are joined.
+3. Copy `engine_mount.yaml`, change `geometry.file`, and describe the regions, loads and supports.
+4. Run `check` until it finds nothing to complain about, then `preview`, then `run`.
+
+## Units
+
+Bare numbers are mm, N, MPa and N mm. Any number may carry its own unit: `8000 lbf`, `598 N*m`, `102 ksi`,
+`0.05 in`. The `units` block changes what bare numbers mean, for the geometry file as well:
+
+```yaml
+units: {length: in, force: lbf, stress: ksi, mass: lb, density: lb/in^3}
+```
+
+## The blocks
+
+`geometry`, `material`, `regions`, `supports`, `load_cases` and `objective` are required.
+
+### geometry
+
+```yaml
+geometry:
+  file: part.step              # STEP, IGES, BREP; STL, PLY, OBJ; or a tet mesh (.msh, .vtk, .vtu, .inp ...)
+  mesh_size: 2.5               # element size. Not needed when the file is a tet mesh
+  refine:                      # optional: smaller elements around a region
+    - {region: hub, size: 1.5, distance: 4, until: 10}      # that size up to 4 mm away, mesh_size from 10 mm on
+```
+
+A third of the thinnest member you expect is a good `mesh_size`. Half the size takes about ten times as long.
+Paths are relative to the problem file.
+
+### material
+
+`Ti-6Al-4V`, `6061-T6` and `7075-T6` are built in with handbook values. For anything else:
+
+```yaml
+material: {name: AlSi10Mg, E: 70 GPa, nu: 0.33, density: 2.67 g/cm^3, yield: 230 MPa}
+```
+
+### regions
+
+Named patches of the surface. Everything else refers to them by name.
+
+```yaml
+regions:
+  bolts: {cylinder: {axis: z, radius: 5}}                                  # every hole of that radius along z
+  pin:   {cylinder: {axis: x, radius: 8, centers: [[0, 40]]}}              # only the one at y = 0, z = 40
+  slot:  {cylinder: {axis: [1, 1, 0], radius: 4, range: [0, 20]}}          # only a stretch along the axis
+  base:  {plane: {normal: z, offset: 0}}                                   # or point: [x, y, z]
+  tip:   {all_of: [{plane: {normal: x, offset: 40}}, {box: [[40, 0, 0], [40, 8, 4]]}]}      # inside all of them
+  ends:  [{plane: {normal: x, offset: 0}}, {plane: {normal: x, offset: 40}}]                # any of them
+  red:   {color: red}                                                      # faces painted in CAD; also "#ff0000"
+  pads:  {group: pads}                                                     # a named group of a mesh
+```
+
+There is `sphere: {center: [x, y, z], radius: r}` too.
+
+### supports
+
+```yaml
+supports:
+  - {region: bolts, fix: xyz}
+  - {region: base, fix: z}
+```
+
+Together they must stop every rigid motion. `check` names the motion that is left.
+
+### load_cases
+
+Each case is computed on its own, and the part has to survive every one of them. The loads inside one case act together.
+
+```yaml
+load_cases:
+  lift:
+    - {region: pin, force: [0, 0, 30 kN], spread: bearing}
+  twist:
+    - {region: pin, moment: [0, 0, 565 N*m]}
+    - {region: base, pressure: 2}                                          # pushes into the surface
+```
+
+A force may also be `{size: 9500 lbf, direction: [0, -0.669, 0.743]}`. `spread` says how a force reaches the surface:
+
+- `area` (default): evenly over the area, as from a bonded or clamped piece
+- `bearing`: like a round pin that pushes against one half of a hole. The force must be perpendicular to the axis
+- `equal`: the same for every node, as OptiStruct's RBE3 does. It depends on the mesh and is meant for comparisons
+
+A moment is taken about the centre of the region. A force that acts somewhere else needs the moment that goes with it.
+
+### objective and constraints
+
+`objective: mass` finds the lightest part that meets the limits. `objective: compliance` finds the stiffest one
+within a given mass. Limits can be combined freely:
+
+```yaml
+objective: mass
+constraints:
+  max_stress: 300                        # von Mises, anywhere outside the zones left out below
+  max_displacement:
+    - {region: hub, limit: 0.15, case: cornering, direction: y}       # case and direction are optional
+  max_compliance: {lift: 5000}           # N mm, per load case or one number for all
+  max_mass: 120 g                        # also max_volume, or volume_fraction: 0.3
+```
+
+A displacement limit applies to the mean displacement of the region.
+
+### keep and void
+
+```yaml
+keep:                                    # stays solid
+  - {around: bolts, thickness: 4}
+  - {box: [[0, 0, 0], [10, 20, 5]]}      # box, sphere, cylinder, all_of, or the group of a mesh
+void:                                    # stays empty: room for a tool, a cable, a neighbour
+  - {cylinder: {axis: z, radius: 9, centers: [[10, 10]], range: [5, 30]}}
+```
+
+Every loaded region gets a solid layer even without `keep`, and so does every support when there is a stress limit.
+Shapes in `void` are cut out of a CAD file exactly. In a mesh whole elements are removed, which leaves a rough surface,
+so cut them out in CAD where you can.
+
+### stress
+
+```yaml
+stress:
+  exclude: 4                             # not read closer than this to supports and loads. Default: 2 elements
+  joints:                                # a lower limit near some region
+    - {region: bolts, within: 10, max_stress: 200}
+```
+
+Next to a rigid support or a load the computed stress has no limit: the finer the mesh, the higher the number. That zone
+is left out and kept solid. Check those joints by hand.
+
+### manufacturing
+
+```yaml
+manufacturing: {min_wall: 1.5, min_gap: 3}
+```
+
+Walls and rods below `min_wall` are thickened, holes and gaps below `min_gap` are closed. Without `min_gap` it is twice
+`min_wall`. Overhangs are not limited yet.
+
+### settings
+
+Rarely needed.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `filter_radius` | 3 elements | size of the smallest feature the optimizer draws, in mm |
+| `max_iterations` | 200 | per round |
+| `move` | 0.1 | largest change of the density in one iteration |
+| `tolerance` | 0.01 | stop when no density changes more than this |
+| `beta_max` | 8 | how sharply solid and empty are told apart |
+| `penalty`, `relaxation`, `p_norm` | 3, 0.5, 8 | constants of the density and stress model |
+| `solver` | auto | `direct` or `multigrid` |
+
+## What comes out
+
+| File | Content |
+|---|---|
+| `report.html` | the part, whether every limit is met, how sure the stress is, and what was not checked |
+| `part.stl` | the finished part: closed, with exact interfaces |
+| `part.vtu` | its stress and displacement in every load case, for ParaView |
+| `summary.json` | all numbers, for other programs |
+| `log.txt` | what happened, with times |
+| `work/` | saved steps, so that an interrupted run can go on. May be deleted |
+
+The command ends with exit code 0 if every limit and printing check is met, 1 if not, and 2 if the problem could not
+be solved, together with the reason.

@@ -1,0 +1,52 @@
+# A small suspension upright: the lightest part that stays below the stress limit and is stiff
+# enough to hold the wheel. Run it with
+#
+#     caldera run examples/upright.yaml
+#
+# The loads act on the tyre, 230 mm below the hub. They are moved to the hub here, so each force F
+# comes with the moment r x F, r = (0, 0, -230). x: driving direction, y: out to the wheel, z: up.
+name: Suspension upright
+geometry:
+  file: upright.step                 # made by make_upright.py. Put your own STEP file here
+  mesh_size: 4
+  refine: [{region: hub, size: 3}]   # finer at the bearing, where stress is read close to a load
+material:                            # printed aluminium
+  {name: AlSi10Mg, E: 70 GPa, nu: 0.33, density: 2.67 g/cm^3, yield: 230}
+
+regions:
+  hub: {cylinder: {axis: y, radius: 32}}
+  lower: {cylinder: {axis: x, radius: 5, centers: [[0, -95]]}}
+  upper: {cylinder: {axis: x, radius: 5, centers: [[0, 95]]}}
+  link: {cylinder: {axis: z, radius: 4}}
+  caliper: {cylinder: {axis: y, radius: 4.2}}
+
+supports:                            # as in the car: the lower arm holds the part in x, y and z,
+  - {region: lower, fix: xyz}        # the upper one in x and y, the steering link in y only
+  - {region: upper, fix: xy}
+  - {region: link, fix: y}
+
+load_cases:
+  # 1.6 g to the side: 2.6 kN inward and 1.6 kN up on the outer tyre
+  cornering: [{region: hub, force: [0, -2600, 1600], moment: [-598 N*m, 0, 0]}]
+  # 2.2 kN to the rear and 1.5 kN up. The wheel turns freely in its bearing, so the brake torque of
+  # 506 N m does not act on the hub. It reaches the upright through the caliper, 70 mm in front of the
+  # hub: 7.23 kN down on the caliper, and the same force up on the bearing.
+  braking:
+    - {region: hub, force: [-2200, 0, 8730]}
+    - {region: caliper, force: [0, 0, -7230]}
+  # a kerb: 4 kN up and 1.5 kN to the rear
+  bump: [{region: hub, force: [-1500, 0, 4000]}]
+
+keep:
+  - {around: hub, thickness: 4}
+  - {around: lower, thickness: 5}
+  - {around: upper, thickness: 5}
+  - {around: link, thickness: 5}
+  - {around: caliper, thickness: 5}
+
+objective: mass
+constraints:
+  max_stress: 120
+  max_displacement: [{region: hub, limit: 0.15}]
+stress: {exclude: 5}
+manufacturing: {min_wall: 3, min_gap: 5}

@@ -1,0 +1,31 @@
+# A small engine mount: the lightest part that carries three load cases without exceeding
+# 300 MPa anywhere. Run it with
+#
+#     caldera run examples/engine_mount.yaml
+#
+# and open results/engine_mount/report.html. To use your own part, export its design space as
+# STEP and change this file. Numbers without a unit are mm, N, MPa.
+name: Engine mount
+geometry:
+  file: engine_mount.step            # made by make_engine_mount.py
+  mesh_size: 2.5                     # smaller finds finer members and takes longer
+material: 7075-T6                    # or {name: ..., E: 71.7 GPa, nu: 0.33, density: 2.81 g/cm^3, yield: 503}
+
+regions:                             # surfaces, found by their shape on any mesh
+  bolts: {cylinder: {axis: y, radius: 4.5}}         # all four: only the radius is given
+  pin: {cylinder: {axis: z, radius: 6}}
+supports:
+  - {region: bolts, fix: xyz}
+load_cases:
+  lift: [{region: pin, force: [0, 30 kN, 0], spread: bearing}]
+  pull: [{region: pin, force: [20 kN, 0, 0], spread: bearing}]
+  sway: [{region: pin, force: [0, 15 kN, 10 kN]}]
+
+keep:                                # stays solid
+  - {around: bolts, thickness: 4}
+  - {around: pin, thickness: 4}
+
+objective: mass
+constraints: {max_stress: 300}
+stress: {exclude: 4}                 # stress is not read closer than this to bolts and pin
+manufacturing: {min_wall: 1.5, min_gap: 3}
