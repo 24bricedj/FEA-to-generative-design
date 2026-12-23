@@ -160,7 +160,11 @@ manufacturing: {min_wall: 1.5, min_gap: 3}
 ```
 
 Walls and rods below `min_wall` are thickened, holes and gaps below `min_gap` are closed. Without `min_gap` it is twice
-`min_wall`. Overhangs are not limited yet.
+`min_wall`.
+
+Overhangs are not limited yet, only measured. The report says how much of the surface is an underside flatter than 45
+degrees, which a printer has to support, and which build direction has the least of it. To measure along a direction of
+your own, add `build_direction: z` (or `-x`, or `[0, 1, 1]`).
 
 `min_gap` also rounds inside corners: their radius is at least half of it. A larger one lowers stress peaks for almost no
 weight. On the engine mount, 6 mm instead of 3 lowered the peak of the first round by 5% and added 0.1 g.

@@ -16,6 +16,8 @@ from io import BytesIO
 import numpy as np
 
 from . import __version__
+from .loads import triangle_areas
+from .overhang import STEEP, hanging, least_support
 
 # one blue for all quantities (dark = more); green, amber and red only for verdicts
 RAMP = ["#cce3fd", "#9cc8fa", "#66a8f4", "#338ced", "#1a68c0", "#0e3d7e"]
@@ -310,6 +312,25 @@ def _limits(r):
             f"estimated error of the mesh ({100*r.checked.stiffness_error:.1f}%).</p>" + table(["Limit", "Allowed", "Found", "Used"], rows, (1, 2, 3)) + "</section>")
 
 
+def _support(r):
+    """What a printer has to support, as (question, answer). It is measured only: no limit applies to it."""
+    X, F, way = r.part.vertices, r.part.triangles, r.problem.manufacturing.build_direction
+    whole = triangle_areas(X, F).sum()
+
+    def size(area):
+        return f"{num(area/100)} cm² ({100*area/whole:.0f}% of the surface)" if area > 1e-4*whole else "none"
+
+    def along(u):
+        axis = np.abs(u).argmax()
+        name = ("-" if u[axis] < 0 else "") + "xyz"[axis]
+        return "along " + (name if np.abs(u[axis]) > 1 - 1e-6 else "(" + ", ".join(f"{q:.2f}" for q in u) + ")")
+    best, least = least_support(X, F)
+    name = f"undersides flatter than {STEEP:g}°, which need support"
+    if way is None:
+        return name, f"{size(least)}, printed {along(best)}, the best of 500 directions"
+    return f"{name}, printed {along(way)}", f"{size(hanging(X, F, [way])[0])}. Least: {size(least)} {along(best)}"
+
+
 def _printing(r):
     from .part import wanted_gap
     from .pipeline import printable
@@ -321,8 +342,9 @@ def _printing(r):
                      + (f", the optimizer opened {made} more" if made > 0 else f", {-made} of them lost the material around them" if made < 0 else "")))
     if c["thinnest_cad_wall"] and man.min_wall and c["thinnest_cad_wall"] < man.min_wall:
         rows.append((f"<span>{mark('warn')}the geometry file has a thinner wall</span>", f"{c['thinnest_cad_wall']:.2f} mm, both sides given"))
+    rows.append(_support(r))
     rows.append(("size", " x ".join(num(s) for s in c["size"]) + f" mm, {c['triangles']:,} triangles"))
-    return ("<section><h2>Can it be printed?</h2><p class=dim>Measured on the triangles in part.stl. Overhangs, supports and build direction are not checked.</p>"
+    return ("<section><h2>Can it be printed?</h2><p class=dim>Measured on the triangles in part.stl. The optimizer does not avoid overhangs yet, so the last lines are for your information.</p>"
             + table(["Check", "Found"], rows) + "</section>")
 
 

@@ -1,6 +1,8 @@
 """What the report says. How it looks can only be judged by opening it (test_end_to_end.py writes one)."""
 from types import SimpleNamespace
 
+import numpy as np
+
 from caldera.report import _history
 
 
@@ -24,3 +26,19 @@ def test_a_peak_without_a_bound_is_not_called_a_missed_limit():
                                                                    verdict="not bounded", worst=["max_stress (MPa)", 290.0, 300.0], final=False)
     r = SimpleNamespace(problem=SimpleNamespace(objective="mass"), histories=[[step], [step]], rounds=[row, {**row, "ok": True, "verdict": "met"}])
     assert "not bounded" in _history(r) and "missed by" not in _history(r)
+
+
+def test_the_report_says_what_the_printer_has_to_support():
+    """A slab on a post: 800 mm^2 of underside if it is printed upright, none if it is printed upside down."""
+    from conftest import box_mesh
+    from caldera.mesh import boundary_faces
+    from caldera.report import _support
+    X, T = box_mesh((6, 6, 5), (30, 30, 25))
+    c = X[T].mean(axis=1)
+    F = boundary_faces(T[(c[:, 2] > 20) | (np.abs(c[:, :2] - 15) < 5).all(axis=1)])[0]
+    part = SimpleNamespace(vertices=X, triangles=F)
+    row = lambda way: _support(SimpleNamespace(part=part, problem=SimpleNamespace(manufacturing=SimpleNamespace(build_direction=way))))
+    name, found = row(np.array([0.0, 0, 1]))
+    assert "45" in name and "along z" in name and found.startswith("8.00 cm") and "none along -z" in found
+    name, found = row(None)
+    assert "along" not in name and "none, printed along -z" in found

@@ -29,6 +29,7 @@ from .geometry import load_geometry
 from .mesh import MeshError
 from .model import E_MIN, build_model, check_targets
 from .optimize import fingerprint, optimize
+from .overhang import STEEP, hanging, least_support
 from .part import LOOK, PartError, adopt, make_part, read_stl, wanted_gap, write_stl
 from .problem import ProblemError, load_problem
 from .regions import RegionError
@@ -406,11 +407,14 @@ def write_fields(path, part, checked):
 def summary(r):
     """The result as plain numbers, for other programs."""
     p, v, man = r.problem, r.checked, r.problem.manufacturing
+    best, least = least_support(r.part.vertices, r.part.triangles)
+    support = dict(flatter_than=STEEP, least_mm2=least, least_along=best, build_direction=man.build_direction,
+                   area_mm2=None if man.build_direction is None else hanging(r.part.vertices, r.part.triangles, [man.build_direction])[0])
     out = dict(name=p.name, caldera=__version__, created=datetime.now().isoformat(timespec="seconds"), problem_file=p.source.name, ok=r.ok,
                preview=r.preview, verified=v is not None, mass_g=r.part.mass, volume_mm3=r.part.checks["volume"],
                design_space_g=float(r.model.V.sum()*p.material.density), seconds=round(r.seconds, 1),
                printing=[dict(check=a, found=b, ok=bool(c)) for a, b, c in printable(r.part.checks, man.min_wall, wanted_gap(p))],
-               part=r.part.checks, rounds=r.rounds, notes=r.notes)
+               support=support, part=r.part.checks, rounds=r.rounds, notes=r.notes)
     if v:
         out.update(peak_stress=dict(at_most=v.peak, computed=v.finest, extrapolated=v.estimate, whole_part=v.whole, bounded=v.bounded,
                                     places=v.places, checks=[asdict(c) for c in v.checks]),
@@ -428,5 +432,7 @@ def _plain(x):
         return {str(k): _plain(v) for k, v in x.items()}
     if isinstance(x, (list, tuple)):
         return [_plain(v) for v in x]
+    if isinstance(x, np.ndarray):
+        return _plain(x.tolist())
     x = x.item() if isinstance(x, np.generic) else x
     return None if isinstance(x, float) and not np.isfinite(x) else x
