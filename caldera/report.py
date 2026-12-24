@@ -200,6 +200,7 @@ def _draw(r):
     middle, far = r.model.nodes.mean(axis=0), 3*np.linalg.norm(size)
 
     def shot(add, way):
+        """A PNG of what `add` puts into the scene, seen from the direction `way` (side, front, up)."""
         p = pv.Plotter(off_screen=True, window_size=(1100, 800), lighting="three lights")
         p.set_background("white")
         add(p)

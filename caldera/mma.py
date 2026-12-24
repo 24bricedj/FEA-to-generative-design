@@ -97,6 +97,9 @@ class MMAConstrained(MMA):
         return p0, q0
 
     def update_c(self, x, df0, f1, df1, keep=None):
+        """One step. Around x both functions are replaced by sums of p/(U - x) + q/(x - L), one term per element. For
+        a given multiplier the best x then follows element by element, and bisection finds the multiplier
+        at which the approximate constraint is just met. Elements in `keep` stay solid."""
         self.asymptotes(x)
         L, U = self.L, self.U
         alpha, beta = self.box(x)

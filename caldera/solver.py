@@ -241,6 +241,7 @@ class MultigridSolver(_Solver):
         self.warm, self.iters = {}, []
 
     def factor(self, E):
+        """Build the matrix for the stiffnesses E, and a multigrid cycle that is nearly its inverse."""
         import pyamg
         self.K = symmetric(self.assembler.upper(E))
         with warnings.catch_warnings():
@@ -250,6 +251,8 @@ class MultigridSolver(_Solver):
         self.M = levels.aspreconditioner(cycle="V")
 
     def solve(self, F, key="forward"):
+        """Displacements for the loads F (one column per load case). `key` names a family of similar loads, so
+        that each solution starts from the last one of its family."""
         single = F.ndim == 1
         b = (F[:, None] if single else F)[self.free]
         x0 = self.warm.get((key, b.shape[1]))

@@ -292,6 +292,7 @@ class _Reader:
 
     # -- the blocks
     def units(self):
+        """What bare numbers in this file mean: self.unit[kind] is the factor to mm, N, MPa or g."""
         u = _table(self.raw.get("units") or {}, "units", (), ("length", "force", "stress", "mass", "density"))
         for kind, name in u.items():
             factor = _find_unit(str(name), kind)
@@ -303,6 +304,7 @@ class _Reader:
         self.unit["volume"] = self.unit["length"]**3
 
     def geometry(self):
+        """The file of the design space, and how finely it is meshed."""
         g = _table(self.raw["geometry"], "geometry", ("file",), ("mesh_size", "refine"))
         f = Path(g["file"])
         f = f if f.is_absolute() or self.folder is None else self.folder/f
@@ -323,6 +325,7 @@ class _Reader:
         return Geometry(f, size, self.unit["length"], refine)
 
     def material(self):
+        """A material by its name, by its numbers, or by its name with some numbers replaced."""
         m = self.raw["material"]
         if isinstance(m, str):
             m = {"name": m}
@@ -412,6 +415,7 @@ class _Reader:
         return Support(self.region(s["region"], where), tuple(k for k in range(3) if "xyz"[k] in fix), joint)
 
     def load(self, l, where):
+        """One load on one region: a force, a moment, a pressure, or several of them."""
         _table(l, where, ("region",), ("force", "moment", "pressure", "spread"))
         F, M = np.zeros(3), np.zeros(3)
         if "force" in l:
@@ -430,6 +434,7 @@ class _Reader:
         return Load(self.region(l["region"], where), F, M, p, spread)
 
     def constraints(self, material):
+        """The limits. A largest mass becomes a volume here, because with one material they are the same limit."""
         c = _table(self.raw.get("constraints") or {}, "constraints", (),
                    ("max_stress", "max_mass", "max_volume", "volume_fraction", "max_compliance", "max_displacement", "max_overhang"))
         out, w = Constraints(), "constraints."
@@ -466,6 +471,7 @@ class _Reader:
         return out
 
     def stress(self):
+        """Where stress is not read, and where a lower limit applies than elsewhere."""
         s = _table(self.raw.get("stress") or {}, "stress", (), ("exclude", "joints"))
         out = StressRule()
         if "exclude" in s:
@@ -478,6 +484,7 @@ class _Reader:
         return out
 
     def settings(self):
+        """The optimizer's constants, each with the default of Settings if the file does not name it."""
         s = _table(self.raw.get("settings") or {}, "settings", (), tuple(Settings.__dataclass_fields__))
         out = Settings()
         for k, v in s.items():

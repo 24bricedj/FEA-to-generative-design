@@ -17,6 +17,8 @@ from .pipeline import KNOWN, check, run, verify_stl
 
 
 def main(argv=None):
+    """The command line. Returns the exit code: 0 if everything passes, 1 if a part came out but misses a limit
+    or a check, 2 if the program could not go on."""
     ap = argparse.ArgumentParser(prog="caldera", description=__doc__.split("\n\n")[0].strip() + "\n\n" + "\n\n".join(__doc__.split("\n\n")[1:]),
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"caldera {__version__}")
