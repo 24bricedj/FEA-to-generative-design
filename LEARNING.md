@@ -31,6 +31,7 @@ module says which function comes from which phase.
 | 18 | Ball joints | it is where statics by hand and finite elements meet |
 | 19 | A sharper projection without a jump | it is short, and it shows what the optimizer's variable really means |
 | 20 | One needle, 48,000 elements | |
+| 21 | Which places may be left out? | it is short, and it decides what "at most" is worth |
 
 ---
 
@@ -443,3 +444,19 @@ the limit. `optimize` now keeps what rho *stands for*: it takes the rho that giv
 
 **Where.** `caldera/part.py`: `merge_close`, `without_flat`, `even_and_fill`. `caldera/mesh.py`: `typical_size`. Tests: `test_a_tiny_jog_in_a_sharp_edge_disappears`,
 `test_merging_never_folds_the_surface`, `test_a_triangle_without_height_is_taken_out`.
+
+## 21. Which places may be left out?
+
+**What it does.** The verifier solves the whole part once and then looks at single places with finer meshes. It cannot do that everywhere, so it leaves out the places whose stress is too low
+to hold the peak. For that it has to guess how much finer meshes would add there. The first rule took the largest rise at the places tried so far, and it was wrong: the hottest places
+of a finished part are easy ones. In the engine mount they rose by 11% at most, so the search ended after 9 places. One that was left out would have risen from 238 to 279 MPa, past the peak of 274.
+
+**Derive.**
+1. Of 221 places in two finished parts, 5 rose by more than 25%. A search leaves out 30 places that would beat the peak with such a rise. How likely is it that none of them does?
+2. The peak has 92% of the limit. Which readings may be left out if the stress can be 1.11 times the reading? And with 1.4 times?
+3. A round cavity in a pulled bar has about twice the stress of the bar beside it, however small it is. The elements of the whole part are larger than the cavity and hardly see it. Up to which peak
+   elsewhere does a rule with 1.4 find it? Which other information would you use, so that no factor is needed?
+
+**Hint.** For 1: multiply the chances. For 3: the package knows the smallest radius that it gave to the surface itself (`min_gap`), but not that of a part from somewhere else.
+
+**Where.** `caldera/verify.py`: `verify`, `RISE`. Test: `test_a_place_that_the_whole_part_reads_far_too_low_is_found`.

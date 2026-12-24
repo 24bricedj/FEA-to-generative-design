@@ -164,7 +164,8 @@ def test_stress_at_a_spherical_cavity(cavity):
     top = max(v.checks, key=lambda c: c.upper)
     assert abs(np.linalg.norm(np.array(top.x) - [6, 6, 22]) - 2) < 0.1                    # found at the cavity
     assert exact < v.estimate < 1.05*exact and v.estimate <= v.peak < 1.06*exact
-    assert v.bounded and v.places < 8
+    assert v.bounded and v.places < 8 and 1 < v.rise < 1.2
+    assert v.needed > 1.4                                                                 # the far bar has half the stress of the cavity
 
 
 def test_new_nodes_in_a_ball_lie_on_the_cavity_and_follow_the_whole_part(cavity):
@@ -247,6 +248,20 @@ def test_nothing_counts_as_over_its_limit_on_the_word_of_two_meshes():
     fine = [c for c in v.checks if exact(c) < 0.95*135]
     assert v.peak > 180 and fine and all(c.upper < 135 for c in fine)
     assert all(len(c.levels) > 2 for c in v.checks if c.upper > c.limit)
+
+
+def test_a_place_that_the_whole_part_reads_far_too_low_is_found():
+    """A long smooth cavity with 144 MPa beside it, and a tiny one that the mesh of the whole part hardly sees: it reads
+    117 MPa there, and finer meshes find more than 230. The other places are read right to 1%, so nothing warns of it."""
+    import manifold3d as mf
+    solid = mf.Manifold.cube((12, 12, 40)) - mf.Manifold.sphere(2.0, 64).scale((1, 1, 2.5)).translate((6, 6, 13)) - mf.Manifold.sphere(0.5, 24).translate((6, 6, 28))
+    g = solid.to_mesh64()
+    X, F, _ = even_out(np.asarray(g.vert_properties)[:, :3].copy(), np.asarray(g.tri_verts).astype(np.int64), np.ones(solid.num_tri(), np.int64), 1.5, 0.2)
+    m = build_model(load_problem(copy.deepcopy(BAR)), Mesh(*fill_surface(X, F, 1.5)))
+    v = verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, per_case=1, log=lambda *a: None)
+    worst = max(v.checks, key=lambda c: c.upper)
+    assert np.linalg.norm(np.array(worst.x) - [6, 6, 28]) < 1 and worst.finest > 198               # a round one would have 198
+    assert v.rise > 2 and v.places == 3                                                              # it misses the limit, so the search ends here
 
 
 def test_limits_are_judged_with_the_verified_number(cavity):

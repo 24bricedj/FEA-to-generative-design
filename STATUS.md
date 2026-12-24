@@ -13,12 +13,13 @@ Branch `caldera-package`. Updated 2026-12-24.
 | GE bracket, new design | 265.3 g from 2,071 g | at most 676 (706) MPa. At the bolts at most 556 (600) MPa | 1.40 (1.27) mm | 6 of the design space, 3 of the optimizer | 51 minutes |
 
 - **On your computer:** open `report.html` in `results/engine_mount`, `results/upright` and `results/ge_bracket`. The part itself is `part.stl` beside it.
-- **Tests:** all 447 fast and all 11 slow ones pass (24 December, on Windows). Run twice, the 254 g design gave exactly the same part.
+- **Tests:** all 449 fast and all 11 slow ones pass (24 December, on Windows). Run twice, the 254 g design gave exactly the same part.
 - **Nothing has been printed or loaded yet.** All of this is the result of a linear model.
 - **The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
   The README on this branch says so. `main` still shows the old number until this branch is merged.
 - **Open:** the pull request, and the old published STL (both in section 4).
-- **Running now, by itself:** one more test of the repairs, and the GE bracket from its problem file once more.
+- **Being checked again (24 December, 05:30).** My verifier left out places that read low on the coarse mesh and can still be hot (finding 35). That is corrected. With the longer search the engine mount
+  has **at most 280 instead of 275 MPa**, and the upright stays at 111. The two GE parts are being checked now. Until that is done, please do not quote their stress. Then all parts are made once more from scratch with the final code.
 
 ## The GE bracket, in the order you asked for
 
@@ -162,7 +163,7 @@ placeholder loads until you set your own (1.6 g in a corner, 120 MPa, 0.15 mm at
 | Install and run from a fresh clone | done: install, check and run, one command each |
 | README section | done |
 
-Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (447 tests, about 4 minutes, all pass).
+Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (449 tests, about 4 minutes, all pass).
 The slow suite, `pytest -m slow`, runs the phase scripts' own checks and 2D reference cases, repeats Phase 7's fine
 bracket and compares the GE bracket with Phase 10. The GE tests need the licensed geometry and are skipped without it.
 
@@ -312,7 +313,7 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    and failed: 269.0, 271.0, 272.0 and 274.2 g, with 8.2, 6.9, 8.8 and 3.9% too much stress. There are three reasons. More material cools the place it is meant for, but every round draws the surface anew, and that alone can move a peak
    by 5%: one place went from 696 to 736 MPa although its wall had just grown. A filled corner can make a new hot place at its rim. And at a free edge the wall behind the spot says little about what would help. So the rule stays:
    repair a part whose stress is less than 10% too high, or when only two rounds are left, and optimize again otherwise. A wall that was made thicker before and is still too hot now gets twice as much as before, then four
-   times. Whether that is enough for this part is still being tested.
+   times. That cooled the one stubborn edge of this part, from 107 to 98% of its limit, but not the part: with it, the repairs ended at 277.4 g and 11.9% too much, at a bolt where nothing had been changed.
 32. **"Missed by 4%" was partly the error band.** In the last of those rounds the finest meshes read 698 and 699 MPa, below the limit of 706, and only the bounds were above it. Such a place gets another mesh now. That takes
    seconds, and a wrong "missed" costs a whole round.
 33. **What a user gets wrong has to show up in `check`, not hours later.** I went through the problem file of the upright with typical mistakes. Most had a clear answer, five did not. One wrong centre among several bolts was
@@ -322,3 +323,8 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
 34. **None of the three parts is close to buckling.** The package does not check that, so I did it once with a separate script (linear buckling with quadratic elements; for a slender column it gives 107.8 N where Euler's formula
    gives 107.9). The lowest buckling load is 68 times the load for the engine mount, 34 times for the upright and 18 times for the GE bracket, always in the worst load case. The script assembles its matrices on its own, so its
    compliance is also an independent check of the verifier: they agree within 0.1% for the engine mount, 0.3% for the upright and 1.7% for the GE bracket. The script's meshes were coarser, and coarser ones are always a little too stiff.
+35. **The verifier's search for hot places was too short. Phase 10 had the same kind of gap.** It looked at every place that could beat the peak if finer meshes added as much there as at the worst place so far. But the hottest
+   places of a finished part are easy ones: in the engine mount they rose by 11% at most, so the search ended after 9 places. In the last part of finding 31 a place at a bolt rose from 479 to 641 MPa, and it was on the list
+   by luck. So I checked the finished parts again, down to places that would need a rise of 50 to 60%. Of 221 places in the engine mount and the upright, 5 rose by more than 25%, and one of them has a bound of 279 MPa where I had
+   reported a peak of at most 275. Now a part that meets its limits gets a longer search: every place is checked that could beat the peak with 1.4 times its reading, 60 to 80 places instead of 10. The report says how large the rise would have to be at the hottest
+   place left out. A test has a bar with a tiny cavity: the old rule reported 144 MPa for it, and finer meshes find more than 230.

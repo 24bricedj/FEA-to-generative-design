@@ -92,6 +92,17 @@ def test_the_report_lists_what_the_ball_joints_carry():
     assert _joints(SimpleNamespace(checked=SimpleNamespace(forces={}))) == "" and _joints(SimpleNamespace(checked=None)) == ""
 
 
+def test_the_report_says_how_far_off_an_unchecked_place_would_have_to_be():
+    from caldera.report import _stress
+    from caldera.verify import Check
+    check = Check(x=[0, 0, 0], why="pull #1", case="pull", zone="", limit=300.0, levels=[90.0, 95.0, 97.0], h=0.25, finest=97.0, estimate=98.0, upper=99.5, rate=1.3, growing=False)
+    v = SimpleNamespace(size=1.0, places=12, peak=99.5, checks=[check], rise=1.254, needed=1.418)
+    text = _stress(SimpleNamespace(checked=v, part=SimpleNamespace(tets=np.zeros((1000, 4)))))
+    assert "12 hot places" in text and "at least 1.41 times" in text and "at most 1.26 times" in text        # both rounded to the safe side
+    v.needed = np.inf
+    assert "inf" not in _stress(SimpleNamespace(checked=v, part=SimpleNamespace(tets=np.zeros((1000, 4)))))
+
+
 def test_an_upper_bound_is_never_rounded_down():
     """A bound of 114.5 MPa was shown as "at most 114 MPa"."""
     from caldera.report import num

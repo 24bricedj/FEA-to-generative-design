@@ -26,8 +26,9 @@ What is new compared with Phases 8 and 10:
     may lie inside it. Those places get a fourth mesh in a smaller ball, and if need be a
     fifth (look_closer). If the stress still speeds up, the result is called unbounded.
   * The hottest place on the whole part need not hold the highest stress. Every place is
-    checked whose stress there, times the largest correction seen so far, could exceed the
-    verified peak.
+    checked that could exceed the verified peak if finer meshes added as much there as at the
+    worst place so far. The places tried first may all be easy ones, though. So in a part that
+    meets its limit, every place is checked that could exceed the peak with RISE times its reading.
 """
 from dataclasses import dataclass, field
 
@@ -48,6 +49,7 @@ RADIUS, GAP, APART = 4.5, 1.0, 4.5      # in elements: ball, zone next to the cu
 GB_PER_MILLION = 12                     # memory the whole part takes, measured with 0.2 to 1 million tets
 CLOSER = 2.5, 1.6                       # smaller balls, for the places that need a fourth and a fifth mesh
 FS, P_MIN, P_MAX = 1.25, 0.5, 1.0       # Roache's safety factor; the range the rate is clipped to
+RISE = 1.4                              # how many times its reading on the whole part the stress of an unchecked place may have
 
 
 # ------------------------------------------------------------------ from levels to a number
@@ -164,6 +166,8 @@ class Verification:
     allowed: np.ndarray           # the stress limit at each of these nodes, nan where stress is not read
     U: np.ndarray                 # displacements of the mesh nodes (nodes, 3, cases)
     places: int = 0               # how many places were studied
+    rise: float = 1.0             # largest upper bound at one of them, over what the whole part reads there
+    needed: float = np.inf        # what that would have to be at the hottest of all other places to exceed the peak
     rising: dict = field(default_factory=dict)       # name of a stress limit -> MPa on the finest mesh, if the stress there has no bound
     forces: dict = field(default_factory=dict)       # ball joint -> {load case: [x, y, z] in N, what the joint pushes the part with}
     notes: list = field(default_factory=list)
@@ -399,7 +403,7 @@ def look_closer(part, found, doubtful):
 
 
 # --------------------------------------------------------------------------- everything
-def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=60, log=print):
+def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=150, log=print):
     """Verified stress, stiffness and limits of a finished part.
 
     Parameters
@@ -421,7 +425,8 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=60, log=
     ok, joint = part.zones(X)
     if not ok.any():
         raise ProblemError(f"stress.exclude = {exclude:g} mm covers the whole part, so stress can be read nowhere")
-    top, share = problem.constraints.max_stress or 1.0, 1 + part.stiffness_error
+    limit, share = problem.constraints.max_stress, 1 + part.stiffness_error
+    top = limit or 1.0
     relative = [1.0] + [top/j.max_stress for j in joints]                    # stress in a joint counts more: its limit is lower
     hot = np.where(ok, 1.0, 0.0)[:, None]*part.stress*np.array(relative)[joint + 1][:, None]
     checks, done, covered = [], [], np.zeros(len(X), bool)
@@ -437,7 +442,7 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=60, log=
         ball = Ball(part, P, RADIUS)
         ball.refine()
         # Two meshes can only rule a place out: as the peak, and as one that misses its limit
-        if worst(ball.verdicts()) > min(peak, problem.constraints.max_stress or peak) or _sharp_inside_corner(part, P):
+        if worst(ball.verdicts()) > min(peak, limit or peak) or _sharp_inside_corner(part, P):
             ball.refine()
         found = ball.verdicts()
 
@@ -445,7 +450,7 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=60, log=
             """Is the stress still speeding up, or its bound too vague this close to the limit?"""
             r = share*relative[key[1]]
             return (v["growing"] and r*v["upper"] > 0.6*max(peak, worst(found))
-                    or unclear(v, r, problem.constraints.max_stress or peak))
+                    or unclear(v, r, limit or peak))
 
         look_closer(part, found, doubtful)
         for (c, z), v in found.items():
@@ -475,13 +480,15 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=60, log=
     while True:                                                # could any other place still beat the peak?
         rest = np.where(covered[:, None], 0.0, hot)
         i, c = np.unravel_index(rest.argmax(), rest.shape)
-        if rest[i, c]*factor <= peak:
+        rise = factor if limit and peak > limit else max(factor, RISE)           # a part that misses its limit needs no longer search
+        if rest[i, c]*rise <= peak:
             break
         if len(done) >= most:
             notes.append(f"stopped after {most} places. The highest stress among the unchecked ones is {rest[i, c]:.0f} MPa on the "
-                         f"whole part, so up to about {rest[i, c]*factor:.0f} MPa is possible there")
+                         f"whole part, so up to about {rest[i, c]*rise:.0f} MPa is possible there")
             break
         study(int(i), f"{cases[c]} (extra)")
+    needed = float(peak/rest[i, c]) if rest[i, c] > 0 else np.inf
 
     checks.sort(key=lambda c: -c.upper*(top/c.limit if c.limit else 1))
     raw = max(c.upper for c in checks)
@@ -499,7 +506,7 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=60, log=
     v = Verification(peak=raw, finest=max(max(c.levels) for c in checks), estimate=max(c.estimate for c in checks),
                      whole=float(part.stress[ok].max()), bounded=not bad, checks=checks, limits=[], compliance=part.compliance,
                      displacement=moved, stiffness_error=part.stiffness_error, linear_error=part.linear_error, size=s,
-                     stress={n: part.stress[:, i] for i, n in enumerate(cases)}, U=part.U, places=len(done), notes=notes, forces=part.forces,
+                     stress={n: part.stress[:, i] for i, n in enumerate(cases)}, U=part.U, places=len(done), rise=float(factor), needed=needed, notes=notes, forces=part.forces,
                      allowed=np.where(ok, np.array([problem.constraints.max_stress or np.nan] + [j.max_stress for j in joints])[joint + 1], np.nan))
     v.limits = _limits(problem, v, float(part.V.sum()), share, X, T)
     return v

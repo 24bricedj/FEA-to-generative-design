@@ -625,7 +625,7 @@ def summary(r):
                support=support, part=r.part.checks, rounds=r.rounds, notes=r.notes)
     if v:
         out.update(peak_stress=dict(at_most=v.peak, computed=v.finest, extrapolated=v.estimate, whole_part=v.whole, bounded=v.bounded,
-                                    places=v.places, checks=[asdict(c) for c in v.checks]),
+                                    places=v.places, rise=v.rise, needed=v.needed if np.isfinite(v.needed) else None, checks=[asdict(c) for c in v.checks]),
                    limits=[dict(name=n, value=a, limit=b, met=c) for n, a, b, c in v.limits], compliance=v.compliance,
                    displacement=v.displacement, stiffness_error=v.stiffness_error, joint_forces=v.forces)
     else:

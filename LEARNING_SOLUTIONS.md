@@ -545,3 +545,14 @@ element is as small as the width allows. So tens of thousands is what one needle
 
 **3.** Merging two corners of the tube leaves the third corner of the ring joined to them by one edge. This edge has four triangles, two from each side of the ring. The surface touches itself there,
 and it has no inside any more that a mesher could fill. The third common neighbour is this third corner.
+
+## 21. Which places may be left out?
+
+**1.** `(1 - 5/221)^30 = 0.50`. So the old rule was right about as often as a coin. (The 221 places are not a fair sample, but the order of magnitude is what counts.)
+
+**2.** Everything below `0.92/1.11 = 83%` of the limit, or below `0.92/1.4 = 66%`. In the engine mount that is the difference between 9 places and about 80. Most of them take two or three small meshes each,
+so the longer search costs minutes, and only a part that meets its limits gets it.
+
+**3.** If the elements do not see the cavity at all, the whole part reads the stress of the bar, S, and the truth is 2 S. The rule looks there as long as `1.4 S` is above the peak, so for every
+peak up to 1.4 S. Between 1.4 S and 2 S it is missed. No factor is safe for a detail that the elements do not see. Its size is: where the surface has a radius smaller than about one element, the reading is not to be
+trusted, whatever it says. In a part of this package no hollow is sharper than half of `min_gap`, unless the geometry file has one.
