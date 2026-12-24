@@ -6,7 +6,8 @@ The geometry is licensed and not in the repository, so these tests only run on a
     pytest -m slow tests/test_ge.py          (1 minute, 6 GB)
 
 The reference numbers were computed with phase10-printability/ge_joint.py (setup and stress_pnorm, its
-solver at a tolerance of 1e-10) for the stored design ge_jk1_rho.npy.
+solver at a tolerance of 1e-10) for the stored design ge_jk1_rho.npy. For the 254 g design they are the
+last lines of its own log, ge_jk3.log.
 """
 from dataclasses import replace
 from pathlib import Path
@@ -27,6 +28,7 @@ from caldera.solver import make_solver
 
 ROOT = Path(__file__).parents[1]
 MESH, DESIGN = ROOT/"phase8-ge-benchmark"/"ge_envelope_ref1.msh", ROOT/"phase10-printability"/"ge_jk1_rho.npy"
+LIGHTEST, KAPPA = (ROOT/"phase10-printability"/name for name in ("ge_jk3_rho.npy", "kappa3.npy"))
 WINNER = ROOT/"phase8-ge-benchmark"/"data"/"566.vtk"
 pytestmark = [pytest.mark.slow, pytest.mark.skipif(not (MESH.exists() and DESIGN.exists() and WINNER.exists()), reason="needs the licensed GE data")]
 LBF = 4.4482216152605
@@ -39,17 +41,8 @@ def ge():
     return m, PDEFilter(m.nodes, m.tets, 7.5)
 
 
-def evaluate(m, pde, lock, gradients=False):
-    rho = np.load(DESIGN)
-    rho[m.keep] = 1.0
-    r = Responses(m, DesignChain(pde, m.keep, lock_physical=lock, beta=8.0))
-    return r.evaluate(rho, gradients=gradients), r
-
-
-def test_phase_10s_inputs_give_phase_10s_numbers(ge):
-    """The same supports, loads, solid zones and stress zones as ge_joint.py: then the combined p-norm
-    of all cases, its gradient, every peak and the mass have to agree."""
-    m, pde = ge
+def phase_10(m):
+    """The model as ge_joint.py sets it up: the same supports, loads, solid zones and stress zones."""
     X, c, bolt, pin = m.nodes, m.mesh.centroids, m.mesh.node_groups["bolt"], m.regions["pin"].nodes
     d_bolt, d_pin = cKDTree(X[bolt]).query(c)[0], cKDTree(X[pin]).query(c)[0]
     keep = np.zeros(len(m.tets), bool)
@@ -60,19 +53,48 @@ def test_phase_10s_inputs_give_phase_10s_numbers(ge):
     assert (len(far), len(joint), keep.sum()) == (222558, 101343, 66767)
     F = m.F.copy()
     F[:, 3] = rbe3_moment_z(X, pin, 3*len(X), 5000*LBF*25.4)
-    theirs = replace(m, F=F, keep=keep, fixed=np.unique(3*bolt[:, None] + np.arange(3)), measured=np.r_[far, joint],
-                     weight=np.r_[np.ones(len(far)), np.full(len(joint), 706/600)])
+    return replace(m, F=F, keep=keep, fixed=np.unique(3*bolt[:, None] + np.arange(3)), measured=np.r_[far, joint],
+                   weight=np.r_[np.ones(len(far)), np.full(len(joint), 706/600)])
 
+
+def evaluate(m, pde, lock, gradients=False, design=DESIGN):
+    rho = np.load(design)
+    rho[m.keep] = 1.0
+    r = Responses(m, DesignChain(pde, m.keep, lock_physical=lock, beta=8.0))
+    return r.evaluate(rho, gradients=gradients), r
+
+
+def test_phase_10s_inputs_give_phase_10s_numbers(ge):
+    """The combined p-norm of all cases, its gradient, every peak and the mass."""
+    m, pde = ge
+    theirs = phase_10(m)
     e, r = evaluate(theirs, pde, lock=False, gradients=True)
     norm = np.array([706*(f + 1)/k for f, k in zip(e.f, r.correction)])            # one per load case
     total = (norm**8).sum()**(1/8)
     slope = np.array([706*g/k for g, k in zip(e.df, r.correction)])
     way = np.random.default_rng(0).standard_normal(len(m.tets))
-    way[keep] = 0
+    way[theirs.keep] = 0
     assert np.isclose(total, 1592.1701439, rtol=1e-6)
     assert np.isclose((norm/total)**7 @ slope @ way, -22.1146149, rtol=1e-5)
     assert np.allclose(list(e.info["peak"].values()), [706.30, 701.64, 657.28, 678.45], atol=0.05)
     assert np.isclose(e.info["mass"], 252.99, atol=0.01)
+
+
+@pytest.mark.skipif(not (LIGHTEST.exists() and KAPPA.exists()), reason="needs the stored 254 g design")
+def test_the_254_g_design_has_the_numbers_of_its_own_log(ge):
+    """The last iteration in ge_jk3.log: 56,900 mm^3. "eff peaks" 706, 697, 653 and 680 MPa are the highest of all measured
+    elements, where stress near a bolt counts 706/600 times. "joint raw" 573, 592, 460 and 299 MPa is only near the
+    bolts, without that factor. Both include the correction kappa3 for the coarse mesh."""
+    m, pde = ge
+    theirs = phase_10(m)
+    theirs = replace(theirs, kappa=np.load(KAPPA)[:, theirs.measured])
+    near = theirs.weight > 1
+    joints = replace(theirs, measured=theirs.measured[near], weight=np.ones(near.sum()), kappa=theirs.kappa[:, near])
+    e, _ = evaluate(theirs, pde, lock=False, design=LIGHTEST)
+    j, _ = evaluate(joints, pde, lock=False, design=LIGHTEST)
+    assert [round(q) for q in e.info["peak"].values()] == [706, 697, 653, 680]
+    assert [round(q) for q in j.info["peak"].values()] == [573, 592, 460, 299]
+    assert np.isclose(e.info["mass"], 56903*m.problem.material.density, rtol=2e-4)
 
 
 def test_the_problem_file_differs_in_ways_that_are_known(ge):

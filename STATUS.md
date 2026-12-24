@@ -9,14 +9,17 @@ Branch `caldera-package`. Updated 2026-12-23.
 | | Mass | Verified peak stress | Thinnest wall | Holes | State |
 |---|---|---|---|---|---|
 | 1. The 254 g design with a new surface | 261.2 g | no bound at one spot. The next highest place has 690 of 706 MPa. At the bolts 944 of 600 MPa | 1.29 mm | 8 (6 of the design space, 2 of the optimizer) | done, **misses its limits** |
-| 1b. The same, stronger where it is too hot | | | | | running |
-| 2. A new design from `examples/ge_bracket.yaml` | | | | | started, paused for 1b |
+| **1b. The same, stronger where it is too hot** | **266.7 g** | **at most 688 of 706 MPa. At the bolts at most 568 of 600 MPa** | **1.31 mm** | **7** (6 of the design space, 1 of the optimizer) | done, **meets every limit** after one round of repairs (14 minutes) |
+| 2. A new design from `examples/ge_bracket.yaml` | | | | | running |
 | 3. The nested study on GE's winner | | | | | after 2 |
 
 **Why 261 g and not 254?** The design is the same, element by element. Phase 10 blurred the solid zones around bolts and pin and counted them as 48.1 g. Really solid
 they are 52.9 g. Bringing thin walls and narrow gaps up to their minimum adds the other 2.0 g.
 
-**Why does it miss?** The spot without a bound is one of the old pinholes, now a window of 2.7 mm in a thin web. The places at the bolts are new: none of the 23 spots that Phase 10 checked is closer to them than 10 mm.
+**What did the repairs do?** 5.5 g of material went to 11 places: a larger radius at 10 of them, a thicker wall at 8. The window that nobody had meant is closed. The hottest place at a bolt went from 858 to 312 MPa on the
+whole-part model, and the hottest one now is another. The narrowest gap is 3.76 mm (2.54 needed). The part is `results/ge_254g/part.stl` on your computer, with its report next to it.
+
+**Why did the first one miss?** The spot without a bound is one of the old pinholes, now a window of 2.7 mm in a thin web. The places at the bolts are new: none of the 23 spots that Phase 10 checked is closer to them than 10 mm.
 GE's own bolt seats have a fillet of 2.5 mm right next to the rigid support, and the optimizer's coarse mesh read 592 MPa where the finished part has 858 to 944.
 
 Your input files are unpacked. The mesh hash matches, and so do all other checksums. `ge_jk3_ckpt.npz` is in the manifest but not in the zip; nothing needs it.
@@ -64,15 +67,15 @@ python -m caldera run     problem.yaml --design rho.npy   # a verified part from
 | Phase 7 fine bracket | c = 4.954 | 4.9540, with the phase scripts and with the package | none |
 | Solver vs OptiStruct on the GE winner | 0.00% x 3, 1.93% in torsion | better than 0.001% in all four | the 1.93% was an error in the torsion load (finding 3) |
 | GE part ref2 | 387 g, 481 MPa | not repeated | its density field is not on this machine. The 481 MPa came from a single 1 mm mesh |
-| GE part jk3 | 254 g, at most 682 MPa | 254 g; **682 MPa is withdrawn** | the method read too low in thin walls (finding 1) |
+| GE part jk3 | 254 g, at most 682 MPa | the design: 254 g, and all eight peaks of its log. Its STL: **682 MPa is withdrawn**. As a sound part: 266.7 g, at most 688 MPa | the old method read too low in thin walls (finding 1), and the old mass left out half of the rims of the solid zones |
 | Gradients vs finite differences | about 1e-6 | 1e-6 or better for every objective and limit | none |
 
 ## 3. Recommendations, most useful first
 
 **Method**
 
-1. **Make the 254 g part again from its density field before its number is used anywhere.** The published STL has a pinhole and two sharp dents.
-   No peak stress can be stated for it, not even a high one.
+1. **Quote 266.7 g and 688 MPa for the GE bracket, not 254 g.** The published STL has a pinhole and two sharp dents, so no peak stress can be stated for it, not even a high one. The new part has the same layout, and
+   walls, gaps and stress all pass.
 2. **Ask for a sensible `min_gap`, not a large one.** Half of it is the smallest radius of every inside corner, and each of them costs weight. 8 instead of 5 mm lowered the peak of the upright by 7% for 1% more weight
    (finding 20). The corners that are still too hot get a larger radius by themselves now, and only they (finding 26).
 3. **Read a verified peak as good to about 1%.** The error band was tested on 128 places of several parts that got a fourth or fifth mesh (finding 15). So a part that meets its limit by
@@ -101,6 +104,8 @@ python -m caldera run     problem.yaml --design rho.npy   # a verified part from
 ## 4. Decisions for you
 
 1. **Merge the pull request** when you are happy with it. Until then `main` still shows the withdrawn 682 MPa.
+2. **Should the new GE part be published?** `phase8-ge-benchmark/ge_bracket_254g.stl` in the repository is the old one, with its flaws. I left the new STL out of git, because it follows the shape of GE's design space.
+   The old one does too, so this is a question for you: replace it, remove it, or leave it with its warning.
 
 Decided on 23 December: GE's and SimJEB's files stay out of the repository. The smallest gap in the GE bracket stays twice the smallest wall (2.54 mm). The upright keeps its
 placeholder loads until you set your own (1.6 g in a corner, 120 MPa, 0.15 mm at the hub, the tyre 30 mm outside the steering axis). The six files that were not in git are in
@@ -125,9 +130,9 @@ placeholder loads until you set your own (1.6 g in a corner, 120 MPa, 0.15 mm at
 | GE bracket from a problem file, compared with Phase 10 | set-up done, see the table below. Full run to do |
 | A CAD file made by someone else (GE's STEP: painted faces, several solids) | `check` and part making take it as it is, without Phase 8's meshing script. With the density of Phase 10 (jk1): 256.0 g, closed, one piece, walls at least 1.30 mm. 42 random variations of the engine mount came out sound as well |
 | 254 g part checked with the new verifier, compared with the force-loaded cuts | done: the two methods agree at the 23 old spots, and three flaws of the STL turned up (finding 1) |
-| 254 g part made again from its density | new surface done, stronger version running (table at the top) |
+| 254 g part made again from its density | done: 266.7 g, at most 688 of 706 MPa (table at the top) |
 | Supports that turn like a ball joint | done, tested against the full system of equations, statics and beam theory |
-| Second demo (suspension upright, STEP file) | first version done: 435 g, at most 114.5 of 120 MPa. To be repeated with today's improvements |
+| Second demo (suspension upright, STEP file) | done: 430.5 g, at most 114.7 of 120 MPa, 0.074 of 0.15 mm at the hub, 4 rounds, 76 minutes. To be repeated with finding 26, about 20 g lighter |
 | Learning notes (`LEARNING.md`, `LEARNING_SOLUTIONS.md`) | done for everything built so far |
 | Install and run from a fresh clone | done: install, check and run, one command each |
 | README section | done |
@@ -161,11 +166,11 @@ largest, so their single-element differences are round-off. The gradient itself 
 | Phase 7 fine bracket, 263,931 tets | c = 4.9540 | c = 4.9540 after 43 updates (`tests/test_phase7.py`) |
 | Displacements of the GE winner against OptiStruct | 0.00% x 3, 1.93% torsion | better than 0.001% in all four cases (finding 3) |
 | Phase 10's jk1 design, with Phase 10's inputs | p-norm 1592.170, peaks 706.3, 701.6, 657.3, 678.5 MPa, 252.99 g | the same: p-norm to 3e-8, its gradient to 4e-7 (`tests/test_ge.py`) |
-| The same design with the package's own set-up | | p-norm +0.4%, peaks 680, 687, 656, 651 MPa, 257.9 g. Every difference is explained (findings 3, 12, 13) |
+| Phase 10's 254 g design (jk3), with Phase 10's inputs and its correction for the coarse mesh | 56,903 mm^3; peaks 706, 697, 653, 680 MPa; at the bolts 573, 592, 460, 299 MPa | the same, to the last digit of its log (`tests/test_ge.py`) |
+| The jk1 design with the package's own set-up | | p-norm +0.4%, peaks 680, 687, 656, 651 MPa, 257.9 g. Every difference is explained (findings 3, 12, 13) |
 | Gradients against finite differences | 1e-6 | 1e-6 or better for every objective and limit, overhangs included |
 
-Not repeated: the 387 g part (ref2), because its density field is not on this machine, and the 254 g part (jk3), whose
-field is still to come. The package is 3D only, so the 2D examples stay in their phase folders and are run there
+Not repeated: the 387 g part (ref2), because its density field is not on this machine. The package is 3D only, so the 2D examples stay in their phase folders and are run there
 (`tests/test_phase_scripts.py`): L-bracket 0.311, MBB beam 202.77 with OC. With MMA it is 202.41 with NumPy 2.3.5 and 202.24
 with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the last digits decide where it stops.
 
@@ -186,8 +191,8 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    Left to choose its own spots, the new verifier found three that the old list missed, all of them flaws of
    the STL: a pinhole at (-60, -47, 26) and sharp dents at (-86, -29, 37) and (-125, -37, 18). Stress there
    passes 1200 MPa and keeps rising with refinement, because the surface has sharp inside edges (23 of
-   them, 18.5 mm in all). So for this STL no peak stress can be stated. The cure is a new surface made from
-   the density field, once `ge_254g_field.zip` is here.
+   them, 18.5 mm in all). So for this STL no peak stress can be stated. The cure was a new surface made from
+   the density: 266.7 g, at most 688 MPa (table at the top).
    The 481 MPa of the 387 g part was read from a single 1 mm mesh and has not been rechecked either.
 2. **Such a number is an estimate, not a strict bound.** The error band assumes that the change from level
    to level shrinks. In 10 of the 52 old checks above 450 MPa it grows, including the two that set
