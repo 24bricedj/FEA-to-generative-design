@@ -83,9 +83,11 @@ def judge(levels):
 
 
 def unclear(v, share, limit):
-    """Are the finest reading and its bound more than 5% apart, at a place that matters? `share` turns stress into
-    stress against `limit`. A place with only two meshes is not meant: it has been ruled out, or gets its third."""
-    return len(v["levels"]) > 2 and v["upper"] > 1.05*v["finest"] and share*v["upper"] > 0.9*limit
+    """Does this place need another mesh for a clear answer? It does if the finest reading is below the limit and its
+    bound above it, and if the two are more than 5% apart at a place that matters. `share` turns stress into stress
+    against `limit`. A place with only two meshes is not meant: it has been ruled out, or gets its third."""
+    finest, upper = share*v["finest"], share*v["upper"]
+    return len(v["levels"]) > 2 and (finest <= limit < upper or upper > max(1.05*finest, 0.9*limit))
 
 
 # -------------------------------------------------------------------- nested refinement

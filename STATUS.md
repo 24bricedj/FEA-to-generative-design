@@ -38,8 +38,9 @@ Your input files are unpacked. The mesh hash matches, and so do all other checks
 - A part that is a little too hot now gets more material only at the hot places (finding 26). Both examples are still to be repeated with that. The upright should lose about 20 g.
 - `caldera run problem.yaml --design rho.npy` makes a verified part from a density that exists already.
 
-**After the GE bracket:** a test whether a repair directly after round 1 does as well as optimizing again (it would save about an hour per run), the two examples again, the slow tests, and the
-last corrections to the documents. All of it is queued and starts by itself.
+**Tested after that:** whether a repair directly after round 1 does as well as optimizing again. It does not (finding 31), so the rule stays as it was.
+
+**Running now, by itself:** the part of 266.7 g read back from its STL, then both examples and the 254 g design again with the final code, and the slow tests. After that come the last corrections to the documents.
 
 **The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest
 computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
@@ -84,8 +85,8 @@ python -m caldera run     problem.yaml --design rho.npy   # a verified part from
 
 **Method**
 
-1. **Quote 266.7 g and 688 MPa for the GE bracket, not 254 g.** The published STL has a pinhole and two sharp dents, so no peak stress can be stated for it, not even a high one. The new part has the same layout, and
-   walls, gaps and stress all pass.
+1. **Quote 265.3 g and at most 675 MPa for the GE bracket, not 254 g.** The published STL has a pinhole and two sharp dents, so no peak stress can be stated for it, not even a high one. The new part passes
+   every check. Next to it you can quote the winner: 345 g and 1,189 MPa by the same check. Always say that both are results of a linear model, and that nothing of yours has been tested yet.
 2. **Ask for a sensible `min_gap`, not a large one.** Half of it is the smallest radius of every inside corner, and each of them costs weight. 8 instead of 5 mm lowered the peak of the upright by 7% for 1% more weight
    (finding 20). The corners that are still too hot get a larger radius by themselves now, and only they (finding 26).
 3. **Read a verified peak as good to about 1%.** The error band was tested on 128 places of several parts that got a fourth or fifth mesh (finding 15). So a part that meets its limit by
@@ -114,8 +115,8 @@ python -m caldera run     problem.yaml --design rho.npy   # a verified part from
 ## 4. Decisions for you
 
 1. **Merge the pull request** when you are happy with it. Until then `main` still shows the withdrawn 682 MPa.
-2. **Should the new GE part be published?** `phase8-ge-benchmark/ge_bracket_254g.stl` in the repository is the old one, with its flaws. I left the new STL out of git, because it follows the shape of GE's design space.
-   The old one does too, so this is a question for you: replace it, remove it, or leave it with its warning.
+2. **Should the new GE part be published?** `phase8-ge-benchmark/ge_bracket_254g.stl` in the repository is the old one, with its flaws. I left the two new STLs out of git, because they follow the shape of GE's design space.
+   The old one does too, so this is a question for you: replace it, remove it, or leave it with its warning. I would leave it. It is part of the record of Phase 10, and the README says what is wrong with it.
 
 Decided on 23 December: GE's and SimJEB's files stay out of the repository. The smallest gap in the GE bracket stays twice the smallest wall (2.54 mm). The upright keeps its
 placeholder loads until you set your own (1.6 g in a corner, 120 MPa, 0.15 mm at the hub, the tyre 30 mm outside the steering axis). The six files that were not in git are in
@@ -293,3 +294,9 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    elements: 1,077 MPa there. The wall is 2.4 mm thick, less than three of its elements, and linear tets cannot bend with so few. It is the mistake behind the withdrawn 682 MPa again. So a single mesh
    of linear elements is no basis for a comparison, not even one from a commercial program. If SimJEB's other 380 designs were solved the same way, the count of 147 that do not yield is probably too high.
    `python examples/ge_winner.py` makes the problem file for this study from SimJEB's data.
+31. **Repairs cannot replace the optimizer.** Round 1 of the GE bracket was 27% over its limit at one bolt. Optimizing once more gave 265.3 g and met every limit. Repairing the same part instead took four more rounds
+   and failed: 269.0, 271.0, 272.0 and 274.2 g, with 8.2, 6.9, 8.8 and 3.9% too much stress. There are three reasons. More material cools the place it is meant for, but every round draws the surface anew, and that alone can move a peak
+   by 5%: one place went from 696 to 736 MPa although its wall had just grown. A filled corner can make a new hot place at its rim. And at a free edge the wall behind the spot says little about what would help. So the rule stays:
+   repair a part whose stress is less than 10% too high, or when only two rounds are left, and optimize again otherwise.
+32. **"Missed by 4%" was partly the error band.** In the last of those rounds the finest meshes read 698 and 699 MPa, below the limit of 706, and only the bounds were above it. Such a place gets another mesh now. That takes
+   seconds, and a wrong "missed" costs a whole round.

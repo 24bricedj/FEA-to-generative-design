@@ -113,6 +113,14 @@ def test_a_wide_band_close_to_the_limit_is_not_good_enough():
     assert clear([259.0, 268.0], 300)                       # two meshes: see the next test
 
 
+def test_a_reading_below_the_limit_with_its_bound_above_it_is_no_answer():
+    """701 MPa computed, "at most 710", and a limit of 706: is that a miss? Another mesh takes seconds and can tell. Another
+    round of the optimizer takes half an hour."""
+    clear = lambda limit: not unclear(dict(judge([680.0, 694.0, 701.0]), levels=[680.0, 694.0, 701.0]), 1.0, limit)
+    assert np.isclose(judge([680, 694, 701])["upper"], 709.75)
+    assert not clear(706) and clear(712) and clear(700)
+
+
 def test_two_meshes_only_serve_to_rule_a_place_out():
     j = judge([100, 110])
     assert np.isclose(j["upper"], 1.2*110 + 1.25*10/(2**0.5 - 1)) and not j["growing"]
