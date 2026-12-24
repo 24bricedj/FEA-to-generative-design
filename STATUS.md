@@ -18,9 +18,11 @@ Branch `caldera-package`. Updated 2026-12-24.
 - **The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
   The README on this branch says so. `main` still shows the old number until this branch is merged.
 - **Open:** the pull request, and the old published STL (both in section 4).
-- **The numbers in this table are being made again** (24 December, by itself, until the afternoon). Four more flaws turned up when I looked into places whose stress kept rising (findings 36 to 39): tiny dents in the
-  surface that the verifier works on, stress that depended on the size of the surface triangles, repairs that could leave a sharp point, and sharp seams at the solid layers. All four are corrected and have tests. **The largest effect: the new GE
-  design is at its limit of 706 MPa, not 4% below it.** The hottest place has 697 to 705 MPa, where I had reported 640 and "at most 676". It gets another round now. The engine mount and the 254 g design hold.
+- **The numbers in this table are being made again** (24 December, until 6 pm at the latest). Four more flaws turned up when I looked into places whose stress kept rising (findings 36 to 39). All four are corrected and have tests.
+  **The largest effect: the GE design of 265.3 g is at its limit (at most 712 of 706 MPa), not 4% below it.** So it is not the final one. The plan now, with one frozen version of the verifier:
+  1. GE's winner is measured again (running).
+  2. One new GE bracket from scratch with a margin: designed for 670 MPa and 570 at the bolts, at least as stiff as the winner in every load case, judged by 706 and 600. If it passes, it is final.
+  3. The other parts once more with the same version, then the tables here and in the README, all tests, and the pull request. After that nothing new is started.
 
 ## The GE bracket, in the order you asked for
 
@@ -136,6 +138,19 @@ python -m caldera run     problem.yaml --design rho.npy   # a verified part from
 Decided on 23 December: GE's and SimJEB's files stay out of the repository. The smallest gap in the GE bracket stays twice the smallest wall (2.54 mm). The upright keeps its
 placeholder loads until you set your own (1.6 g in a corner, 120 MPa, 0.15 mm at the hub, the tyre 30 mm outside the steering axis). The six files that were not in git are in
 `fea-project-local-backup-2026-12-22`, in the same subfolders.
+
+## 5. Future work
+
+None of this is needed for the parts above. The most useful things come first.
+
+1. **Print one part, load it, measure it** (see the roadmap in section 3).
+2. **Your own upright.** Put its STEP file into `examples/upright.yaml`, with your loads, material and hub limit. `check` names what does not fit within seconds.
+3. **The tests on every push**, on Windows and Linux. The final code has only been tested on Windows. The roundness test that failed on Linux (finding 19) has not been run there again.
+4. **Fatigue**, then **contact and bolt preload**, then **buckling** as a check inside the package. So far buckling is a separate script that ran once.
+5. **The same grams on every computer.** The same file gives a somewhat different part with another number of threads (finding 41).
+6. **The old published STL** `phase8-ge-benchmark/ge_bracket_254g.stl`: replace it, remove it, or leave it with its warning (section 4).
+7. **Supports for printing.** Undersides can be limited, but tips that start in mid-air are only counted.
+8. **SimJEB's other designs.** Their published stresses come from linear elements in thin walls and are probably too low, like the winner's (finding 30).
 
 ## Where it stands
 
@@ -345,3 +360,8 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    0.02 mm to fill there, less than it takes notice of, so the crease stayed. At one on the engine mount the stress was still rising after five meshes (170, 171, 174, 176, 180 MPa). It was not the hottest place, but a place
    without a bound counts as a miss. Now the seam is smoothed like every other change of the surface. That smoothing also got a little stronger (1.5 grid steps, not 1), because the fillets were bumpy: one that should have
    1.6 mm had spots of 1.1 mm. The same engine mount, 95.1 g in both cases, went from at most 279 to at most 269 MPa, and no place rises any more.
+   Drawn with triangles of 1.4 and of 1.1 mm the same design now gives 269.4 and 269.2 MPa (before all these corrections 276 and 294, finding 37).
+40. **A part that ends at its limit passes or fails by luck.** The GE design of 265.3 g had at most 676, then 706, then 712 of 706 MPa, each time after a correction of a few percent that had nothing to do with the design. So a design
+   can keep a margin now: with `margin: 5%` the optimizer and the repairs aim 5% below every stress limit, and only the finished part is judged by the full limits.
+41. **Another number of threads, another part.** Sums that run in parallel are rounded differently, and an optimizer amplifies the last digit. A small test plate came out at 5.9 g with 2 threads and 7.3 g with 3. With the same number of
+   threads the part is the same to the last digit. Every part is checked on its own, so the numbers in its report hold for it. But do not expect the same grams on another computer.
