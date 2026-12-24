@@ -23,6 +23,31 @@ def test_reads_the_phase7_bracket_with_its_groups(bracket_file):
         assert np.array_equal(np.sort(m.tet_groups[g]), np.sort(esets[g]))
 
 
+def test_groups_survive_gmshs_older_file_format(tmp_path):
+    """Many programs still write version 2.2, where every element carries the number of its group and the names
+    stand in a table. An element without a group has number 0, and numbers may repeat between surfaces and volumes."""
+    import gmsh
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Verbosity", 1)
+        block = gmsh.model.occ.addBox(0, 0, 0, 2, 1, 1)
+        gmsh.model.occ.synchronize()
+        gmsh.model.addPhysicalGroup(3, [block], 1, "metal")
+        gmsh.model.addPhysicalGroup(2, [1, 2], 1, "ends")               # x = 0 and x = 2
+        gmsh.model.addPhysicalGroup(2, [3], 7, "side")                  # y = 0
+        gmsh.model.mesh.generate(3)
+        for version in (2.2, 4.1):
+            gmsh.option.setNumber("Mesh.MshFileVersion", version)
+            gmsh.write(str(tmp_path/f"v{version}.msh"))
+    finally:
+        gmsh.finalize()
+    old, new = (read_mesh_3d(tmp_path/f"v{version}.msh") for version in (2.2, 4.1))
+    for m in (old, new):
+        assert set(m.face_groups) == {"ends", "side"} and set(m.tet_groups) == {"metal"} and len(m.tet_groups["metal"]) == len(m.tets)
+        assert set(np.round(m.nodes[m.node_groups["ends"], 0], 9)) == {0, 2} and np.allclose(m.nodes[m.node_groups["side"], 1], 0)
+    assert {k: len(v) for k, v in old.face_groups.items()} == {k: len(v) for k, v in new.face_groups.items()}
+
+
 def test_reading_converts_units_and_drops_unused_nodes(tmp_path):
     X, T = box_mesh((2, 2, 2), (2, 2, 2))
     X = np.vstack([X, [[99.0, 99, 99]]])                         # belongs to no element

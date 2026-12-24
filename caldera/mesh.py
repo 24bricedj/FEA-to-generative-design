@@ -76,7 +76,7 @@ def read_mesh_3d(fname, scale=1.0):
             raise MeshError(f"cannot read the mesh {fname}: {err or 'unknown format'}") from err
     corners = {"tetra": 4, "tetra10": 4, "triangle": 3, "triangle6": 3, "line": 2,
                "line3": 2, "vertex": 1}
-    sets = {k: v for k, v in m.cell_sets_dict.items() if not k.startswith("gmsh:")}
+    sets = {k: v for k, v in m.cell_sets_dict.items() if not k.startswith("gmsh:")} or _numbered_groups(m)
     cells = m.cells_dict
 
     tets, tet_groups, start = [], {}, {}
@@ -116,6 +116,18 @@ def read_mesh_3d(fname, scale=1.0):
     keep_node = {k: remap[v][remap[v] >= 0] for k, v in points.items()}
     return Mesh(nodes, fix_orientation(nodes, tets), keep_face, keep_node,
                 {k: np.concatenate(v) for k, v in tet_groups.items()})
+
+
+def _numbered_groups(m):
+    """The groups of a file in Gmsh's older format 2.2: every element carries the number of its group,
+    and a table gives a name to each pair (number, dimension)."""
+    dimension = {"vertex": 0, "line": 1, "line3": 1, "triangle": 2, "triangle6": 2, "tetra": 3, "tetra10": 3}
+    numbers, sets = m.cell_data_dict.get("gmsh:physical", {}), {}
+    for name, (number, dim) in m.field_data.items():
+        members = {kind: np.where(n == number)[0] for kind, n in numbers.items() if dimension.get(kind) == dim}
+        if any(len(i) for i in members.values()):
+            sets[name] = members
+    return sets
 
 
 # --------------------------------------------------------------------------- surface
