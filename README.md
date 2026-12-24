@@ -67,6 +67,10 @@ caldera run     problem.yaml --design rho.npy    # make a verified part from a d
 
 *The first example, made with the third command. A CAD block of 748 g becomes a mount of **95.0 g** (7075-T6, three load cases of 18 to 30 kN, limit 300 MPa). Verified peak stress: at most **275 MPa**. Thinnest wall 1.68 mm (1.5 asked), no gap below 9 mm (3 asked), closed, in one piece, with the 5 holes of the CAD file and no others. Three rounds, 16 minutes on a laptop. Grey: closer than 4 mm to a bolt or the pin, where stress is not read.*
 
+<img src="images/caldera_upright.png" width="650" alt="Suspension upright: the part inside its design space, and its highest stress in any load case">
+
+*The second example, `examples/upright.yaml`: a suspension upright with placeholder loads (printed AlSi10Mg; cornering, braking and a kerb). It hangs on three ball joints that can turn, as in a car. A block of 2.5 kg becomes a part of **409 g**. Verified peak stress: at most **111 of 120 MPa**. The hub moves 0.08 of 0.15 mm, and the thinnest wall is 3.05 mm (3 asked). Five rounds, 78 minutes.*
+
 **What `run` does**
 
 1. **Check** the input. Wrong units, empty regions, a part that can still move, a joint that carries nothing, impossible limits, sharp inside corners and walls that are too thin in the CAD file are reported within seconds, in plain words.

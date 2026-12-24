@@ -36,12 +36,12 @@ Your input files are unpacked. The mesh hash matches, and so do all other checks
 
 **Also done since the last update**
 - The engine mount with a limit on overhangs: 103.6 g instead of 95.0 g, at most 282 of 300 MPa, and 1,488 instead of 2,864 mm^2 of undersides that need support. It took all five rounds.
-- A part that is a little too hot now gets more material only at the hot places (finding 26). The engine mount was repeated with that: 95.0 g as before, but at most 275 instead of 296 MPa. The upright is running and should lose about 20 g.
+- A part that is a little too hot now gets more material only at the hot places (finding 26). Both examples were repeated with that. The engine mount has 95.0 g as before, but at most 275 instead of 296 MPa. The upright has 409.1 g instead of 430.5 g, and at most 111 of 120 MPa.
 - `caldera run problem.yaml --design rho.npy` makes a verified part from a density that exists already.
 
 **Tested after that:** whether a repair directly after round 1 does as well as optimizing again. It does not (finding 31), so the rule stays as it was.
 
-**Running now, by itself:** both examples and the 254 g design again with the final code, then the slow tests. After that come the last corrections to the documents.
+**Running now, by itself:** the 254 g design again with the final code, then the slow tests. After that come the last corrections to the documents.
 
 **The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest
 computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
@@ -145,7 +145,7 @@ placeholder loads until you set your own (1.6 g in a corner, 120 MPa, 0.15 mm at
 | 254 g part made again from its density | done: 266.7 g, at most 688 of 706 MPa (table at the top) |
 | GE's winner under the same nested study | done: 1,189 MPa where OptiStruct lists 865 (finding 30) |
 | Supports that turn like a ball joint | done, tested against the full system of equations, statics and beam theory |
-| Second demo (suspension upright, STEP file) | done: 430.5 g, at most 114.7 of 120 MPa, 0.074 of 0.15 mm at the hub, 4 rounds, 76 minutes. To be repeated with finding 26, about 20 g lighter |
+| Second demo (suspension upright, STEP file) | done with the final code: 409.1 g, at most 111 of 120 MPa, 0.081 of 0.15 mm at the hub, thinnest wall 3.05 of 3 mm, 5 rounds, 78 minutes |
 | Learning notes (`LEARNING.md`, `LEARNING_SOLUTIONS.md`) | done for everything built so far |
 | Install and run from a fresh clone | done: install, check and run, one command each |
 | README section | done |
@@ -284,7 +284,7 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
 26. **Material belongs where the part is too hot, not everywhere.** The third design of the upright was 2% over its limit (406.8 g). Rounder corners and thicker members in the whole part fixed that
    for 23.7 g, 17 g of it for rounder corners all over the part. A larger radius or a thicker wall at the hot places alone did it for 1.2 g. On the engine mount, 3.6% over its limit, 0.2 g were enough.
    What helps depends on the place. In a hollow it is the radius: 1.5 times as large lowers the stress by 8 to 15%. Where the wall is thin compared with the radius, only thickness helps.
-   (Measured with a script. The package does the same now, and both examples are to be repeated with it.)
+   The package does this by itself now. Both examples needed it: 0.3 g at 4 places of the engine mount, and 2.7 g in two rounds of 3 places each on the upright.
 27. **Reading a part back from its STL changed it.** `verify` drew the surface again before judging it. That moved it by some hundredths of a millimetre, and in a small hollow the stress by 4%. Large flat triangles beside
    a fillet, as CAD programs write them, came out bent: a test part lost 0.8% of its volume. Good triangles now stay as they are, and large ones are split first, without moving anything.
 28. **A finished part shows things that the density hides.** The 254 g design has a window of 2.7 mm in a thin web, where the elements are 2.3 mm. Nobody meant it: it is a dip of the density just below one half. The stress at
