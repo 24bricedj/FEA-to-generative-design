@@ -329,9 +329,9 @@ def check(source, log=print):
 def _begin(problem, coarsen, say):
     say(f"{problem.name}: reading {Path(problem.geometry.file).name}")
     model = build_model(problem, load_geometry(problem.geometry, problem.regions, coarsen))
-    supports, X = {s.region for s in problem.supports}, model.nodes
+    supports, X = {s.region: "ball joint" if s.joint == "ball" else "support" for s in problem.supports}, model.nodes
     for name, r in model.regions.items():
-        used = ["support"]*(name in supports) + [f"load in {c}" for c, ls in problem.load_cases.items() if name in {l.region for l in ls}]
+        used = ([supports[name]] if name in supports else []) + [f"load in {c}" for c, ls in problem.load_cases.items() if name in {l.region for l in ls}]
         say(f"  {name}: {len(r.faces)} triangles, {r.area(X):.4g} mm^2, around {np.round(X[r.nodes].mean(axis=0), 1).tolist()}: " + (", ".join(used) or "not used"))
     solid = check_targets(model)
     say(f"{len(model.tets)} elements of about {model.mesh.size:.2g} mm, {len(model.cases)} load cases. Completely solid: "
@@ -462,7 +462,7 @@ def summary(r):
         out.update(peak_stress=dict(at_most=v.peak, computed=v.finest, extrapolated=v.estimate, whole_part=v.whole, bounded=v.bounded,
                                     places=v.places, checks=[asdict(c) for c in v.checks]),
                    limits=[dict(name=n, value=a, limit=b, met=c) for n, a, b, c in v.limits], compliance=v.compliance,
-                   displacement=v.displacement, stiffness_error=v.stiffness_error)
+                   displacement=v.displacement, stiffness_error=v.stiffness_error, joint_forces=v.forces)
     else:
         out["coarse_estimate"] = dict(peak_stress=r.design.info["peak"], compliance=r.design.info["compliance"],
                                       displacement=r.design.info["displacement"])

@@ -358,3 +358,29 @@ are these? What do they say about how well a verified peak can be repeated, and 
 
 **Where.** `caldera/pipeline.py`: `thicker`, `correct`. The surface encloses the volume of the design (`design_field` in `caldera/surface.py`), so asking for more
 volume moves it outward. Test: `test_the_last_rounds_make_the_best_part_thicker`.
+
+## 18. Ball joints
+
+**What it does.** A rigid support sets single DOFs to zero: you strike out their rows and columns of K. A ball joint lets its surface turn and holds only the
+average displacement. That is one equation `c . u = 0` per held direction, and it ties hundreds of DOFs together. The rows c are collected in C.
+
+**Derive.**
+1. Minimise the energy `u.K u/2 - u.F` under the condition `C u = 0`, with one Lagrange multiplier per row, f. Which two equations come out, and what are
+   the multipliers in the real part?
+2. Take away the joints, and nothing holds the part. K is then singular. Which displacements does it map to zero, and which right-hand sides can
+   `K u = F + C^T f` have at all?
+3. The code holds r single DOFs for a moment, just enough to stop the part (`hang`). Show that they carry no force once loads and joint forces are in balance,
+   whichever ones were picked.
+4. x is the solution for the loads and Z the one for a unit force in every joint, both with the temporary DOFs held. R contains the rigid motions.
+   Show that `u = x + Z f + R a` solves everything, and find the small system for f and a. How many equations has it for the upright?
+5. The upright is held by six forces: three in the lower joint, two in the upper one, one in the steering link. Why do they not depend on the design?
+   What changes with a seventh?
+6. The adjoint method needs the same solve with another right-hand side. Why is that allowed here? Show that `F2 . u1 = F1 . u2`.
+
+**Hint.** For 3, multiply `K u = F + C^T f + P p` by a rigid motion. p are the forces in the temporary supports, P puts them on their DOFs.
+
+**Think about.** The first upright held its three joints rigidly, and every load acted on the steering axis. After 16 minutes the optimizer had cut off the
+steering link. Which two things were wrong with the model? Which of them could you have found with a pencil?
+
+**Where.** `caldera/solver.py`: `settle`, `OnJoints`. `caldera/loads.py`: `hang`, `free_motions`. Tests: `test_the_solution_fits_the_full_system_of_equations`,
+`test_joint_forces_follow_from_statics_whatever_the_design`, `test_a_joint_that_carries_nothing_is_pointed_out`.

@@ -52,3 +52,11 @@ def test_the_report_only_calls_overhangs_unlimited_when_they_are():
     from caldera.report import _overhang_note
     note = lambda limit: _overhang_note(SimpleNamespace(problem=SimpleNamespace(constraints=SimpleNamespace(max_overhang=limit))))
     assert "max_overhang" in note(None) and "no limit" in note(None) and note(500.0) == ""
+
+
+def test_the_report_lists_what_the_ball_joints_carry():
+    """These forces choose the rod ends and their bolts."""
+    from caldera.report import _joints
+    found = _joints(SimpleNamespace(checked=SimpleNamespace(forces={"link": {"braking": [0.0, -1234.6, 0.0], "bump": [0.0, 5.0, 0.0]}})))
+    assert "ball joint" in found and "link" in found and "braking" in found and "-1,235" in found
+    assert _joints(SimpleNamespace(checked=SimpleNamespace(forces={}))) == "" and _joints(SimpleNamespace(checked=None)) == ""

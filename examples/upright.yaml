@@ -3,8 +3,10 @@
 #
 #     caldera run examples/upright.yaml
 #
-# The loads act on the tyre, 230 mm below the hub. They are moved to the hub here, so each force F
-# comes with the moment r x F, r = (0, 0, -230). x: driving direction, y: out to the wheel, z: up.
+# x: driving direction, y: out to the wheel, z: up. The tyre touches the road 230 mm below the hub and
+# 30 mm outside the steering axis, at r = (0, 30, -230). Its forces are moved to the hub here, so each
+# force F comes with the moment r x F. Only the part about y is missing: the wheel turns freely in its
+# bearing. The part about z tries to steer the wheel, and the steering link has to stop it.
 name: Suspension upright
 geometry:
   file: upright.step                 # made by make_upright.py. Put your own STEP file here
@@ -20,22 +22,22 @@ regions:
   link: {cylinder: {axis: z, radius: 4}}
   caliper: {cylinder: {axis: y, radius: 4.2}}
 
-supports:                            # as in the car: the lower arm holds the part in x, y and z,
-  - {region: lower, fix: xyz}        # the upper one in x and y, the steering link in y only
-  - {region: upper, fix: xy}
-  - {region: link, fix: y}
+supports:                            # as in the car: the lower arm holds the part in x, y and z, the upper one in x
+  - {region: lower, fix: xyz, joint: ball}       # and y, the steering link in y only. All three can turn in their
+  - {region: upper, fix: xy, joint: ball}        # joints, so these six forces follow from the loads alone
+  - {region: link, fix: y, joint: ball}
 
 load_cases:
-  # 1.6 g to the side: 2.6 kN inward and 1.6 kN up on the outer tyre
-  cornering: [{region: hub, force: [0, -2600, 1600], moment: [-598 N*m, 0, 0]}]
-  # 2.2 kN to the rear and 1.5 kN up. The wheel turns freely in its bearing, so the brake torque of
-  # 506 N m does not act on the hub. It reaches the upright through the caliper, 70 mm in front of the
-  # hub: 7.23 kN down on the caliper, and the same force up on the bearing.
+  # 1.6 g to the side: 2.6 kN inward and 1.6 kN up on the outer tyre. The side force of a rolling tyre
+  # acts about 15 mm behind the middle of its contact patch, which adds 39 N m about z
+  cornering: [{region: hub, force: [0, -2600, 1600], moment: [-550 N*m, 0, 39 N*m]}]
+  # 2.2 kN to the rear and 1.5 kN up. The brake torque of 506 N m reaches the upright through the caliper,
+  # 70 mm in front of the hub: 7.23 kN down on the caliper, and the same force up on the bearing
   braking:
-    - {region: hub, force: [-2200, 0, 8730]}
+    - {region: hub, force: [-2200, 0, 8730], moment: [45 N*m, 0, 66 N*m]}
     - {region: caliper, force: [0, 0, -7230]}
-  # a kerb: 4 kN up and 1.5 kN to the rear
-  bump: [{region: hub, force: [-1500, 0, 4000]}]
+  # a kerb: 4 kN up and 1.5 kN to the rear, toward the axle
+  bump: [{region: hub, force: [-1500, 0, 4000], moment: [120 N*m, 0, 45 N*m]}]
 
 keep:
   - {around: hub, thickness: 4}

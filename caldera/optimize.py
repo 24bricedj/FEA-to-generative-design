@@ -47,7 +47,7 @@ def fingerprint(model):
     p, s = model.problem, model.problem.settings
     text = repr((p.objective, p.constraints, p.material, s.penalty, s.relaxation, s.p_norm, s.beta_max, s.filter_radius))
     h = hashlib.sha256(text.encode())
-    for a in (model.nodes, model.tets, model.F, model.fixed, model.keep, model.weight, model.measured, model.kappa):
+    for a in (model.nodes, model.tets, model.F, model.fixed, model.means, model.keep, model.weight, model.measured, model.kappa):
         h.update(b"" if a is None else np.ascontiguousarray(a).tobytes())
     return h.hexdigest()[:16]
 

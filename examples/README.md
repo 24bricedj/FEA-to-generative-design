@@ -70,6 +70,7 @@ regions:
   bolts: {cylinder: {axis: z, radius: 5}}                                  # every hole of that radius along z
   pin:   {cylinder: {axis: x, radius: 8, centers: [[0, 40]]}}              # only the one at y = 0, z = 40
   slot:  {cylinder: {axis: [1, 1, 0], radius: 4, range: [0, 20]}}          # only a stretch along the axis
+  socket: {sphere: {center: [0, 0, 50], radius: 6}}
   base:  {plane: {normal: z, offset: 0}}                                   # or point: [x, y, z]
   tip:   {all_of: [{plane: {normal: x, offset: 40}}, {box: [[40, 0, 0], [40, 8, 4]]}]}      # inside all of them
   ends:  [{plane: {normal: x, offset: 0}}, {plane: {normal: x, offset: 40}}]                # any of them
@@ -77,17 +78,22 @@ regions:
   pads:  {group: pads}                                                     # a named group of a mesh
 ```
 
-There is `sphere: {center: [x, y, z], radius: r}` too.
-
 ### supports
 
 ```yaml
 supports:
   - {region: bolts, fix: xyz}
   - {region: base, fix: z}
+  - {region: socket, fix: xy, joint: ball}
 ```
 
 Together they must stop every rigid motion. `check` names the motion that is left.
+
+Without `joint`, every point of the surface is held, so the surface cannot turn either. That fits a face or a set of holes that is
+bolted to something stiff. A ball joint, a rod end or a single pin lets the part turn. For these, `joint: ball` holds only the average
+displacement of the surface, and spreads the force evenly over it. This matters: a joint that is held rigidly by mistake resists turning
+in the calculation but not in the car, and the design then relies on it. One region is one joint, so give the two ears of a clevis one
+common region. The report lists the force in every ball joint.
 
 ### load_cases
 

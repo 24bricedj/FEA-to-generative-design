@@ -170,7 +170,7 @@ def test_a_failed_attempt_at_mending_does_not_cost_the_part(web, monkeypatch):
 
 def test_a_design_that_falls_apart_is_an_error():
     m = plate()
-    with pytest.raises(PartError, match="(?s)not connected.*'tip'"):
+    with pytest.raises(PartError, match="(?s)not connected.*'tip'.*no load case needs them"):
         make_part(m, design(m, lambda x, y, z: 0*x), h=0.3)               # only the two solid zones are left
 
 

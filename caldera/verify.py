@@ -36,13 +36,13 @@ from scipy.spatial import cKDTree
 
 from .curved import Curved, inside_corners, split_faces
 from .element import add_midpoints, fix_orientation, iso_D_3d, mises, precompute_3d_fast, quadratic_corner_stress, signed_volumes
-from .loads import free_motions
+from .loads import free_motions, hang
 from .mesh import boundary_faces
 from .model import average_displacement, may_read, near, supports_and_loads
 from .overhang import hanging
 from .problem import ProblemError
 from .regions import Region
-from .solver import NestedSolver, have_pardiso, make_solver
+from .solver import NestedSolver, have_pardiso, make_solver, settle
 
 RADIUS, GAP, APART = 4.5, 1.0, 4.5      # in elements: ball, zone next to the cut that is not read, spacing
 CLOSER = 2.5, 1.6                       # smaller balls, for the places that need a fourth and a fifth mesh
@@ -160,6 +160,7 @@ class Verification:
     allowed: np.ndarray           # the stress limit at each of these nodes, nan where stress is not read
     U: np.ndarray                 # displacements of the mesh nodes (nodes, 3, cases)
     places: int = 0               # how many places were studied
+    forces: dict = field(default_factory=dict)       # ball joint -> {load case: [x, y, z] in N, what the joint pushes the part with}
     notes: list = field(default_factory=list)
 
 
@@ -183,11 +184,16 @@ class WholePart:
         for k, r in regions.items():
             f = split_faces(r.faces, self.ends, n)
             on2[k] = Region(k, f[3*len(r.faces):], np.unique(f), r.patch)                # all nodes, but only the middle quarters
-        fixed, F = supports_and_loads(X2, on2, problem, area=4.0)
-        loose = free_motions(X2, fixed)
+        fixed, means, F = supports_and_loads(X2, on2, problem, area=4.0)
+        loose = free_motions(X2, fixed, means)
         if loose:
             raise ProblemError(f"the finished part is not held: it is free in {len(loose)} ways ({', '.join(loose)}). "
                                "Too little of the support surfaces is left on it")
+        cases, balls = F.shape[1], [s for s in problem.supports if s.joint == "ball"]
+        self.forces = {s.region: {c: [0.0]*3 for c in self.cases} for s in balls}
+        if balls:                                                          # see solver.settle
+            R, pins = hang(X2, fixed, np.concatenate([regions[s.region].nodes for s in balls]))
+            fixed, F = np.union1d(fixed, pins), np.column_stack([F, means.T])
         if have_pardiso():
             linear = NestedSolver(KE, T, 3*n, fixed[fixed < 3*n])
         else:
@@ -199,6 +205,13 @@ class WholePart:
         U1 = linear.solve(F1)
         U = solver.solve(F, solver.carry(solver.up, U1))
         del solver, linear
+        if balls:
+            U1, _ = settle(F1[:, :cases], U1[:, :cases], F1[:, cases:], U1[:, cases:], R[:3*n])
+            U, forces = settle(F[:, :cases], U[:, :cases], F[:, cases:], U[:, cases:], R)
+            for (name, k), row in zip([(s.region, k) for s in balls for k in s.axes], forces):
+                for c, f in zip(self.cases, row):
+                    self.forces[name][c][k] += float(f)
+            F1, F = F1[:, :cases], F[:, :cases]
         C1, C = np.einsum("ij,ij->j", F1, U1), np.einsum("ij,ij->j", F, U)
         self.compliance = dict(zip(self.cases, C.tolist()))
         self.linear_error = float((1 - C1/C).max())
@@ -475,7 +488,7 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=60, log=
     v = Verification(peak=raw, finest=max(max(c.levels) for c in checks), estimate=max(c.estimate for c in checks),
                      whole=float(part.stress[ok].max()), bounded=not bad, checks=checks, limits=[], compliance=part.compliance,
                      displacement=moved, stiffness_error=part.stiffness_error, linear_error=part.linear_error, size=s,
-                     stress={n: part.stress[:, i] for i, n in enumerate(cases)}, U=part.U, places=len(done), notes=notes,
+                     stress={n: part.stress[:, i] for i, n in enumerate(cases)}, U=part.U, places=len(done), notes=notes, forces=part.forces,
                      allowed=np.where(ok, np.array([problem.constraints.max_stress or np.nan] + [j.max_stress for j in joints])[joint + 1], np.nan))
     v.limits = _limits(problem, v, float(part.V.sum()), share, X, T)
     return v

@@ -450,3 +450,33 @@ because then `V/S = t/2`.
 (3) and is bent (2), so an exponent of 2 or more is no surprise. But making the same part twice, with slightly different triangles, already moves the verified peak
 by 2 to 3%. With 3% more material that is an error of about 1 in the exponent, so three tries cannot settle it. The small exponent adds a gram too much at worst.
 A large one risks another round.
+
+## 18. Ball joints
+
+**1.** `L = u.K u/2 - u.F - f.C u`. Its derivatives give `K u = F + C^T f` and `C u = 0`. The multipliers are the forces with which the joints push the part,
+spread over their surfaces the way c spreads a unit force.
+
+**2.** The rigid motions R: three slides and three small rotations. They strain nothing, so K R = 0. K is symmetric, so everything it can produce is
+perpendicular to its null space: `R^T (F + C^T f) = 0`. In words, loads and joint forces have to be in balance, three forces and three moments.
+
+**3.** Multiply `K u = F + C^T f + P p` by R^T. The left side is zero and so is `R^T (F + C^T f)`, which leaves `R^T P p = 0`. `R^T P` is a square matrix with r rows, and
+it is invertible because the r DOFs stop every motion (that is how they were picked). So p = 0.
+
+**4.** `x + Z f` solves `K u = F + C^T f + P p`, and R a adds nothing to K u. What is left to fulfil is
+
+```
+C Z f + C R a = -C x        the joints hold
+(C R)^T f     = -R^T F      balance, so p = 0
+```
+
+For the upright these are 6 + 6 = 12 equations. The price is six more right-hand sides per design, with the same factorization.
+
+**5.** `(C R)^T f = -R^T F` is then a square system of six equations for six forces, and there is no stiffness in it. This is the statics you do by hand. With a
+seventh force there are more unknowns than equations of balance, the first row is needed as well, and the stiffer path carries more.
+
+**6.** `F2.u1 = (K u2 - C^T f2).u1 = u2.K u1 - f2.(C u1) = u2.K u1`, because C u1 = 0. Swap 1 and 2, and use that K is symmetric. So the map from F to u is a
+symmetric matrix, and the adjoint solve is the same routine.
+
+**Think about.** A rigidly held hole of 5 mm radius resists turning with a pair of forces a few millimetres apart. A ball joint does not, and a design that relies on it is
+wrong. Second, a force that acts on the steering axis has no moment about it, so the link had nothing to carry: `-80 mm * f = 0`. That one is found with a pencil, and
+`caldera check` now finds it too, because it knows the joint forces of the solid block, which by question 5 are those of every design.

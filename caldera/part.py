@@ -223,8 +223,9 @@ def one_piece(X, F, ref, names, notes):
     if split:
         rest = set().union(*(on[k] for k in split))
         raise PartError(f"the design is not connected: {', '.join(map(repr, sorted(rest)))} sits on a piece of its own, apart from "
-                        f"{', '.join(map(repr, sorted(on[main]))) or 'the largest piece'}. The members in between are too thin for this mesh "
-                        "or density. Use a smaller mesh_size, or check that the limits ask for a part at all")
+                        f"{', '.join(map(repr, sorted(on[main]))) or 'the largest piece'}. Either the members in between are too thin for this "
+                        "mesh (use a smaller mesh_size, or check that the limits ask for a part at all), or no load case needs them. "
+                        "Then add a load case that does. If it is a support that can turn, like a ball joint, say so with joint: ball")
     keep = [main]
     for k in range(len(volume)):
         if k != main and volume[k] < 0 and (ref[label == k] != 1).any():

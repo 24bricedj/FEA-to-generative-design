@@ -18,7 +18,7 @@ from .loads import bearing_load, free_motions, nodal_areas, pressure_load, sprea
 from .mesh import Mesh, MeshError, boundary_faces, check_mesh
 from .problem import ProblemError, Zone
 from .regions import Patch, direction, select
-from .solver import make_solver
+from .solver import OnJoints, make_solver
 
 E_MIN = 1e-9          # stiffness of empty space, relative to solid (Phase 9's 2D solver used this too)
 
@@ -103,22 +103,29 @@ def cut_mesh(mesh, keep):
 
 # ------------------------------------------------------- supports and loads, on any mesh
 def supports_and_loads(X, regions, problem, area=1.0):
-    """Fixed DOFs and one load vector per case. Used for the design mesh and again for the
+    """(fixed DOFs, held averages, load vectors). Used for the design mesh and again for the
     finished part, whose regions were found on a completely different mesh.
+
+    There is one load vector per case. A ball joint holds no single DOF but the average displacement
+    of its surface. Each held direction is a row c with c @ u = 0, and the force of the joint is spread
+    evenly over the surface, like a load.
 
     For quadratic tets, pass the middle quarter of every face as the region's faces, all nodes
     as its nodes, and area=4. A uniform pressure puts a third of a face's force on each edge
     midpoint and nothing on its corners, and that is what the rule for linear faces gives for
     the middle quarter, times 4."""
     ndof = 3*len(X)
-    fixed = np.unique(np.concatenate([3*regions[s.region].nodes + k for s in problem.supports for k in s.axes]))
+    rigid = [3*regions[s.region].nodes + k for s in problem.supports if s.joint == "rigid" for k in s.axes]
+    fixed = np.unique(np.concatenate(rigid)) if rigid else np.zeros(0, dtype=np.int64)
+    means = [displacement_load(X, regions[s.region], np.eye(3)[k]) for s in problem.supports if s.joint == "ball" for k in s.axes]
+    on_joint = {s.region for s in problem.supports if s.joint == "ball" and len(s.axes) == 3}
     held = np.zeros(ndof, bool)
     held[fixed] = True
     F = np.zeros((ndof, len(problem.load_cases)))
     for c, (case, loads) in enumerate(problem.load_cases.items()):
         for i, l in enumerate(loads):
             r, where = regions[l.region], f"load_cases.{case}[{i}]"
-            if held.reshape(-1, 3)[r.nodes].all():
+            if held.reshape(-1, 3)[r.nodes].all() or l.region in on_joint and not np.any(l.moment) and not l.pressure:
                 raise ProblemError(f"{where}: every node of region {l.region!r} is held by a support, so this load "
                                    "goes straight into the support and the part never feels it")
             try:
@@ -135,7 +142,7 @@ def supports_and_loads(X, regions, problem, area=1.0):
                     F[:, c] += area*pressure_load(X, r.faces, ndof, l.pressure)
             except ValueError as err:
                 raise ProblemError(f"{where}: {err}") from err
-    return fixed, F
+    return fixed, np.reshape(means, (-1, ndof)), F
 
 
 # -------------------------------------------------------------------------------- the model
@@ -148,6 +155,7 @@ class Model:
     V: np.ndarray
     edof: np.ndarray
     fixed: np.ndarray             # DOF numbers
+    means: np.ndarray             # (held directions of ball joints, ndof): means @ u = 0
     cases: list                   # names of the load cases
     F: np.ndarray                 # (ndof, number of cases)
     keep: np.ndarray              # mask: elements that stay solid
@@ -172,7 +180,9 @@ class Model:
 
     @cached_property
     def solver(self):
-        return make_solver(self.KE, self.edof, self.ndof, self.fixed, self.nodes, self.problem.settings.solver)
+        def make(fixed):
+            return make_solver(self.KE, self.edof, self.ndof, fixed, self.nodes, self.problem.settings.solver)
+        return OnJoints(make, self.nodes, self.fixed, self.means) if len(self.means) else make(self.fixed)
 
     @cached_property
     def stress(self):
@@ -207,8 +217,8 @@ def build_model(problem, mesh):
     faces, _ = boundary_faces(tets)
     regions = {name: select(name, s, mesh, faces) for name, s in problem.regions.items()}
 
-    fixed, F = supports_and_loads(X, regions, problem)
-    loose = free_motions(X, fixed)
+    fixed, means, F = supports_and_loads(X, regions, problem)
+    loose = free_motions(X, fixed, means)
     if loose:
         raise ProblemError(f"the part is not held: the supports leave it free in {len(loose)} ways ({', '.join(loose)}). "
                            "Fix more directions or more regions")
@@ -231,10 +241,11 @@ def build_model(problem, mesh):
             raise ProblemError(f"keep[{i}]: no elements lie in this zone (elements are about {h:.2g} mm)")
         keep |= mask
         zones.append(z)
-    # Loads need a surface on the finished part. Supports need material too when stress is
-    # limited: stress is not measured next to them, so the optimizer would empty that zone
-    # (a plate was left 8% solid at its clamp, hiding 39 MPa against a limit of 14).
-    loaded = {l.region: None for loads in problem.load_cases.values() for l in loads}
+    # Loads need a surface on the finished part, and so do ball joints, whose force is spread over their
+    # surface. Rigid supports need material too when stress is limited: stress is not measured next to them, so
+    # the optimizer would empty that zone (a plate was left 8% solid at its clamp, hiding 39 MPa against a limit of 14).
+    loaded = {s.region: "the force of a ball joint" for s in problem.supports if s.joint == "ball"}
+    loaded |= {l.region: "a load" for loads in problem.load_cases.values() for l in loads}
     owner = _elements_behind(tets, regions)
     for name in dict.fromkeys([*loaded, *(s.region for s in problem.supports if limit)]):
         if keep[owner[name]].all():
@@ -242,11 +253,11 @@ def build_model(problem, mesh):
         if name in chosen:
             if name in loaded:
                 raise ProblemError(f"keep around {name!r}: its solid layer is thinner than one element (about {h:.2g} mm), "
-                                   "but a load needs material to act on. Make it thicker")
+                                   f"but {loaded[name]} needs material to act on. Make it thicker")
             continue
         keep |= near(regions[name], centre, layer)
         zones.append(Zone(name, layer))
-        why = ("a load needs a surface to act on" if name in loaded else
+        why = (f"{loaded[name]} needs a surface to act on" if name in loaded else
                "stress is not measured that close to a support, and the optimizer would hide high stress there")
         notes.append(f"added a solid layer of {layer:.2g} mm behind {name!r}, because {why}. To choose the thickness, add it "
                      f"to keep: {{around: {name}, thickness: ...}}"
@@ -275,7 +286,7 @@ def build_model(problem, mesh):
             raise ProblemError("stress.joints needs constraints.max_stress as well")
         close = near(regions[j.region], centre[measured], j.within)
         weight[close] = np.maximum(weight[close], limit/j.max_stress)
-    return Model(problem, mesh, regions, KE, V, edof, fixed, list(problem.load_cases), F, keep, exclude,
+    return Model(problem, mesh, regions, KE, V, edof, fixed, means, list(problem.load_cases), F, keep, exclude,
                  measured, weight, zones=zones, notes=notes)
 
 
@@ -341,6 +352,13 @@ def check_targets(model):
 
     model.solver.factor(np.ones(len(model.V)))
     U = model.solver.solve(model.F)
+    if len(model.means):
+        load = np.linalg.norm(model.F.reshape(-1, 3, len(model.cases)), axis=1).sum(axis=0)
+        carried, owner = np.abs(model.solver.forces/load).max(axis=1), [s.region for s in p.supports if s.joint == "ball" for _ in s.axes]
+        for name in dict.fromkeys(owner):
+            if max(q for q, n in zip(carried, owner) if n == name) < 0.01:
+                notes.append(f"the ball joint {name!r} carries almost nothing in any load case, so nothing will connect it to the rest of the "
+                             "part. Is a load case missing, or does a load act at a slightly different place?")
     compliance = {n: float(model.F[:, i] @ U[:, i]) for i, n in enumerate(model.cases)}
     for case, limit in c.max_compliance.items():
         if compliance[case] > limit:

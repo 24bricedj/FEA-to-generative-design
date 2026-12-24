@@ -11,6 +11,7 @@ New here:
     bearing_load    pin_load from Phase 7 for a hole in any direction
     pressure_load   constant pressure on a surface
     free_motions    which rigid motions the supports leave free
+    hang            a few single DOFs that stop those motions (for ball joints)
 """
 import numpy as np
 
@@ -170,19 +171,42 @@ def _axis_name(v):
     return "xyz"[big[0]] if len(big) == 1 else str(np.round(v/np.linalg.norm(v), 2).tolist())
 
 
-def free_motions(nodes, fixed):
-    """Plain-language list of the rigid motions that the fixed DOFs do not stop.
-
-    A rigid motion is stopped when some fixed DOF would have to move. So the free ones
-    are the combinations of the six modes that are zero at every fixed DOF: the null
-    space of the modes restricted to those rows. An empty list means the part is held."""
+def _motions(nodes):
+    """The rigid motions with their centre in the middle of the part and rotations scaled to its
+    size, so that all numbers are of order 1. Order: rotations about x, y, z, then x, y, z slides."""
     size = np.ptp(nodes, axis=0).max()
-    B = rigid_body_modes((nodes - nodes.mean(axis=0))/size)
-    B = B[:, [4, 5, 3, 0, 1, 2]]                    # rotations about x, y, z, then x, y, z slides
-    rows = B[np.asarray(fixed, dtype=int)] if len(fixed) else np.zeros((1, 6))
+    return rigid_body_modes((nodes - nodes.mean(axis=0))/size)[:, [4, 5, 3, 0, 1, 2]]
+
+
+def _null_space(rows):
+    """The combinations of the six motions (one per row of the result) that are zero in every given row."""
+    if not len(rows):
+        return np.eye(6)
     _, s, Vt = np.linalg.svd(np.linalg.qr(rows, mode="r"), full_matrices=True)     # QR first: the rest is only 6 x 6
     s = np.r_[s, np.zeros(6 - len(s))]
-    free = Vt[s < 1e-6*max(s.max(), 1e-30)]
+    return Vt[s < 1e-6*max(s.max(), 1e-30)]
+
+
+def hang(nodes, fixed, near):
+    """The rigid motions that the fixed DOFs do not stop, as the columns of an (ndof, r) array, and r
+    single DOFs that would stop them, picked among the nodes `near`."""
+    from scipy.linalg import qr
+    B = _motions(nodes)
+    R = B @ _null_space(B[fixed]).T
+    dofs = (3*np.asarray(near)[:, None] + np.arange(3)).ravel()
+    order = qr(R[dofs].T, mode="economic", pivoting=True)[2]         # the first r columns are the most independent ones
+    return R, dofs[order[:R.shape[1]]]
+
+
+def free_motions(nodes, fixed, means=None):
+    """Plain-language list of the rigid motions that the supports do not stop.
+
+    A rigid motion is stopped when some fixed DOF would have to move, or a surface on a ball joint
+    would have to move on average (means: one row per held average, see model.supports_and_loads).
+    So the free ones are the combinations of the six modes that are zero in all of these rows. An empty
+    list means the part is held."""
+    B = _motions(nodes)
+    free = _null_space(np.vstack([B[np.asarray(fixed, dtype=int)]] + ([means @ B] if means is not None and len(means) else [])))
 
     # any mixture of free motions is free too, so tidy them up: Gauss elimination leaves
     # one leading motion per row, rotations first (a rotation may carry a slide with it,

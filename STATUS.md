@@ -9,8 +9,9 @@ The engine mount (our own part, STEP file, 3 load cases, limit 300 MPa) becomes 
 748 g block. Its verified peak stress is at most 275 MPa, it is closed and in one piece, has the 5 holes of the CAD file and no others, and no
 wall is thinner than 1.76 mm (1.5 asked). That took 18 minutes, in a fresh clone with its own Python environment.
 
-**Running.** The suspension upright (STEP file) through the same command: 156,611 elements, 3 load cases, at most 120 MPa and
-0.15 mm at the hub.
+**Running.** The suspension upright (STEP file) through the same command, for the second time: 156,611 elements, 3 load cases, at most 120 MPa and
+0.15 mm at the hub. The first run stopped after 16 minutes because the optimizer had left the steering link unconnected. Its model was wrong in two
+places (finding 16). Supports can now turn like a ball joint (`joint: ball`), and `caldera check` points out a joint that carries nothing.
 
 **Next.**
 1. The engine mount once more with a limit on overhangs.
@@ -48,7 +49,8 @@ python -m caldera verify  part.stl problem.yaml   # judge a part that was made e
 | GE bracket from a problem file, compared with Phase 10 | set-up done, see the table below. Full run to do |
 | 254 g part checked with the new verifier, compared with the force-loaded cuts | done: the two methods agree at the 23 old spots, and three flaws of the STL turned up (finding 1) |
 | 254 g part cleaned up from its density field | waits for `ge_254g_inputs.zip` and `ge_254g_field.zip` |
-| Second demo (suspension upright, STEP file) | geometry and problem file written, checked, not optimized yet |
+| Supports that turn like a ball joint | done, tested against the full system of equations, statics and beam theory |
+| Second demo (suspension upright, STEP file) | geometry and problem file written, checked, running |
 | Learning notes (`LEARNING.md`, `LEARNING_SOLUTIONS.md`) | done for everything built so far |
 | Install and run from a fresh clone | done: install, check and run, one command each |
 | README section | done |
@@ -152,3 +154,7 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    3% more material lowered the peak by 8%, 6% by 16%. So the last two rounds only add material.
 15. **Three meshes are not always enough.** Once the true value was 1.5% above the upper bound from three meshes. Near the
    limit the verifier now goes on to a fourth and fifth mesh before it says "met".
+16. **An optimizer believes every support.** The first model of the upright held the surfaces of its three ball joints rigidly, so they resisted turning.
+   And all its loads acted on the steering axis, so nothing ever tried to steer the wheel. The optimizer drew the right conclusion and cut
+   off the steering link. Now the joints hold only the mean displacement of their surface, the tyre sits 30 mm outside the steering axis, and the six
+   joint forces agree with statics by hand (a test checks this). The GE bracket and the engine mount are bolted down, so rigid supports stay right for them.

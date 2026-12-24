@@ -129,6 +129,7 @@ class Zone:
 class Support:
     region: str
     axes: tuple                  # which of 0, 1, 2 (x, y, z) are held
+    joint: str = "rigid"         # rigid: every point of the surface. ball: only its mean, so the surface can turn
 
 
 @dataclass
@@ -400,11 +401,12 @@ class _Reader:
         return Zone(selector=self.selector(z, where))
 
     def support(self, s, where):
-        _table(s, where, ("region",), ("fix",))
+        _table(s, where, ("region",), ("fix", "joint"))
         fix = str(s.get("fix", "xyz"))
         if not fix or set(fix) - set("xyz"):
             raise ProblemError(f"{where}.fix: {fix!r} may only contain x, y and z")
-        return Support(self.region(s["region"], where), tuple(k for k in range(3) if "xyz"[k] in fix))
+        joint = _choice(s.get("joint", "rigid"), ("rigid", "ball"), where + ".joint")
+        return Support(self.region(s["region"], where), tuple(k for k in range(3) if "xyz"[k] in fix), joint)
 
     def load(self, l, where):
         _table(l, where, ("region",), ("force", "moment", "pressure", "spread"))

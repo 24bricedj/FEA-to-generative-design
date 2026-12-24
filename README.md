@@ -92,7 +92,7 @@ manufacturing: {min_wall: 1.5, min_gap: 3}
 
 [examples/README.md](examples/README.md) explains every entry. To use your own part, put its STEP file there.
 
-**How far the numbers can be trusted.** The peak stress is an estimate with a safety factor (grid convergence index), not a proof, and it holds for the model: linear, static, perfectly rigid supports, the same material everywhere. Given Phase 10's inputs, the package returns Phase 10's numbers for the GE bracket (p-norm to 3e-8, gradient to 4e-7), and it matches OptiStruct's displacement field of the winning bracket to better than 0.001% in all four load cases.
+**How far the numbers can be trusted.** The peak stress is an estimate with a safety factor (grid convergence index), not a proof, and it holds for the model: linear, static, supports that are perfectly rigid or turn without friction, the same material everywhere. Given Phase 10's inputs, the package returns Phase 10's numbers for the GE bracket (p-norm to 3e-8, gradient to 4e-7), and it matches OptiStruct's displacement field of the winning bracket to better than 0.001% in all four load cases.
 
 **What it does not do yet:** fatigue, contact, large deformations, heat, and support structures for printing (undersides that need them can be limited, but tips that start in mid-air are only counted).
 

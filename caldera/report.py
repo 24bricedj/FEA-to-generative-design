@@ -229,7 +229,7 @@ def _draw(r):
 # --------------------------------------------------------------------------------- the page
 def write_report(r, path):
     """Write the report of one result (pipeline.Result)."""
-    parts = [_head(r), _tiles(r), _looks(r), _limits(r), _printing(r), _stress(r), _history(r), _notes(r), _scope(r), _inputs(r)]
+    parts = [_head(r), _tiles(r), _looks(r), _limits(r), _printing(r), _stress(r), _joints(r), _history(r), _notes(r), _scope(r), _inputs(r)]
     path.write_text('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
                     f"<title>{esc(r.problem.name)}</title><style>{STYLE}</style></head><body><main>{''.join(p for p in parts if p)}</main>"
                     f"<script>{SCRIPT}</script></body></html>", encoding="utf-8")
@@ -362,6 +362,16 @@ def _stress(r):
             f"other one could exceed the peak.</p>{table(head, map(row, shown[:12]), (3, 4, 5))}{more}</section>")
 
 
+def _joints(r):
+    """What the ball joints carry: the numbers for choosing rod ends and bolts."""
+    if not r.checked or not r.checked.forces:
+        return ""
+    rows = [(name, case, *(num(q, 4) if abs(q) >= 0.5 else "0" for q in f), num(float(np.linalg.norm(f)), 4))
+            for name, cases in r.checked.forces.items() for case, f in cases.items()]
+    return ("<section><h2>What do the joints carry?</h2><p>The force of each ball joint on the part, in N. A ball joint carries no moment. "
+            f"Use these forces to choose the rod ends and bolts.</p>{table(['Joint', 'Load case', 'x', 'y', 'z', 'Total'], rows, (2, 3, 4, 5))}</section>")
+
+
 def _history(r):
     steps = [h for one in r.histories for h in one]
     if len(steps) < 2:
@@ -403,7 +413,7 @@ def _inputs(r):
     p, m = r.problem, r.problem.material
     vec = lambda v: "[" + ", ".join(num(q, 4) if q else "0" for q in v) + "]"
     rows = [("material", f"{m.name}: E {num(m.E, 4)} MPa, Poisson {m.nu:g}, {num(m.density*1e3)} g/cm³" + (f", yield {num(m.yield_stress)} MPa" if m.yield_stress else "")),
-            ("supports", "; ".join(f"{s.region} held in {', '.join('xyz'[k] for k in s.axes)}" for s in p.supports))]
+            ("supports", "; ".join(f"{s.region} {'on a ball joint, ' if s.joint == 'ball' else ''}held in {', '.join('xyz'[k] for k in s.axes)}" for s in p.supports))]
     for case, loads in p.load_cases.items():
         text = []
         for l in loads:

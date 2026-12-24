@@ -2,11 +2,12 @@
 import re
 from pathlib import Path
 
+import numpy as np
 import pytest
 import yaml
 
 from caldera.geometry import load_geometry
-from caldera.model import build_model
+from caldera.model import build_model, check_targets, displacement_load
 from caldera.problem import MATERIALS, Settings, load_problem
 
 EXAMPLES = Path(__file__).parents[1]/"examples"
@@ -36,3 +37,14 @@ def test_the_examples_can_be_set_up(name):
     m = build_model(p, load_geometry(p.geometry, p.regions, 2.0))
     assert set(m.regions) == set(p.regions) and len(m.cases) == 3
     assert not [n for n in m.notes if "corner" in n or "added" in n]
+    if name == "upright":
+        # The forces at the tyre, taken about the lower ball joint, give the forces of the joints. The tyre touches the
+        # road at (0, 30, -230), the kerb pushes toward the axle, and the side force acts 15 mm behind the middle.
+        assert not [n for n in check_targets(m).notes if "carries almost nothing" in n]
+        lower, upper, link = (m.nodes.T @ displacement_load(m.nodes, m.regions[k], [1, 0, 0])[::3] for k in ("lower", "upper", "link"))
+        arms = np.array([np.r_[e, np.cross(x, e)] for x, e in zip([lower]*3 + [upper]*2 + [link], np.eye(3)[[0, 1, 2, 0, 1, 1]])]).T
+        about_axle = lambda x, f: np.cross(x, f)*[1, 0, 1]           # the wheel turns freely
+        brake = np.array([0, 506100.0, 0])                           # unless the caliper holds it: 7230 N, 70 mm in front
+        tyre = [np.r_[f, about_axle(x, f) + b] for x, f, b in ([[-15, 30, -230], [0, -2600, 1600], 0], [[0, 30, -230], [-2200, 0, 1500], brake],
+                                                              [[0, 30, 0], [-1500, 0, 4000], 0])]
+        assert np.allclose(m.solver.forces, np.linalg.solve(arms, -np.transpose(tyre)), atol=60)

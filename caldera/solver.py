@@ -13,7 +13,8 @@ MultigridSolver   Phase 7's FastSolver with Phase 9's AdjointSolver: conjugate g
                   preconditioned by algebraic multigrid. Slower, but needs little memory
                   and no Intel library. Used when PARDISO is missing or would not fit.
 
-A third one, NestedSolver, is for the verifier, whose meshes contain each other.
+A third one, NestedSolver, is for the verifier, whose meshes contain each other. OnJoints goes
+around any of them when the part stands on ball joints.
 
 Every solve is checked: if |K u - F| is not small compared with |F|, SolveError is
 raised. The phase scripts got CG's "did not converge" flag and dropped it, so a failed
@@ -27,7 +28,7 @@ import numpy as np
 import scipy.sparse as sp
 
 from .element import gauss_slopes, quadratic_table
-from .loads import rigid_body_modes
+from .loads import hang, rigid_body_modes
 
 
 class SolveError(RuntimeError):
@@ -463,6 +464,62 @@ class NestedSolver:
 
 
 _POOL = ThreadPoolExecutor(8)
+
+
+# ------------------------------------------------------------------------ ball joints
+def settle(F, x, L, Z, R):
+    """Move a part that hangs on a few single DOFs over to its ball joints.
+
+    A ball joint holds the average displacement of a surface: one equation L^T u = 0 per held
+    direction, with a force of its own that is spread like the columns of L. Without the joints
+    nothing stops the part, so K cannot be factorized. Therefore the solver first holds a few single DOFs,
+    just enough to stop every rigid motion (loads.hang), and gives
+
+        x    the displacements under the loads F
+        Z    the displacements under a unit force in every joint, L
+
+    With the joint forces f and a rigid motion R a on top, u = x + Z f + R a. Two conditions fix them:
+
+        L^T u = 0                  the joints hold
+        R^T (F + L f) = 0          loads and joint forces are in balance
+
+    The second one leaves nothing for the single DOFs to carry, so it does not matter which ones were
+    chosen. (LEARNING.md, section 18.)
+
+    Returns
+    -------
+    u : (ndof, cases) displacements,  f : (held directions, cases) forces of the joints on the part
+    """
+    n, r = L.shape[1], R.shape[1]
+    s = np.abs(np.einsum("ij,ij->j", L, Z)).mean()               # mm per N. Dividing by it makes all numbers of order 1
+    LR = L.T @ R
+    A = np.block([[L.T @ Z/s, LR], [LR.T, np.zeros((r, r))]])
+    b = -np.vstack([L.T @ x/s, R.T @ F])
+    y = np.linalg.lstsq(A, b, rcond=1e-12)[0]                    # not solve: two joints may hold the same surface
+    if not np.abs(A @ y - b).max() <= 1e-6*np.abs(b).max():
+        raise SolveError("the ball joints cannot hold these loads: joint forces and loads are out of balance")
+    return x + Z @ y[:n] + R @ (s*y[n:]), y[:n]
+
+
+class OnJoints:
+    """Any of the solvers, for a part that stands on ball joints. Used in the same way.
+
+    make(fixed) returns the solver to wrap, means holds one row per held direction. After each solve,
+    `forces` holds what the joints push the part with."""
+
+    def __init__(self, make, nodes, fixed, means):
+        self.L = means.T
+        self.R, pins = hang(nodes, fixed, np.unique(np.nonzero(means)[1]//3))
+        self.inner = make(np.union1d(fixed, pins))
+
+    def factor(self, E):
+        self.inner.factor(E)
+        self.Z = self.inner.solve(self.L)
+
+    def solve(self, F):
+        b = F[:, None] if F.ndim == 1 else F
+        u, self.forces = settle(b, self.inner.solve(b), self.L, self.Z, self.R)
+        return u[:, 0] if F.ndim == 1 else u
 
 
 def free_memory_gb():
