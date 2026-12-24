@@ -2,9 +2,27 @@
 
 Branch `caldera-package`. Updated 2026-12-24.
 
-## Right now
+## In short
 
-**The GE bracket, in the order you asked for.** Limits: 706 MPa, and 600 MPa closer than 10 mm to a bolt (Phase 10's rule). Walls at least 1.27 mm.
+`caldera run problem.yaml` turns a problem file into a closed, printable part and a report with a checked peak stress. Three parts were made this way, and each one meets all its limits:
+
+| Part | Mass | Verified peak stress (limit) | Thinnest wall (minimum) | Holes | Time |
+|---|---|---|---|---|---|
+| Engine mount | 95.0 g from a block of 748 g | at most 275 (300) MPa | 1.68 (1.5) mm | 5, all from the CAD file | 16 minutes |
+| Suspension upright, placeholder loads | 409 g from 2,501 g | at most 111 (120) MPa. The hub moves 0.081 (0.15) mm | 3.05 (3) mm | 8 from the CAD file, 24 of the optimizer | 78 minutes |
+| GE bracket, new design | 265.3 g from 2,071 g | at most 676 (706) MPa. At the bolts at most 556 (600) MPa | 1.40 (1.27) mm | 6 of the design space, 3 of the optimizer | 51 minutes |
+
+- **On your computer:** open `report.html` in `results/engine_mount`, `results/upright` and `results/ge_bracket`. The part itself is `part.stl` beside it.
+- **Tests:** all 447 fast and all 11 slow ones pass (24 December, on Windows). Run twice, the 254 g design gave exactly the same part.
+- **Nothing has been printed or loaded yet.** All of this is the result of a linear model.
+- **The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
+  The README on this branch says so. `main` still shows the old number until this branch is merged.
+- **Open:** the pull request, and the old published STL (both in section 4).
+- **Running now, by itself:** one more test of the repairs, and the GE bracket from its problem file once more.
+
+## The GE bracket, in the order you asked for
+
+Limits: 706 MPa, and 600 MPa closer than 10 mm to a bolt (Phase 10's rule). Walls at least 1.27 mm.
 
 | | Mass | Verified peak stress | Thinnest wall | Holes | State |
 |---|---|---|---|---|---|
@@ -34,23 +52,13 @@ GE's own bolt seats have a fillet of 2.5 mm right next to the rigid support, and
 
 Your input files are unpacked. The mesh hash matches, and so do all other checksums. `ge_jk3_ckpt.npz` is in the manifest but not in the zip; nothing needs it.
 
-**Also done since the last update**
-- The engine mount with a limit on overhangs: 103.6 g instead of 95.0 g, at most 282 of 300 MPa, and 1,488 instead of 2,864 mm^2 of undersides that need support. It took all five rounds.
-- A part that is a little too hot now gets more material only at the hot places (finding 26). Both examples were repeated with that. The engine mount has 95.0 g as before, but at most 275 instead of 296 MPa. The upright has 409.1 g instead of 430.5 g, and at most 111 of 120 MPa.
+## Changed since 23 December
+
+- A part that is a little too hot gets more material only at the hot places (finding 26). With that, the engine mount has 95.0 g as before, but at most 275 instead of 296 MPa, and the upright 409.1 g instead of 430.5 g.
+  For a part that is far over its limit, repairs are no substitute for the optimizer (finding 31).
 - `caldera run problem.yaml --design rho.npy` makes a verified part from a density that exists already.
-- A wrong radius or centre in a problem file is now answered with the holes that are there. And one wrong centre among several stops the run: before, the other bolts were held and nothing was said about the missing one. `check` also lists every hole of a region now, and the force and moment that each load case adds up to.
-
-**Tested after that:** whether a repair directly after round 1 does as well as optimizing again. It does not (finding 31), so the rule stays as it was.
-
-**Repeated from scratch with the final code:** both examples, and the 254 g design, which gave exactly the same part again (266.7 g, at most 688 MPa, 7 holes).
-
-**Tests:** all 447 fast and all 11 slow tests pass (24 December, on Windows).
-
-**Running now, by itself:** one more test of the repairs, and the GE bracket from its problem file once more.
-
-**The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest
-computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
-The README on this branch says so. `main` still shows the old number until this branch is merged.
+- `max_overhang` limits the undersides that need support when printing. The engine mount with half of them: 103.6 g, at most 282 of 300 MPa, five rounds.
+- `check` finds more mistakes before the long run (finding 33): one wrong bolt centre among several, a wrong radius (it lists the holes that are there), a mesh that is too fine for the memory. It also shows the force and moment that each load case adds up to.
 
 ## 1. What runs end to end
 
@@ -97,8 +105,6 @@ python -m caldera run     problem.yaml --design rho.npy   # a verified part from
    (finding 20). The corners that are still too hot get a larger radius by themselves now, and only they (finding 26).
 3. **Read a verified peak as good to about 1%.** The error band was tested on 128 places of several parts that got a fourth or fifth mesh (finding 15). So a part that meets its limit by
    0.5% has met it as well as this method can tell, and no better. A real part should keep a margin for its loads and material anyway.
-4. **Try to let the optimizer aim a few percent above the stress limit** and repair the hot places afterwards. A repair costs 0.2 to 1 g for 3 to 5% less stress, and the optimizer pays more than that, because
-   it lowers the stress everywhere. Not tried yet. Two runs of the engine mount would show it.
 
 **Architecture**
 
