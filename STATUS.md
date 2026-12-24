@@ -314,7 +314,8 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    and failed: 269.0, 271.0, 272.0 and 274.2 g, with 8.2, 6.9, 8.8 and 3.9% too much stress. There are three reasons. More material cools the place it is meant for, but every round draws the surface anew, and that alone can move a peak
    by 5%: one place went from 696 to 736 MPa although its wall had just grown. A filled corner can make a new hot place at its rim. And at a free edge the wall behind the spot says little about what would help. So the rule stays:
    repair a part whose stress is less than 10% too high, or when only two rounds are left, and optimize again otherwise. A wall that was made thicker before and is still too hot now gets twice as much as before, then four
-   times. That cooled the one stubborn edge of this part, from 107 to 98% of its limit, but not the part: with it, the repairs ended at 277.4 g and 11.9% too much, at a bolt where nothing had been changed.
+   times. That cooled the one stubborn edge of this part, from 107 to 98% of its limit, but not the part: with it, the repairs ended at 277.4 g and
+   11.9% too much, at the rim of a bolt hole. That spot had not been repaired in that round. The surface drawn anew just had a tighter hollow there, of about 1 mm radius, and the stress went from 526 to 641 MPa.
 32. **"Missed by 4%" was partly the error band.** In the last of those rounds the finest meshes read 698 and 699 MPa, below the limit of 706, and only the bounds were above it. Such a place gets another mesh now. That takes
    seconds, and a wrong "missed" costs a whole round.
 33. **What a user gets wrong has to show up in `check`, not hours later.** I went through the problem file of the upright with typical mistakes. Most had a clear answer, five did not. One wrong centre among several bolts was
@@ -326,7 +327,7 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    compliance is also an independent check of the verifier: they agree within 0.1% for the engine mount, 0.3% for the upright and 1.7% for the GE bracket. The script's meshes were coarser, and coarser ones are always a little too stiff.
 35. **The verifier's search for hot places was too short. Phase 10 had the same kind of gap.** It looked at every place that could beat the peak if finer meshes added as much there as at the worst place so far. But the hottest
    places of a finished part are easy ones: in the engine mount they rose by 11% at most, so the search ended after 9 places. In the last part of finding 31 a place at a bolt rose from 479 to 641 MPa, and it was on the list
-   by luck. So I checked the finished parts again, down to places that would need a rise of 40 to 60%. Of 329 places in the engine mount, the upright and the 254 g design, 12 rose by more than 15% and 6 by more than 25%, the largest by 32%.
+   by luck: in round 1 of the GE bracket the same place had 612 of 600 MPa, and nobody looked. So I checked the finished parts again, down to places that would need a rise of 40 to 60%. Of 329 places in the engine mount, the upright and the 254 g design, 12 rose by more than 15% and 6 by more than 25%, the largest by 32%.
    One place in the engine mount has a bound of 279 MPa where I had reported a peak of at most 275. The other two parts keep their numbers. Now a part that meets its limits gets a longer search: every place is checked that could beat
    the peak with 1.4 times its reading, 60 to 80 places instead of 10. The report says how large the rise would have to be at the hottest place left out. A test has a bar with a tiny cavity: the old rule reported 144 MPa for it, and
    finer meshes find more than 230.
