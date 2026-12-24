@@ -48,7 +48,7 @@ keep:
 
 objective: mass
 constraints:
-  max_stress: 120
+  max_stress: 120                    # for a part that will be made, add the line "margin: 5%" here (see README.md)
   max_displacement: [{region: hub, limit: 0.15}]
 stress: {exclude: 5}
 manufacturing: {min_wall: 3, min_gap: 8}     # 8 mm gaps mean a radius of at least 4 mm in every inside corner
