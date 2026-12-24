@@ -13,14 +13,14 @@ Branch `caldera-package`. Updated 2026-12-24.
 | GE bracket, new design | 265.3 g from 2,071 g | at most 676 (706) MPa. At the bolts at most 556 (600) MPa | 1.40 (1.27) mm | 6 of the design space, 3 of the optimizer | 51 minutes |
 
 - **On your computer:** open `report.html` in `results/engine_mount`, `results/upright` and `results/ge_bracket`. The part itself is `part.stl` beside it.
-- **Tests:** all 449 fast and all 11 slow ones pass (24 December, on Windows). Run twice, the 254 g design gave exactly the same part.
+- **Tests:** all 454 fast and all 11 slow ones pass (24 December, on Windows). Run twice, the 254 g design gave exactly the same part.
 - **Nothing has been printed or loaded yet.** All of this is the result of a linear model.
 - **The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
   The README on this branch says so. `main` still shows the old number until this branch is merged.
 - **Open:** the pull request, and the old published STL (both in section 4).
-- **Checked again on 24 December.** My verifier left out places that read low on the coarse mesh and can still be hot (finding 35). That is corrected. With the longer search the engine mount has
-  **at most 280 MPa, not 275**. The upright (111 MPa) and the 254 g design (688 MPa) keep their numbers. The new GE design has not been checked with the longer search yet.
-- **Running now, by itself, until about 10:00:** all parts once more from scratch with the final code, the new GE design first.
+- **The numbers in this table are being made again** (24 December, by itself, until the afternoon). Three more flaws turned up when I looked into a place whose stress kept rising (findings 36 to 38): tiny dents in the
+  surface that the verifier works on, stress that depended on the size of the surface triangles, and repairs that could leave a sharp point. All three are corrected and have tests. **The largest effect: the new GE
+  design is at its limit of 706 MPa, not 4% below it.** The hottest place has 697 to 705 MPa, where I had reported 640 and "at most 676". It gets another round now. The engine mount and the 254 g design hold.
 
 ## The GE bracket, in the order you asked for
 
@@ -331,3 +331,13 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    One place in the engine mount has a bound of 279 MPa where I had reported a peak of at most 275. The other two parts keep their numbers. Now a part that meets its limits gets a longer search: every place is checked that could beat
    the peak with 1.4 times its reading, 60 to 80 places instead of 10. The report says how large the rise would have to be at the hottest place left out. A test has a bar with a tiny cavity: the old rule reported 144 MPa for it, and
    finer meshes find more than 230.
+36. **The program that fills the part with elements had put dents into the verifier's surface.** TetGen added nodes of its own in the middle of flat surface triangles, 2 to 7% of all surface nodes. The verifier takes the
+   surface to be smooth and to go through all nodes, so each of them was a tiny dent to it, up to 0.07 mm deep, and beside a dent the stress rises with every finer mesh. One place of the upright read 93, 97, 105, 111 and
+   115 MPa, "at most 124.6 of 120, missed", and that cost a whole round. Without the dent it reads 90 and 92. It also went the other way: the hottest place of the new GE design read 640 MPa. Without the dents it is 697, and
+   with smaller triangles 705. So the 676 MPa that I had reported for this part were too low. TetGen now keeps the given triangles.
+37. **The stress depended on the size of the triangles.** The same engine mount, drawn with triangles of 1.4 and of 1.1 mm, had at most 276 and 294 MPa, and single places differed by up to 13%. When a triangle is 0.07 mm off
+   in its middle, the verifier cannot tell how round a hollow of 2 mm really is. Now it may be 0.03 mm: small triangles in the hollows, large ones elsewhere. That gives 281 and 282 MPa. It takes 1.7 times as many elements,
+   but hardly more time.
+38. **A repair could leave a sharp point.** Where the filling of a hollow gets thinner on the way out through a slot, its two sides met in a point. In a small test plate the stress went from 14 to 36 MPa there. A wall that moves
+   outward also made the hollow beside it sharper. Now every hollow near a repair gets the usual smallest radius again. (My first idea was a filling whose radius shrinks with the distance. It left no points either, but it added
+   only half as much material, and the engine mount went from 276 to between 280 and 313 MPa. So the old way stayed.)
