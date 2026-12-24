@@ -48,7 +48,10 @@ def _unpack(x, arrays):
     if kind == "@tuple":
         return tuple(_unpack(v, arrays) for v in value)
     if kind == "@class":
-        return CLASSES[value](**{k: _unpack(v, arrays) for k, v in more[0][1].items()})
+        saved, now = more[0][1], CLASSES[value]
+        if set(saved) != {f.name for f in fields(now)} - SKIP:                # a default for a missing field would hide that nothing was saved
+            raise KeyError(value)
+        return now(**{k: _unpack(v, arrays) for k, v in saved.items()})
     return {_unpack(k, arrays): _unpack(v, arrays) for k, v in value}
 
 

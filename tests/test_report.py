@@ -2,6 +2,8 @@
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
+from conftest import box_mesh
 
 from caldera.report import _history
 
@@ -106,3 +108,22 @@ def test_the_pictures_show_the_part_upright():
     assert way() == [0, 1, 0]                                               # no force at all: it lies flat
     F[0, 2, 0], F[1, 0, 0], F[2, 2, 1] = 500, 600, -300
     assert way() == [0, 0, 1] and way(np.array([1.0, 0, 0])) == [1, 0, 0]
+
+
+@pytest.mark.parametrize("size", [(3, 3, 3), (12, 2, 1), (1, 2, 12)])
+def test_the_pictures_show_all_of_the_design_space(size):
+    """The zoom was a fixed number. A cube lost its corners at the edge of the picture, and a flat part filled half of it."""
+    from io import BytesIO
+    from PIL import Image
+    from caldera.mesh import boundary_faces
+    from caldera.report import _draw
+    X, T = box_mesh((2, 2, 2), size)
+    r = SimpleNamespace(model=SimpleNamespace(nodes=X, tets=T, F=np.zeros((3*len(X), 1))), checked=None,
+                        part=SimpleNamespace(vertices=0.5*X, triangles=boundary_faces(T)[0]),
+                        problem=SimpleNamespace(manufacturing=SimpleNamespace(build_direction=np.array([0, 0, 1.0]))))
+    for title, png in _draw(r):
+        ink = np.asarray(Image.open(BytesIO(png)).convert("L")) < 240
+        y, x = np.where(ink.any(axis=1))[0], np.where(ink.any(axis=0))[0]
+        h, w = ink.shape
+        assert min(y[0], x[0], h - 1 - y[-1], w - 1 - x[-1]) >= 10, title
+        assert max(np.ptp(y)/h, np.ptp(x)/w) > 0.8, title

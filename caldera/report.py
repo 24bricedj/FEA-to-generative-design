@@ -185,6 +185,23 @@ def _upward(r, size):
     return np.eye(3)[force.argmax() if force.max() > 0 else size.argmin()]
 
 
+def _frame(camera, points, aspect):
+    """Turn a camera to the middle of these points as it sees them, and zoom until they just fit into the picture, with a margin of 5%.
+    aspect: width/height of the picture."""
+    for _ in range(3):                                                                  # turning moves the edges a little, so once more
+        ahead = np.subtract(camera.focal_point, camera.position)
+        far = np.linalg.norm(ahead)
+        ahead = ahead/far
+        right = np.cross(ahead, camera.up)
+        right /= np.linalg.norm(right)
+        up = np.cross(right, ahead)
+        d = np.asarray(points, float) - camera.position
+        x, y = (d @ right)/(d @ ahead), (d @ up)/(d @ ahead)                            # where a picture at distance 1 shows them
+        camera.focal_point = camera.position + far*(ahead + (x.min() + x.max())/2*right + (y.min() + y.max())/2*up)
+    half = max(np.ptp(x)/2/aspect, np.ptp(y)/2)/0.95
+    camera.view_angle = 2*np.degrees(np.arctan(half))
+
+
 def _draw(r):
     import pyvista as pv
     from matplotlib.colors import LinearSegmentedColormap
@@ -199,14 +216,15 @@ def _draw(r):
     front = np.cross(up, side/np.linalg.norm(side))
     middle, far = r.model.nodes.mean(axis=0), 3*np.linalg.norm(size)
 
-    def shot(add, way):
-        """A PNG of what `add` puts into the scene, seen from the direction `way` (side, front, up)."""
+    def shot(add, points, way):
+        """A PNG of what `add` puts into the scene, seen from the direction `way` (side, front, up). All `points` are in the picture."""
         p = pv.Plotter(off_screen=True, window_size=(1100, 800), lighting="three lights")
         p.set_background("white")
         add(p)
         p.camera_position = [middle + far*(way[0]*side + way[1]*front + way[2]*up), middle, up]
         p.reset_camera()
-        p.camera.zoom(1.25)
+        _frame(p.camera, points, 1100/800)
+        p.reset_camera_clipping_range()
         image = p.screenshot(None, return_img=True)
         p.close()
         png = BytesIO()
@@ -222,7 +240,8 @@ def _draw(r):
         if outline.n_points:
             p.add_mesh(outline, color="#666666", line_width=1.5)
     above, below = (0.9, -1.1, 0.8), (-0.9, 1.1, -0.5)
-    out = [("The part in its design space", shot(in_space, above)), ("From the other side", shot(in_space, below))]
+    X = r.model.nodes
+    out = [("The part in its design space", shot(in_space, X, above)), ("From the other side", shot(in_space, X, below))]
     if r.checked:
         F = np.asarray(boundary_faces(r.part.tets)[0])
         used, inv = np.unique(F, return_inverse=True)
@@ -235,7 +254,8 @@ def _draw(r):
         def stress(p):
             p.add_mesh(skin, scalars="stress", cmap=colours, clim=(0, top), nan_color=UNREAD, above_color=ABOVE, show_scalar_bar=False,
                        ambient=0.55, diffuse=0.5, specular=0.0, **look)                   # little shading, so that the colours stay readable
-        out += [("Highest stress in any load case", shot(stress, above)), ("Highest stress, from the other side", shot(stress, below))]
+        X = skin.points
+        out += [("Highest stress in any load case", shot(stress, X, above)), ("Highest stress, from the other side", shot(stress, X, below))]
     return out
 
 

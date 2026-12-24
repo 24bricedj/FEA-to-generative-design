@@ -1,7 +1,8 @@
 """What is saved comes back exactly."""
-from dataclasses import dataclass
+from dataclasses import field, fields, make_dataclass
 
 import numpy as np
+import pytest
 
 from caldera import store
 from caldera.optimize import Design
@@ -36,17 +37,12 @@ def test_results_of_another_problem_are_not_used(tmp_path):
     assert load(tmp_path/"r.npz", "another key") is None and load(tmp_path/"none.npz", "key") is None
 
 
-def test_results_of_an_older_version_are_made_again(tmp_path, monkeypatch):
-    """After an update a class can have one more field. The old file is then no use, but no error either."""
-    @dataclass
-    class Region:
-        name: str
-        faces: np.ndarray
-        nodes: np.ndarray
-        patch: np.ndarray
-        new: int
+@pytest.mark.parametrize("new", [("new", int), ("new", int, field(default=0))], ids=["without a default", "with a default"])
+def test_results_of_an_older_version_are_made_again(tmp_path, monkeypatch, new):
+    """After an update a class can have one more field. The old file is then no use, but no error either.
 
+    A default does not help: the pipeline crashed on a part whose file was from before the field `own`, because None was filled in."""
     save(tmp_path/"r.npz", "key", [caldera_region("pin")])
     assert load(tmp_path/"r.npz", "key")[0].name == "pin"
-    monkeypatch.setitem(store.CLASSES, "Region", Region)
+    monkeypatch.setitem(store.CLASSES, "Region", make_dataclass("Region", [f.name for f in fields(Region)] + [new]))
     assert load(tmp_path/"r.npz", "key") is None
