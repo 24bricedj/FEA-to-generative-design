@@ -403,6 +403,7 @@ def check_surface(X, F, min_wall=None, own=None, min_gap=None):
       holes           openings that go all the way through
       degenerate      triangles without area
       thinnest_wall   mm, and where (see thin_walls), or None if nothing is a wall, or none is thinner than LOOK minimums
+                      (without a minimum: than a tenth of the part)
       thin_share      share of the surface that belongs to walls below min_wall
       narrowest_gap   mm, and where: the tightest place in the air, such as a pinhole (see room), or None in the same way
       thin_places, narrow_places   points in walls below min_wall, and in gaps below min_gap
@@ -449,8 +450,9 @@ def genus(F, label=None):
 def _narrowest(X, F, own, way, start, air=False):
     """The thinnest wall (or gap) that the optimizer made, its place, the thinnest one in the
     geometry file, and all places below `start`. Looks for thicker and thicker ones until there
-    is one, or until all are known to be thicker than LOOK times `start`."""
-    cad, limit, most = None, start or 1.05*way.min(), LOOK*start if start else 1.5*np.ptp(X, axis=0).max()
+    is one, or until all are known to be thicker than LOOK times `start` (without `start`: than a tenth of
+    the part). The work grows with the cube of `limit`."""
+    cad, limit, most = None, start or 1.05*way.min(), LOOK*start if start else 0.1*np.ptp(X, axis=0).max()
     while limit <= most:
         a, b, t = thin_walls(X, F, limit, way, air)
         mine = own[a] & own[b]
@@ -462,7 +464,7 @@ def _narrowest(X, F, own, way, start, air=False):
             t = room(middle, X, F, 1.5*limit, t)
         if len(t) and t.min() < limit:
             return float(t.min()), middle[t.argmin()].tolist(), cad, middle.tolist() if t.min() < (start or 0) else []
-        limit = min(1.4*limit, most) if limit < most else np.inf
+        limit = min(1.4*limit, most) if limit < most and not own.all() else np.inf           # a ready-made part: no wall in it is the optimizer's
     return None, None, cad, []
 
 

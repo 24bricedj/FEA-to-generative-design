@@ -11,7 +11,7 @@ from caldera.element import signed_volumes
 from caldera.loads import triangle_areas
 from caldera.mesh import MeshError, boundary_faces, shells
 from caldera.model import build_model
-from caldera.part import (PartError, adopt, beside, check_surface, even_and_fill, even_out, make_part, merge_close, read_stl, room, without_flat,
+from caldera.part import (PartError, adopt, beside, check_surface, even_and_fill, even_out, make_part, merge_close, read_stl, room, thin_walls, without_flat,
                           write_stl)
 from caldera.problem import load_problem
 from caldera.surface import Field, design_field
@@ -280,7 +280,7 @@ def test_a_sharp_edge_is_not_a_thin_wall():
     """Near the edge of a cube a ray meets the next face after a short way, but that is no wall."""
     X, T = box_mesh((3, 3, 3), (9, 9, 9))
     X = X @ np.linalg.qr(np.random.default_rng(1).normal(size=(3, 3)))[0]
-    c = check_surface(X, boundary_faces(T)[0])
+    c = check_surface(X, boundary_faces(T)[0], min_wall=4)
     assert c["thinnest_wall"] > 8.9
 
 
@@ -351,6 +351,19 @@ def test_walls_and_gaps_far_above_their_minimum_are_not_measured():
     assert np.isclose(near["narrowest_gap"], 6, atol=0.01) and np.isclose(near["thinnest_wall"], 5, atol=0.01)
     far = check_surface(X, F, min_wall=1.5, min_gap=1.9)
     assert far["narrowest_gap"] is None and far["thinnest_wall"] is None
+
+
+def test_without_a_minimum_the_search_for_thin_walls_stays_small(monkeypatch):
+    """The work grows with the cube of the thickness that is looked for. When a finished part was judged in its own geometry, every wall in it was
+    the designer's, nothing was left to find, and the search went on up to 250 mm: it had not ended after 20 minutes."""
+    import manifold3d as mf
+    X, F = solid(mf.Manifold.cube((40, 30, 20)) - mf.Manifold.cube((30, 30, 14)).translate((5, 0, 3)), 2.0)
+    seen, real = [], thin_walls
+    monkeypatch.setattr("caldera.part.thin_walls", lambda X, F, upto, *a: seen.append(upto) or real(X, F, upto, *a))
+    c = check_surface(X, F, own=np.ones(len(F), bool))                         # everything is the designer's
+    assert c["thinnest_wall"] is None and c["narrowest_gap"] is None and len(seen) <= 2          # at most one look for walls and one for gaps
+    seen.clear()
+    assert np.isclose(check_surface(X, F)["thinnest_wall"], 3, atol=0.05) and max(seen) <= 4.0   # a tenth of the part
 
 
 def test_the_narrowest_gap_is_measured_too():
