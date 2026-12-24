@@ -116,6 +116,7 @@ python -m caldera run     problem.yaml --design rho.npy   # a verified part from
    another mesh study. The upright is the right part for it, because its design belongs to you.
 2. **Fatigue before anything else that is new.** These parts are close to their stress limit almost everywhere, which is the worst case under repeated loads.
 3. **Then contact and bolt preload.** Closer than 3 to 5 mm to a joint the stress is not read, and a support is either rigid or turns freely.
+   Buckling can wait: the three parts are far from it (finding 34). A part with longer and thinner members should be checked, though, and the package does not do that yet.
 4. **Machine learning and a web app last.** A run takes 20 minutes to a few hours, which is no obstacle yet.
 
 ## 4. Decisions for you
@@ -312,3 +313,6 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    passed over in silence. A wrong radius only said "nothing matches". `min_wall: 0.3` kept `check` busy for minutes, and 0.8 would have asked for more than 3 million elements and about 40 GB, after the optimization. (Walls below half an element
    of the design never come out of a density, so the elements of the finished part no longer follow `min_wall` down.) A mesh that is too fine for the memory was refused only after the optimization. And `exclude: 60` instead of 6
    left the finished part almost unchecked. All five are answered at once now.
+34. **None of the three parts is close to buckling.** The package does not check that, so I did it once with a separate script (linear buckling with quadratic elements; for a slender column it gives 107.8 N where Euler's formula
+   gives 107.9). The lowest buckling load is 68 times the load for the engine mount, 34 times for the upright and 18 times for the GE bracket, always in the worst load case. The script assembles its matrices on its own, so its
+   compliance is also an independent check of the verifier: they agree within 0.1% for the engine mount, 0.3% for the upright and 1.7% for the GE bracket. The script's meshes were coarser, and coarser ones are always a little too stiff.
