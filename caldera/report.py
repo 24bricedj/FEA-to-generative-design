@@ -299,7 +299,7 @@ def _tiles(r):
         tiles += [(f"Movement of {d.region}", f"{num(max(u.values())*(1 + v.stiffness_error))} mm", f"limit {num(d.limit)} mm")
                   for d, u in zip(p.constraints.max_displacement, v.displacement)]
     elif r.design.info["peak"]:
-        tiles.append(("Peak stress, coarse mesh", f"{num(max(r.design.info['peak'].values()))} MPa", "the true one is up to 30% higher"))
+        tiles.append(("Peak stress, coarse mesh", f"{num(max(r.design.info['peak'].values()))} MPa", "on the finished part it was 8 to 61% higher in the three examples"))
     if c["thinnest_wall"]:
         man = p.manufacturing.min_wall
         tiles.append(("Thinnest wall", f"{c['thinnest_wall']:.2f} mm", f"asked for {man:g} mm" if man else "no minimum was given"))

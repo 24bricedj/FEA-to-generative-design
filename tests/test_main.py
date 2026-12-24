@@ -53,7 +53,9 @@ def test_mistakes_in_the_file_are_explained_without_a_traceback(tmp_path, capsys
 def test_a_preview_from_the_command_line(tmp_path, capsys):
     f = write_problem(tmp_path)
     assert main(["preview", str(f), "-o", str(tmp_path/"out")]) == 0
-    assert (tmp_path/"out"/"report.html").exists() and "preview only" in capsys.readouterr().out
+    assert "preview only" in capsys.readouterr().out
+    page = (tmp_path/"out"/"report.html").read_text(encoding="utf-8")
+    assert "Preview: from a coarse mesh, not verified" in page and "8 to 61% higher" in page         # what round 1 of the three examples was off
 
 
 def test_a_design_from_a_file_reaches_the_pipeline(tmp_path, monkeypatch):
