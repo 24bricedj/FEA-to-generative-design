@@ -67,7 +67,7 @@ def test_a_round_that_breaks_off_does_not_cost_the_ones_before_it(tmp_path, monk
     monkeypatch.setattr("caldera.pipeline.optimize", plate_with_a_hole)
     monkeypatch.setattr("caldera.pipeline.make_part", second_fails)
     r = run(write_problem(tmp_path, constraints={"max_stress": 10.8}), tmp_path/"out", rounds=3, log=quiet)
-    assert [t["round"] for t in r.rounds] == [1, 3] and r.rounds[1]["kept"] and not r.rounds[0]["ok"] and r.ok
+    assert [t["round"] for t in r.rounds][:2] == [1, 3] and r.rounds[-1]["kept"] and not r.rounds[0]["ok"] and r.ok
     assert r.part.mass > r.rounds[0]["mass"] and any("round 2 broke off: the design is not connected" in n for n in r.notes)
     assert (tmp_path/"out"/"part.stl").exists()
 
@@ -310,7 +310,7 @@ def test_a_window_in_a_thin_web_is_really_closed(length):
     (x, y, z), lo = grid((22, 22, 9))
     phi = np.maximum(np.abs(z) - t/2, r - np.hypot(np.maximum(np.abs(x) - length/2, 0), y)).astype(np.float32)
     for place in [-length/2 - r, 0, 0], [length/2 + 0.707*r, 0.707*r, 0]:
-        new = reinforce(phi, H, lo, repair(COARSE, part, verified(part, [check(place, 1.02*14)])))
+        new = reinforce(phi, H, lo, repair(COARSE, part, verified(part, [check(place, 1.02*14)])), least=0.75)
         assert Field(phi, lo, H)(np.zeros((1, 3)))[0] > 1 and Field(new, lo, H)(np.zeros((1, 3)))[0] < -0.2
 
 

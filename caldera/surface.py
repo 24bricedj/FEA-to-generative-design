@@ -149,15 +149,18 @@ class Repair:
     reach: tuple                  # mm from a place: all of it up to the first, nothing beyond the second
 
 
-def reinforce(phi, h, origin, repair):
+def reinforce(phi, h, origin, repair, least):
     """Give the hollows at single places a larger radius, and the walls at others more thickness.
 
     The stress in a hollow depends on its radius more than on anything else nearby. Closing with a ball of
     radius R (close_gaps) fills it until that ball fits. Doing that everywhere costs weight in every corner of
     a part: 24 g of 407 on a suspension upright with five hot places. Around the places alone it cost 1 g.
 
-    Both changes fade out over some distance, because a step would be the next notch."""
-    lo, shape = np.asarray(origin), phi.shape
+    Both changes fade out over some distance, because a step would be the next notch. That can still leave
+    hollows sharper than all others: where a filling ends inside a hole it comes to a point, and a wall that moves
+    outward takes away from the radius beside it. (A small plate went from 14 to 36 MPa at such a point.) So
+    in the end every hollow gets the radius that they all had before, `least`."""
+    lo, shape, first = np.asarray(origin), phi.shape, phi
     near, far = repair.reach
 
     def around(chosen, most):
@@ -181,7 +184,7 @@ def reinforce(phi, h, origin, repair):
         for box, core, mine in boxes_around(share > 0, int(np.ceil(2*r/h)) + 5):
             filled = close_gaps(phi[box], h, r)[core] - phi[box][core]           # never above 0
             out[box][core] = np.where(mine, np.minimum(out[box][core], phi[box][core] + share[box][core]*filled), out[box][core])
-    return out
+    return locally(lambda f: close_gaps(f, h, least), out, out < first - 0.05*h, int(np.ceil(2*least/h)) + 5)
 
 
 # ------------------------------------------------------------------------ thin walls
@@ -563,7 +566,7 @@ def design_field(model, design, h=None, spare=0.0, skin=None):
     phi = close_gaps(phi, h, gap/2)
     count("gaps closed")
     for repair in design.repairs:                     # one after the other: the second was measured on what the first had made
-        phi = reinforce(phi, h, lo, repair)
+        phi = reinforce(phi, h, lo, repair, gap/2)
     if design.repairs:
         count("hot places")
     phi = _one_solid(phi, inside, nearest, h, zone, notes)
