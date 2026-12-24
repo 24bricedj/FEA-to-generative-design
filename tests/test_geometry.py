@@ -29,6 +29,17 @@ def test_step_is_meshed_at_the_requested_size(step):
     assert 1.8 < m.size < 3.3
 
 
+@pytest.mark.parametrize("unit, mm", [("in", 25.4), ("m", 1000)])
+@pytest.mark.parametrize("scale", [1.0, 25.4])
+def test_a_step_file_keeps_its_own_unit(unit, mm, scale, tmp_path):
+    """A STEP file says which unit it was drawn in. `units: {length: in}` in the problem file (scale 25.4) must not enlarge it once more."""
+    size = np.array([40, 20, 10])/mm
+    write_plate_step(tmp_path/"p.step", size=size, hole=np.array([20, 10, 5])/mm, unit=unit)
+    g = Geometry(tmp_path/"p.step", mesh_size=4.0, scale=scale)
+    assert np.allclose(np.ptp(load_geometry(g, {}).nodes, axis=0), [40, 20, 10], atol=1e-6)
+    assert np.allclose(np.ptp(cad_surface(g, {}, 4.0)[0], axis=0), [40, 20, 10], atol=1e-6)
+
+
 def test_a_coloured_face_can_be_selected(step):
     m = load_geometry(Geometry(step, mesh_size=3.0), {})
     faces, _ = boundary_faces(m.tets)

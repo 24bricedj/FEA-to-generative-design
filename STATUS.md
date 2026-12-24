@@ -125,7 +125,7 @@ python -m caldera verify  part.stl problem.yaml   # judge a part that was made e
 | Install and run from a fresh clone | done: install, check and run, one command each |
 | README section | done |
 
-Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (395 tests, 3 minutes, all pass).
+Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (399 tests, 3 minutes, all pass).
 The slow suite, `pytest -m slow`, runs the phase scripts' own checks and 2D reference cases, repeats Phase 7's fine
 bracket and compares the GE bracket with Phase 10. The GE tests need the licensed geometry and are skipped without it.
 

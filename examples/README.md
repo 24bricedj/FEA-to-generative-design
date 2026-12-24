@@ -24,18 +24,22 @@ the same command is given again.
 1. In CAD, model the **design space**, not the part: everything the part may occupy, with its holes and
    interfaces already in it, and with room for tools and neighbours cut out. Round the inside corners near
    the loads, also at the bottom of blind holes: at a sharp one the calculated stress has no limit.
-2. Export it as STEP. One solid is best. Several solids that touch are joined.
+2. Export it as STEP. One solid is best. Several solids that touch are joined. In SolidWorks choose AP214, which keeps the colors of
+   faces (AP203 does not). Then a surface can be painted in CAD and selected here by its color.
 3. Copy `engine_mount.yaml`, change `geometry.file`, and describe the regions, loads and supports.
 4. Run `check` until it finds nothing to complain about, then `preview`, then `run`.
 
 ## Units
 
 Bare numbers are mm, N, MPa and N mm. Any number may carry its own unit: `8000 lbf`, `598 N*m`, `102 ksi`,
-`0.05 in`. The `units` block changes what bare numbers mean, for the geometry file as well:
+`0.05 in`. The `units` block changes what bare numbers mean:
 
 ```yaml
 units: {length: in, force: lbf, stress: ksi, mass: lb, density: lb/in^3}
 ```
+
+STEP and IGES files know their own unit, so a part drawn in inches has the right size either way. STL files and meshes do not. Their
+numbers are read in the length unit of this block. A BREP file is always read in mm. `check` lists the regions with their position in mm.
 
 ## The blocks
 

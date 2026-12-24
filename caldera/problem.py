@@ -103,7 +103,7 @@ MATERIALS = {
 class Geometry:
     file: Path
     mesh_size: float = None      # mm; needed when the file is CAD or a surface
-    scale: float = 1.0           # file length unit -> mm
+    scale: float = 1.0           # unit of a file that does not say its own (STL, meshes) -> mm
     refine: list = field(default_factory=list)     # [Refine]
     cut: list = field(default_factory=list)        # [(name, shape)] void zones to cut out of a CAD file
 

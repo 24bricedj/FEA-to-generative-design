@@ -90,9 +90,10 @@ def directional_fd(fun, x, d, h=1e-3):
     return (8*(fun(x + h*d) - fun(x - h*d)) - (fun(x + 2*h*d) - fun(x - 2*h*d)))/(12*h)
 
 
-def write_plate_step(path, size=(40, 20, 10), hole=(20, 10, 5), colour_hole=None, depth=None):
+def write_plate_step(path, size=(40, 20, 10), hole=(20, 10, 5), colour_hole=None, depth=None, unit=None):
     """A plate with a round hole along z, all the way through or `depth` deep, as a STEP file. Gmsh cannot write colours, so for
-    `colour_hole` = (r, g, b) the STEP records for a coloured face are added by hand."""
+    `colour_hole` = (r, g, b) the STEP records for a coloured face are added by hand. It always writes mm: with `unit` "in" or
+    "m" the record of the unit is exchanged, and the same numbers mean inches or metres."""
     import re
     import gmsh
     from contextlib import redirect_stdout
@@ -107,6 +108,15 @@ def write_plate_step(path, size=(40, 20, 10), hole=(20, 10, 5), colour_hole=None
     with redirect_stdout(StringIO()):
         gmsh.write(str(path))
     gmsh.finalize()
+    if unit:
+        text = Path(path).read_text()
+        mm, record = re.search(r"(#\d+) = \( LENGTH_UNIT\(\) NAMED_UNIT\(\*\) SI_UNIT\(\.MILLI\.,\.METRE\.\) \);", text).group(0, 1)
+        new = {"m": f"{record} = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT($,.METRE.) );",
+               "in": f"""#90021 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );
+#90022 = LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#90021);
+#90023 = DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.);
+{record} = ( CONVERSION_BASED_UNIT('INCH',#90022) LENGTH_UNIT() NAMED_UNIT(#90023) );"""}[unit]
+        Path(path).write_text(text.replace(mm, new))
     if colour_hole:
         text = Path(path).read_text()
         flat = re.sub(r"\n\s*", "", text.split("DATA;")[1])
