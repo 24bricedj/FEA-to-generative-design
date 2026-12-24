@@ -210,8 +210,9 @@ def thicker(model, tries):
     predictable. The surface of a part is drawn so that it encloses the volume of its design
     (surface.design_field), so asking for more volume moves the whole surface outward.
 
-    In a member with the cross-section A, stress goes with 1/A in tension and with 1/A^1.5 in bending.
-    The exponent used here is in between: 3% more material lowered that engine mount's peak by 8%, 6% by 16%."""
+    In a member with the cross-section A, stress goes with 1/A in tension and with 1/A^1.5 to 1/A^2 in
+    bending. The exponent used here is a careful one: 3% more material lowered that engine mount's peak by
+    8% and 6% by 16%, but 3.5% once lowered it by only 4.5% (see LEARNING.md, section 17)."""
     best, c = tries[0], model.problem.constraints
     for t in tries:
         best = t if better(best.row, t.row) else best

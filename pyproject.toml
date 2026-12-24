@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "caldera"
 version = "0.1.0"
-description = "Loads, supports and a design space in; a printable part with a verified peak stress out"
+description = "Loads, supports and a design space in; a closed, checked part with a verified peak stress out"
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26,<2.6",       # without the bound pip takes release candidates, because manifold3d names a beta version

@@ -27,6 +27,7 @@ module says which function comes from which phase.
 | 14 | Curved triangles | |
 | 15 | Learning from the finished part | it decides how many rounds a design needs |
 | 16 | Overhangs of a density field | it is how a property of a surface becomes a constraint before there is a surface |
+| 17 | How much thicker? | |
 
 ---
 
@@ -336,3 +337,24 @@ what would a printer say? `islands` counts such places. How would you find them 
 
 **Where.** `caldera/overhang.py`: `Undersides`, `hanging`, `islands`. Tests: `test_a_ball_of_density_has_the_cap_of_a_sphere`,
 `test_gradient_of_the_area`, `test_a_leg_that_ends_in_the_air_is_found`.
+
+## 17. How much thicker?
+
+**What it does.** When three optimized designs have missed a limit, the best one keeps its layout and gets more material everywhere (`thicker`).
+How much follows from how far the limit was missed.
+
+**Derive.**
+1. How does the stress of a bar in tension change with its cross-section A? Now take a beam in bending whose cross-section grows but keeps its shape.
+   Show that its stress goes with A^(-3/2).
+2. A wall can only grow in thickness. Which exponent does bending give then?
+3. The part grows by moving its whole surface outward by the same distance d. Show that its volume V grows by about S d (S: the area of its surface),
+   and that a wall thinner than 2V/S gains more than the average.
+4. The code uses the exponent 1.25 and aims 3% below the limit. How much material does it add when the limit was missed by 1.2%?
+
+**Hint.** For 1, use `sigma = M c/I`. If every length of a cross-section grows by a factor q, how do A, c and I grow?
+
+**Think about.** In the engine mount 3% more material lowered the peak by 8% and 6% by 16%, but in another try 3.5% lowered it by only 4.5%. Which exponents
+are these? What do they say about how well a verified peak can be repeated, and would you use a larger exponent?
+
+**Where.** `caldera/pipeline.py`: `thicker`, `correct`. The surface encloses the volume of the design (`design_field` in `caldera/surface.py`), so asking for more
+volume moves it outward. Test: `test_the_last_rounds_make_the_best_part_thicker`.

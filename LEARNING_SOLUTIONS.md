@@ -432,3 +432,21 @@ kink like |g| itself, so the code uses `sqrt(|g|^2 + small^2)`.
 every tooth on nothing. Raise a plane from the plate and look at the solid below it: each piece is born at a lowest point and ends where it grows
 together with an older piece. A piece that is born above the plate is a start in mid-air. How long it stays alone says whether it is a tooth or just a
 rough triangle. (In topology this is called persistence.)
+
+## 17. How much thicker?
+
+**1.** Tension: `sigma = F/A`, so A^(-1). Bending: with every length times q, A grows with q^2, c with q and I with q^4. So `sigma = M c/I` goes with
+`q/q^4 = q^(-3)`, and with `q = A^(1/2)` that is A^(-3/2).
+
+**2.** For a wall of width b and thickness t, `sigma = 6 M/(b t^2)` and `A = b t` with b fixed. So the stress goes with A^(-2).
+
+**3.** A thin layer of thickness d on a surface of area S has the volume S d (curvature only matters in the next order, d^2). So V grows by the share `S d/V`.
+A wall grows from t to t + 2d, by the share `2d/t`. That is more than `S d/V` when `t < 2V/S`. For a part that is one flat wall both sides are equal,
+because then `V/S = t/2`.
+
+**4.** The stress has to fall by the factor `1.012/0.97 = 1.043`. `(1.043 - 1)/1.25 = 3.5%` of the material that is not prescribed.
+
+**Think about.** `-ln(0.92)/ln(1.03) = 2.8`, `-ln(0.84)/ln(1.06) = 3.0` and `-ln(0.955)/ln(1.035) = 1.3`. The peak sits in a thin member that gains more than the average
+(3) and is bent (2), so an exponent of 2 or more is no surprise. But making the same part twice, with slightly different triangles, already moves the verified peak
+by 2 to 3%. With 3% more material that is an error of about 1 in the exponent, so three tries cannot settle it. The small exponent adds a gram too much at worst.
+A large one risks another round.
