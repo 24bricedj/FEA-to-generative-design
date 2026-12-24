@@ -91,7 +91,7 @@ supports: [{region: bolts, fix: xyz}]
 load_cases:
   lift: [{region: pin, force: [0, 30 kN, 0], spread: bearing}]
 objective: mass                                         # or compliance
-constraints: {max_stress: 300}                          # also mass, compliance, displacement, overhangs, in any combination
+constraints: {max_stress: 300, margin: 5%}              # also mass, compliance, displacement, overhangs, in any combination
 manufacturing: {min_wall: 1.5, min_gap: 3}
 ```
 

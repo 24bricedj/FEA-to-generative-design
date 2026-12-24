@@ -26,6 +26,6 @@ keep:                                # stays solid
   - {around: pin, thickness: 4}
 
 objective: mass
-constraints: {max_stress: 300}
+constraints: {max_stress: 300, margin: 5%}         # designed for 285 MPa, the finished part is judged by 300
 stress: {exclude: 4}                 # stress is not read closer than this to bolts and pin
 manufacturing: {min_wall: 1.5, min_gap: 3}
