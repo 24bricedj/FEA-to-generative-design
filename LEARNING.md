@@ -27,7 +27,7 @@ module says which function comes from which phase.
 | 14 | Curved triangles | |
 | 15 | Learning from the finished part | it decides how many rounds a design needs |
 | 16 | Overhangs of a density field | it is how a property of a surface becomes a constraint before there is a surface |
-| 17 | How much thicker? | |
+| 17 | More material, but where? | it is the notch theory of a textbook, used on a part that has no simple shape |
 | 18 | Ball joints | it is where statics by hand and finite elements meet |
 | 19 | A sharper projection without a jump | it is short, and it shows what the optimizer's variable really means |
 | 20 | One needle, 48,000 elements | |
@@ -343,32 +343,40 @@ what would a printer say? `islands` counts such places. How would you find them 
 **Where.** `caldera/overhang.py`: `Undersides`, `hanging`, `islands`. Tests: `test_a_ball_of_density_has_the_cap_of_a_sphere`,
 `test_gradient_of_the_area`, `test_a_leg_that_ends_in_the_air_is_found`.
 
-## 17. How much thicker?
+## 17. More material, but where?
 
-**What it does.** When three optimized designs have missed a limit, the best one keeps its layout and gets more material everywhere (`thicker`).
-How much follows from how far the limit was missed. The same step also makes every inside corner rounder: the smallest radius becomes 1.6 times as large.
+**What it does.** When a finished part misses its stress limit by less than 10%, or when only two rounds are left, its layout is kept and it gets more material (`stronger`). A missed limit
+on stiffness belongs to the whole part, so all its members get thicker. Stress is too high at single places, and only they get more (`repair`): a larger radius in a hollow, a thicker
+wall elsewhere.
 
 **Derive.**
 1. How does the stress of a bar in tension change with its cross-section A? Now take a beam in bending whose cross-section grows but keeps its shape.
    Show that its stress goes with A^(-3/2).
 2. A wall can only grow in thickness. Which exponent does bending give then?
-3. The part grows by moving its whole surface outward by the same distance d. Show that its volume V grows by about S d (S: the area of its surface),
+3. The whole part grows by moving its surface outward by the same distance d. Show that its volume V grows by about S d (S: the area of its surface),
    and that a wall thinner than 2V/S gains more than the average.
-4. The code uses the exponent 1.25 and aims 3% below the limit. How much material does it add when the limit was missed by 1.2%?
-5. Inglis (1913): next to an elliptical hole with the half-length a across the pull and the radius r at its ends, the stress is `1 + 2 sqrt(a/r)` times as high as far
-   away. What does that give for a round hole? How much does the peak fall if only r grows by the factor 1.6, for a = r and for a much larger than r?
-6. An inside corner of 90 degrees gets a fillet of radius R. How much material is that per mm of its length? Going from 2.5 to 4 mm, how many grams
-   of aluminium do 300 mm of such corners cost?
+4. Inglis (1913): next to an elliptical hole with the half-length a across the pull and the radius r at its ends, the stress is `K = 1 + 2 sqrt(a/r)` times as high as far
+   away. What does that give for a round hole? How much does the peak fall if only r grows by half, for a = r and for a much larger than r?
+5. Near one value of r, K goes with a power of r. Show that the exponent is `-sqrt(a/r)/K`. On the engine mount I measured exponents from -0.2 to -0.4. How deep are such
+   notches, compared with their radius?
+6. The code makes a radius need^5 times as large, where need is how many times too high the stress is. Which exponent does that assume? Is it a careful choice?
+7. The radius has to be read from triangles first. A parabola `w = u^2/(2R)` is only right near the bottom of a circular hollow. Show that `w = s^2/(2R)` holds on the whole circle, if s is
+   the straight distance from the bottom and not its projection u.
+8. An inside corner of 90 degrees gets a fillet of radius R. How much material is that per mm of its length? What do 300 mm of such corners cost in aluminium when R goes from 2.5 to 4 mm?
+9. A hollow is filled by rolling a ball over the surface from outside: whatever the ball cannot reach becomes material. A small hole of radius a in a thin web of thickness t is to be closed that way. How deep does a
+   ball of radius R reach into it? Which is the smallest ball that closes a hole of 2.7 mm in a web of 1.3 mm, and how thick is the plug with a ball of twice the hole's width?
 
-**Hint.** For 1, use `sigma = M c/I`. If every length of a cross-section grows by a factor q, how do A, c and I grow?
+**Hint.** For 1, use `sigma = M c/I`. If every length of a cross-section grows by a factor q, how do A, c and I grow? For 7, write down the circle that touches the line w = 0 at the origin.
 
-**Think about.** In the engine mount 3% more material lowered the peak by 8% and 6% by 16%, but in another try 3.5% lowered it by only 4.5%. Which exponents
-are these? What do they say about how well a verified peak can be repeated, and would you use a larger exponent?
-In the hottest corner of the upright, 4 instead of 2.5 mm lowered the stress from 134 to 114 MPa. How deep is the notch it acts like (5)? And why did the peak of the whole part
+**Think about.** In the engine mount 3% more material in the whole part lowered the peak by 8% and 6% by 16%, but in another try 3.5% lowered it by only 4.5%. Which exponents
+are these? What do they say about how well a verified peak can be repeated?
+In the hottest corner of the upright, 4 instead of 2.5 mm lowered the stress from 134 to 114 MPa. How deep is the notch it acts like (4)? And why did the peak of the whole part
 only fall to 124 MPa?
+The worst place of a later upright had a radius of 9.4 mm in a wall of 3.6 mm. Why would a larger radius do nothing there?
 
-**Where.** `caldera/pipeline.py`: `thicker`, `correct`. A radius is asked for as a gap that has to be closed, twice as wide (`gap` in `make_part`, section 10). The surface encloses the volume of the design (`design_field` in `caldera/surface.py`), so asking for more
-volume moves it outward. Test: `test_the_last_rounds_make_the_best_part_thicker`.
+**Where.** `caldera/pipeline.py`: `correct`, `stronger`, `repair`. `caldera/part.py`: `hollows` reads the radius. `caldera/surface.py`: `reinforce` fills and thickens, and both fade out with
+the distance, because a step would be the next notch. Tests: `test_a_hot_hollow_gets_rounder_and_a_hot_wall_thicker`, `test_the_radius_of_a_hollow_is_measured`,
+`test_only_the_hollow_at_a_hot_place_gets_rounder`, `test_a_window_in_a_thin_web_is_really_closed`.
 
 ## 18. Ball joints
 

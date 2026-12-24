@@ -274,8 +274,8 @@ def repair(model, part, checked, before=()):
     The side of a round hole is a hollow too, but no larger ball fits in there: filling until one does would
     plug the hole. So the radius stays below 0.4 of the way across the opening, and where that leaves no
     room for a quarter more, the wall gets thicker. A hole smaller than two elements is plugged, though. The
-    optimizer cannot have meant it: it is a dip of the density just below one half. (With a ball of twice its
-    width, because a smaller one reaches into a hole in a thin web from both sides, and the middle stays open.)
+    optimizer cannot have meant it: it is a dip of the density just below one half. (The ball gets twice the
+    width of the hole. A small one reaches into it from both sides and leaves a thin skin, or nothing.)
 
     Both a radius and a thicker wall go to a hollow that belongs to the geometry file, because only its
     designer can fill it, and to a place that was filled before and is still too hot.

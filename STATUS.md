@@ -52,6 +52,7 @@ python -m caldera check   problem.yaml            # complete? possible at all? (
 python -m caldera preview problem.yaml            # a coarse design, not verified
 python -m caldera run     problem.yaml            # -> results/<name>/
 python -m caldera verify  part.stl problem.yaml   # judge a part that was made elsewhere
+python -m caldera run     problem.yaml --design rho.npy   # a verified part from a density that exists already
 ```
 
 ## 2. Results against the reference table
@@ -72,12 +73,12 @@ python -m caldera verify  part.stl problem.yaml   # judge a part that was made e
 
 1. **Make the 254 g part again from its density field before its number is used anywhere.** The published STL has a pinhole and two sharp dents.
    No peak stress can be stated for it, not even a high one.
-2. **Ask for a generous `min_gap`.** Half of it is the smallest radius of every inside corner. 8 instead of 5 mm lowered the peak of the upright by 7% for 1% more weight
-   (finding 20). It also closes gaps that could stay open, so a limit on the radius alone would be better still.
+2. **Ask for a sensible `min_gap`, not a large one.** Half of it is the smallest radius of every inside corner, and each of them costs weight. 8 instead of 5 mm lowered the peak of the upright by 7% for 1% more weight
+   (finding 20). The corners that are still too hot get a larger radius by themselves now, and only they (finding 26).
 3. **Read a verified peak as good to about 1%.** The error band was tested on 128 places of several parts that got a fourth or fifth mesh (finding 15). So a part that meets its limit by
    0.5% has met it as well as this method can tell, and no better. A real part should keep a margin for its loads and material anyway.
-4. **Add material earlier when time matters more than the last gram.** A part that misses its limit by 5% can be thickened at once. That saves about
-   five minutes per round and costs about a gram on the engine mount.
+4. **Try to let the optimizer aim a few percent above the stress limit** and repair the hot places afterwards. A repair costs 0.2 to 1 g for 3 to 5% less stress, and the optimizer pays more than that, because
+   it lowers the stress everywhere. Not tried yet. Two runs of the engine mount would show it.
 
 **Architecture**
 

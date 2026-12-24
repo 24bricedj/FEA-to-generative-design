@@ -60,6 +60,7 @@ caldera check   examples/engine_mount.yaml       # complete? possible at all? (s
 caldera preview examples/engine_mount.yaml       # a coarse design in a minute or two, not verified
 caldera run     examples/engine_mount.yaml       # the real thing: results/engine_mount/report.html, part.stl
 caldera verify  part.stl problem.yaml            # judge a part that was made elsewhere
+caldera run     problem.yaml --design rho.npy    # make a verified part from a density that exists already
 ```
 
 ![Engine mount: the part inside its design space, and its highest stress in any load case](images/caldera_engine_mount.png)
@@ -72,7 +73,7 @@ caldera verify  part.stl problem.yaml            # judge a part that was made el
 2. **Optimize** the density (SIMP, PDE filter, projection). Every step is checked against the real stress before it is accepted (GCMMA), and one direct factorization serves all load cases.
 3. **Make the part.** The density becomes one closed solid. Its interfaces come from the CAD file, walls and gaps are brought up to their minimum, and both are measured again on the finished triangles.
 4. **Verify** the finished part, not the density: quadratic elements for the whole part, then nested meshes around every place that could hold the peak.
-5. **Learn.** If the part misses a limit, the optimizer is told how much its own numbers were off, and goes on from its last design. If that is still not enough after three designs, the best one keeps its layout and gets a little thicker, with rounder inside corners.
+5. **Learn.** If the part misses a limit, the optimizer is told how much its own numbers were off, and goes on from its last design. When only the stress is a little too high, or after three designs, the best one keeps its layout and gets more material just where it is too hot: a larger radius in a hollow, a thicker wall elsewhere.
 
 **What goes into the file.** Lengths in mm, forces in N and stresses in MPa, or any number with its own unit:
 

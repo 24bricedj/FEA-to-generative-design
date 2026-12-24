@@ -439,7 +439,7 @@ every tooth on nothing. Raise a plane from the plate and look at the solid below
 together with an older piece. A piece that is born above the plate is a start in mid-air. How long it stays alone says whether it is a tooth or just a
 rough triangle. (In topology this is called persistence.)
 
-## 17. How much thicker?
+## 17. More material, but where?
 
 **1.** Tension: `sigma = F/A`, so A^(-1). Bending: with every length times q, A grows with q^2, c with q and I with q^4. So `sigma = M c/I` goes with
 `q/q^4 = q^(-3)`, and with `q = A^(1/2)` that is A^(-3/2).
@@ -450,20 +450,33 @@ rough triangle. (In topology this is called persistence.)
 A wall grows from t to t + 2d, by the share `2d/t`. That is more than `S d/V` when `t < 2V/S`. For a part that is one flat wall both sides are equal,
 because then `V/S = t/2`.
 
-**4.** The stress has to fall by the factor `1.012/0.97 = 1.043`. `(1.043 - 1)/1.25 = 3.5%` of the material that is not prescribed.
+**4.** A round hole has a = r, so 3. With 1.5 r: `1 + 2/sqrt(1.5) = 2.63`, which is 12% less. For a much larger than r the 1 does not matter, and the peak goes with
+`1/sqrt(r)`: `1/sqrt(1.5) = 0.82`, 18% less.
 
-**5.** A round hole has a = r, so 3. With 1.6 r: `1 + 2/sqrt(1.6) = 2.58`, which is 14% less. For a much larger than r the 1 does not matter, and the peak goes with
-`1/sqrt(r)`: `1/sqrt(1.6) = 0.79`, 21% less.
+**5.** `dK/dr = -sqrt(a) r^(-3/2)`, and the exponent is `(dK/dr) r/K = -sqrt(a/r)/K`. With `x = sqrt(a/r)` an exponent of -n means `x/(1 + 2x) = n`, so `x = n/(1 - 2n)`. For 0.2 that is
+`x = 1/3`, `a = r/9`. For 0.4 it is `x = 2`, `a = 4r`. No notch in this family has an exponent beyond -0.5.
 
-**6.** The square of side R minus a quarter of the circle: `(1 - pi/4) R^2 = 0.215 R^2`. From 2.5 to 4 mm that is `0.215 (16 - 6.25) = 2.1 mm^2`. 300 mm of it are 630 mm^3 or 1.7 g.
+**6.** The stress has to fall by the factor 1/need. With `sigma ~ r^(-n)` the radius has to grow by `need^(1/n)`, so 5 means n = 0.2. That is the weakest effect that was measured, so
+it is careful: most places get more radius than they need. At a place it costs almost nothing. A radius that is too small costs another round.
+
+**7.** The circle is `u^2 + (w - R)^2 = R^2`. Multiplied out: `u^2 + w^2 = 2 R w`. The left side is s^2.
+
+**8.** The square of side R minus a quarter of the circle: `(1 - pi/4) R^2 = 0.215 R^2`. From 2.5 to 4 mm that is `0.215 (16 - 6.25) = 2.1 mm^2`. 300 mm of it are 630 mm^3 or 1.7 g.
+At five hot places it is a few cm, so a tenth of that.
+
+**9.** The ball touches the rim. Its lowest point lies `R - sqrt(R^2 - a^2)` below the rim, about `a^2/(2R)`. Balls come from both sides, so the hole is closed if twice that is less than t. At the limit
+`R - sqrt(R^2 - a^2) = t/2` gives `R = (a^2 + t^2/4)/t`, 1.73 mm for a = 1.35 and t = 1.3. The plug has no thickness then. A ball of 5.4 mm radius reaches 0.17 mm deep from each side, and the plug
+is 0.96 mm thick. (After that the part maker brings it up to the smallest wall.)
 
 **Think about.** `-ln(0.92)/ln(1.03) = 2.8`, `-ln(0.84)/ln(1.06) = 3.0` and `-ln(0.955)/ln(1.035) = 1.3`. The peak sits in a thin member that gains more than the average
 (3) and is bent (2), so an exponent of 2 or more is no surprise. But making the same part twice, with slightly different triangles, already moves the verified peak
-by 2 to 3%. With 3% more material that is an error of about 1 in the exponent, so three tries cannot settle it. The small exponent adds a gram too much at worst.
-A large one risks another round.
+by 2 to 3%. With 3% more material that is an error of about 1 in the exponent, so three tries cannot settle it.
 
-The corner of the upright: `(1 + 2 sqrt(x/1.6))/(1 + 2 sqrt(x)) = 114/134` gives `x = a/r = 1.9`, so it acts like a notch 4.7 mm deep. The peak of the whole part fell less, because it moved: with
+The corner of the upright: `(1 + 2 sqrt(x/1.6))/(1 + 2 sqrt(x)) = 114/134` gives `x = a/r = 1.5`, so it acts like a notch 3.8 mm deep. The peak of the whole part fell less, because it moved: with
 114 MPa in this corner, another place with 124 MPa was the hottest one.
+
+The hollow of 9.4 mm is much wider than the wall is thick. The stress lines hardly have to turn, so there is no notch to soften: K is about 1 already. What is left is the average stress of
+the wall, and that only falls with its thickness.
 
 ## 18. Ball joints
 
