@@ -212,6 +212,13 @@ def test_which_triangles_are_fit_for_the_verifier(drilled):
     assert not fair(X*[1, 1, 0.1], F, size)                         # needles
 
 
+def test_what_the_mesher_may_leave_is_fair():
+    """MMG is asked for sides of at most 1.5 sizes and accepts 1.41 times as much. One finished part had a side of 2.005 sizes, just over
+    the limit of 2. Read back from its STL it was drawn again, and its mass changed by 0.01%."""
+    X, F = np.array([[0, 0, 0], [1, 0, 0], [0.5, 0.75**0.5, 0]]), np.array([[0, 1, 2]])
+    assert fair(1.5*1.41*X, F, 1.0) and not fair(2.3*X, F, 1.0)
+
+
 def test_a_region_ends_where_the_problem_says(drilled, tmp_path):
     """The tip is the middle third of an end face. Triangles of that face just outside the tip are not part of it."""
     m, p = drilled

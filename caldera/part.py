@@ -421,7 +421,7 @@ def fair(X, F, size):
     """Are these triangles fit for the verifier as they are: about the right size, and no needles? What make_part returns always is."""
     edge = np.linalg.norm(X[F] - X[np.roll(F, 1, axis=1)], axis=2)
     quality = 4*np.sqrt(3)*triangle_areas(X, F)/np.maximum((edge**2).sum(axis=1), 1e-300)                  # 1: all sides equal, 0: no area
-    return edge.max() <= 2*size and np.median(edge) >= 0.3*size and np.quantile(quality, 0.001) >= 0.3
+    return edge.max() <= 2.2*size and np.median(edge) >= 0.3*size and np.quantile(quality, 0.001) >= 0.3
 
 
 def even_and_fill(X, F, ref, size, as_it_is=False):
