@@ -117,6 +117,7 @@ python -m caldera verify  part.stl problem.yaml   # judge a part that was made e
 | Example that is not GE (engine mount, STEP file) | done in a fresh clone: 95.0 g, at most 296 of 300 MPa, 3 rounds, 17 minutes |
 | Guide to the problem file (`examples/README.md`) | done; every snippet in it is loaded by a test |
 | GE bracket from a problem file, compared with Phase 10 | set-up done, see the table below. Full run to do |
+| A CAD file made by someone else (GE's STEP: painted faces, several solids) | `check` and part making take it as it is, without Phase 8's meshing script. With the density of Phase 10 (jk1): 256.0 g, closed, one piece, walls at least 1.30 mm. 42 random variations of the engine mount came out sound as well |
 | 254 g part checked with the new verifier, compared with the force-loaded cuts | done: the two methods agree at the 23 old spots, and three flaws of the STL turned up (finding 1) |
 | 254 g part cleaned up from its density field | waits for `ge_254g_inputs.zip` and `ge_254g_field.zip` |
 | Supports that turn like a ball joint | done, tested against the full system of equations, statics and beam theory |
