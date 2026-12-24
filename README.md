@@ -900,7 +900,7 @@ Phase 8 compared against the winner's published 865 MPa, which comes from OptiSt
 | 42° | 510 | 510 | 0% | 510 / 510 / 510 / 501 |
 | Torsion | 847 | 865 | −2% | 847 / 847 / 847 / 847 |
  
-> Both columns are too low. With quadratic elements and nested meshes the winner's peak is 1,189 MPa: see [Phase 10](#the-winner-under-the-same-check).
+> Both columns are too low. With quadratic elements and nested meshes the winner's peak is 1,229 MPa: see [Phase 10](#the-winner-under-the-same-check).
 
 Two results come out of this. First, the stresses now match OptiStruct too, not just the displacements (Phase 8); the remaining few percent come from element type and stress averaging. Second, the winner's peaks do not depend on the cutoff at all. Its thick bolt bosses keep the stress at the joints low, so its 865 MPa is a real member stress, not a support artifact.
  
@@ -944,7 +944,7 @@ python rescore_smooth.py 1.0 ../phase9-mma/ge_stress_result.vtu   # smooth STL, 
 
 Phase 9's bracket was 387 g with a 481 MPa peak, but much of it was gray material: intermediate densities that can't be printed, cost mass in proportion to their density, and carry little load (stiffness goes as ρ³). This phase makes the design crisp (Heaviside projection), protects the bolted joints, and then asks a harder question than any earlier phase: **is the reported peak stress actually converged?** Answering it took a new check: a nested mesh-convergence study at every hot spot, run on the part's true smooth surface. That check turned out to have a blind spot of its own.
 
-**Headline:** the optimizer's design weighs **254 g, 26% less than the winning entry (345 g)**. The STL made from it here is **not shown to stay below the 706 MPa design limit**: the best check computes up to 696 MPa, with an upper bound of 760 MPa. The `caldera` package has since made a part that passes every check, from the problem file alone: **265.3 g, 23% less than the winner, with a verified peak stress of at most 676 MPa**. See [Two sound parts](#two-sound-parts). The same check gives the winner 1,189 MPa: see [The winner under the same check](#the-winner-under-the-same-check).
+**Headline:** the optimizer's design weighs **254 g, 26% less than the winning entry (345 g)**. The STL made from it here is **not shown to stay below the 706 MPa design limit**: the best check computes up to 696 MPa, with an upper bound of 760 MPa. The `caldera` package has since made a part that passes every check, from the problem file alone: **265.3 g, 23% less than the winner, with a verified peak stress of at most 676 MPa**. See [Two sound parts](#two-sound-parts). The same check gives the winner 1,229 MPa: see [The winner under the same check](#the-winner-under-the-same-check).
 
 > **Correction, 23 December 2026.** This page used to claim a verified peak stress of at most 682 MPa. That claim is withdrawn. The check behind it reads too low in thin walls: see [Why the 682 MPa claim is withdrawn](#why-the-682-mpa-claim-is-withdrawn).
 
@@ -1045,7 +1045,7 @@ It's the Richardson extrapolation plus a 25% safety factor on the extrapolated e
 
 | | Mass | Peak stress | Compliance vs winner (ver / hor / dia / tor) |
 |:---|:---:|:---:|:---:|
-| Winner (design 566) | 345 g | 847 MPa on one 1 mm mesh ([nested: 1,189 MPa](#the-winner-under-the-same-check)) | 1 |
+| Winner (design 566) | 345 g | 847 MPa on one 1 mm mesh ([nested: 1,229 MPa](#the-winner-under-the-same-check)) | 1 |
 | **Phase 10** | **254 g** | 696 MPa computed, upper bound 760 MPa (force-loaded cuts; limit 706) | 0.71 / 1.02 / 0.85 / 1.13 |
 
 The part is watertight, a single body with no degenerate triangles: [ge_bracket_254g.stl](phase8-ge-benchmark/ge_bracket_254g.stl), with a 30,000-triangle copy for CAD ([ge_bracket_254g_light.stl](phase8-ge-benchmark/ge_bracket_254g_light.stl)).
@@ -1105,18 +1105,18 @@ Phases 8 and 9 took the winner's peak from a mesh of 0.9 mm with linear elements
 
 | Load case | Linear elements (OptiStruct, SimJEB's mesh) | Quadratic elements, the same mesh | Nested meshes |
 |:---|:---:|:---:|:---:|
-| Vertical | 680 | 803 | 940 |
-| Horizontal | 686 | 858 | 958 |
-| 42° | 510 | 641 | 611 |
-| Torsion | 865 | 1,077 | **1,189** |
+| Vertical | 680 | 803 | 953 |
+| Horizontal | 686 | 858 | 998 |
+| 42° | 510 | 641 | 634 |
+| Torsion | 865 | 1,077 | **1,229** |
 
-The published 865 MPa is too low, for the same reason as my own 682 MPa. It sits at the same spot as the 1,189 MPa. The wall there is 2.4 mm thick, less than three elements, and so few linear elements cannot follow it when it bends. Quadratic elements can, and they already read 1,077 MPa on the very same mesh.
+The published 865 MPa is too low, for the same reason as my own 682 MPa. The wall at that spot is 2.4 mm thick, less than three elements, and so few linear elements cannot follow it when it bends. Quadratic elements can: they read 1,077 MPa there on the very same mesh, and the nested meshes 1,172 MPa. The highest value, 1,229 MPa, sits at another spot in the same load case. The published stress there is 719 MPa.
 
-The last column leaves out 8 spots where SimJEB's triangles form a sharp inside corner (39 to 50°). The calculated stress there grows by up to 20% with every refinement and does not settle. Leaving them out favors the winner. The 641 MPa of the 42° case is next to one of them.
+The last column leaves out 3 spots where SimJEB's triangles form a sharp inside corner (45°). The calculated stress there grows by up to 22% with every refinement and does not settle. Leaving them out favors the winner. The 641 MPa of the 42° case is next to one of them.
 
 | | Mass | Peak stress | Compliance vs winner (ver / hor / dia / tor) |
 |:---|:---:|:---:|:---:|
-| Winner, SimJEB's model | 345 g | 1,189 MPa computed | 1 |
+| Winner, SimJEB's model | 345 g | 1,229 MPa computed | 1 |
 | 254 g design, stronger at 11 places | 266.7 g | at most 688 MPa | 0.62 / 0.88 / 0.74 / 0.94 |
 | **New design** | **265.3 g** | **at most 676 MPa** | 0.61 / 0.94 / 0.73 / 1.03 |
 
@@ -1124,13 +1124,13 @@ So under the same check, the new design has 23% less mass and 43% less peak stre
 
 Three things this does **not** say:
 
-- **That the winner would break.** 1,189 MPa is above the yield strength of 903 MPa, but only in a linear model. In a real part the metal yields at such a spot and hands the load to its surroundings. GE printed ten finalists and loaded them with 8,000 to 9,500 lbf: [one of them failed, the others went on to the torsion test](https://www.ge.com/news/reports/jet-engine-bracket-from-indonesia-wins-3d-printing). Mine have not been printed or tested.
+- **That the winner would break.** 1,229 MPa is above the yield strength of 903 MPa, but only in a linear model. In a real part the metal yields at such a spot and hands the load to its surroundings. GE printed ten finalists and loaded them with 8,000 to 9,500 lbf: [one of them failed, the others went on to the torsion test](https://www.ge.com/news/reports/jet-engine-bracket-from-indonesia-wins-3d-printing). Mine have not been printed or tested.
 - **That GE's judges would agree.** They chose by stiffness, weight and tests, not by this check.
 - **That the winner weighs 345 g.** That is SimJEB's cleaned model at 4.47 g/cm³. GE's article gives 327 g, and the new design is 19% lighter than that.
 
 ```bash
 python examples/ge_winner.py                 # makes the three files below from SimJEB's design 566, which is not in this repository
-caldera verify results/ge_winner/winner.stl results/ge_winner/winner.yaml          # 20 minutes, 10 GB of memory
+caldera verify results/ge_winner/winner.stl results/ge_winner/winner.yaml          # half an hour, 14 GB of memory
 ```
 
 ### Honest limitations
