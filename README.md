@@ -65,7 +65,7 @@ caldera run     problem.yaml --design rho.npy    # make a verified part from a d
 
 ![Engine mount: the part inside its design space, and its highest stress in any load case](images/caldera_engine_mount.png)
 
-*The first example, made with the third command. A CAD block of 748 g becomes a mount of **95.0 g** (7075-T6, three load cases of 18 to 30 kN, limit 300 MPa). Verified peak stress: at most **296 MPa**. Thinnest wall 1.67 mm (1.5 asked), no gap below 9 mm (3 asked), closed, in one piece, with the 5 holes of the CAD file and no others. Three rounds, 17 minutes on a laptop. Grey: closer than 4 mm to a bolt or the pin, where stress is not read.*
+*The first example, made with the third command. A CAD block of 748 g becomes a mount of **95.0 g** (7075-T6, three load cases of 18 to 30 kN, limit 300 MPa). Verified peak stress: at most **275 MPa**. Thinnest wall 1.68 mm (1.5 asked), no gap below 9 mm (3 asked), closed, in one piece, with the 5 holes of the CAD file and no others. Three rounds, 16 minutes on a laptop. Grey: closer than 4 mm to a bolt or the pin, where stress is not read.*
 
 **What `run` does**
 
@@ -940,7 +940,7 @@ python rescore_smooth.py 1.0 ../phase9-mma/ge_stress_result.vtu   # smooth STL, 
 
 Phase 9's bracket was 387 g with a 481 MPa peak, but much of it was gray material: intermediate densities that can't be printed, cost mass in proportion to their density, and carry little load (stiffness goes as ρ³). This phase makes the design crisp (Heaviside projection), protects the bolted joints, and then asks a harder question than any earlier phase: **is the reported peak stress actually converged?** Answering it took a new check: a nested mesh-convergence study at every hot spot, run on the part's true smooth surface. That check turned out to have a blind spot of its own.
 
-**Headline:** the optimizer's design weighs **254 g, 26% less than the winning entry (345 g)**. The STL made from it here is **not shown to stay below the 706 MPa design limit**: the best check computes up to 696 MPa, with an upper bound of 760 MPa. The `caldera` package has since made a part that passes every check, from the problem file alone: **265.3 g, 23% less than the winner, with a verified peak stress of at most 675 MPa**. See [Two sound parts](#two-sound-parts). The same check gives the winner 1,189 MPa: see [The winner under the same check](#the-winner-under-the-same-check).
+**Headline:** the optimizer's design weighs **254 g, 26% less than the winning entry (345 g)**. The STL made from it here is **not shown to stay below the 706 MPa design limit**: the best check computes up to 696 MPa, with an upper bound of 760 MPa. The `caldera` package has since made a part that passes every check, from the problem file alone: **265.3 g, 23% less than the winner, with a verified peak stress of at most 676 MPa**. See [Two sound parts](#two-sound-parts). The same check gives the winner 1,189 MPa: see [The winner under the same check](#the-winner-under-the-same-check).
 
 > **Correction, 23 December 2026.** This page used to claim a verified peak stress of at most 682 MPa. That claim is withdrawn. The check behind it reads too low in thin walls: see [Why the 682 MPa claim is withdrawn](#why-the-682-mpa-claim-is-withdrawn).
 
@@ -1084,7 +1084,7 @@ The `caldera/` package made two parts for the same problem. The first starts fro
 | 254 g design, new surface | 261.2 g | no bound at one place | at most 944 MPa | 1.29 mm | 6 + 2 |
 | **The same, stronger at 11 places** | **266.7 g** | **at most 688 MPa** | **at most 568 MPa** | **1.31 mm** | 6 + 1 |
 | New design, round 1 | 264.7 g | at most 760 MPa | at most 762 MPa | 1.40 mm | 6 + 4 |
-| **New design, round 2** | **265.3 g** | **at most 675 MPa** | **at most 556 MPa** | **1.40 mm** | 6 + 3 |
+| **New design, round 2** | **265.3 g** | **at most 676 MPa** | **at most 556 MPa** | **1.40 mm** | 6 + 3 |
 
 Six openings belong to the design space, the others are the optimizer's. The place without a bound was one of the pinholes, now a window 2.7 mm wide in a thin web. It is closed in the part of 266.7 g.
 
@@ -1114,7 +1114,7 @@ The last column leaves out 8 spots where SimJEB's triangles form a sharp inside 
 |:---|:---:|:---:|:---:|
 | Winner, SimJEB's model | 345 g | 1,189 MPa computed | 1 |
 | 254 g design, stronger at 11 places | 266.7 g | at most 688 MPa | 0.62 / 0.88 / 0.74 / 0.94 |
-| **New design** | **265.3 g** | **at most 675 MPa** | 0.61 / 0.94 / 0.73 / 1.03 |
+| **New design** | **265.3 g** | **at most 676 MPa** | 0.61 / 0.94 / 0.73 / 1.03 |
 
 So under the same check, the new design has 23% less mass and 43% less peak stress than the winner. It is stiffer in three load cases and 3% softer in torsion.
 
