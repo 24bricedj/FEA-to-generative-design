@@ -42,7 +42,11 @@ Your input files are unpacked. The mesh hash matches, and so do all other checks
 
 **Tested after that:** whether a repair directly after round 1 does as well as optimizing again. It does not (finding 31), so the rule stays as it was.
 
-**Running now, by itself:** the 254 g design again with the final code, then the slow tests. After that come the last corrections to the documents.
+**Repeated from scratch with the final code:** both examples, and the 254 g design, which gave exactly the same part again (266.7 g, at most 688 MPa, 7 holes).
+
+**Tests:** all 447 fast and all 11 slow tests pass (24 December, on Windows).
+
+**Running now, by itself:** one more test of the repairs, and the GE bracket from its problem file once more.
 
 **The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest
 computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
