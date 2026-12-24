@@ -938,7 +938,7 @@ python rescore_smooth.py 1.0 ../phase9-mma/ge_stress_result.vtu   # smooth STL, 
 
 Phase 9's bracket was 387 g with a 481 MPa peak, but much of it was gray material: intermediate densities that can't be printed, cost mass in proportion to their density, and carry little load (stiffness goes as ρ³). This phase makes the design crisp (Heaviside projection), protects the bolted joints, and then asks a harder question than any earlier phase: **is the reported peak stress actually converged?** Answering it took a new check: a nested mesh-convergence study at every hot spot, run on the part's true smooth surface. That check turned out to have a blind spot of its own.
 
-**Headline:** the optimizer's design weighs **254 g, 26% less than the winning entry (345 g)**. The STL made from it here is **not shown to stay below the 706 MPa design limit**: the best check computes up to 696 MPa, with an upper bound of 760 MPa. Made again with a sound surface, and stronger at its hot places, the same design weighs **266.7 g with a verified peak stress of at most 688 MPa**: see [The same design as a sound part](#the-same-design-as-a-sound-part).
+**Headline:** the optimizer's design weighs **254 g, 26% less than the winning entry (345 g)**. The STL made from it here is **not shown to stay below the 706 MPa design limit**: the best check computes up to 696 MPa, with an upper bound of 760 MPa. The `caldera` package has since made a part that passes every check, from the problem file alone: **265.3 g, 23% less than the winner, with a verified peak stress of at most 675 MPa**. See [Two sound parts](#two-sound-parts).
 
 > **Correction, 23 December 2026.** This page used to claim a verified peak stress of at most 682 MPa. That claim is withdrawn. The check behind it reads too low in thin walls: see [Why the 682 MPa claim is withdrawn](#why-the-682-mpa-claim-is-withdrawn).
 
@@ -1073,21 +1073,24 @@ The second and the last row use the 23 spots of the earlier check. Left to pick 
 
 These values never settle, because the STL has a sharp inside edge at each of the three, and stress at such an edge has no finite value. So for the STL as published, **no peak stress can be stated at all**. The table above says what the part does away from these flaws. They are flaws of the surface, about a millimetre in size, and the next version of the part has to be made without them.
 
-### The same design as a sound part
+### Two sound parts
 
-The `caldera/` package made a new surface from the stored density of the 254 g design, without optimizing again. Its verifier then chose the hot places itself, and where they were too hot the part got a larger radius or a thicker wall:
+The `caldera/` package made two parts for the same problem. The first starts from the stored density of the 254 g design, without optimizing again. The second starts from the problem file alone. In both cases the verifier chose the hot places itself.
 
 | | Mass | Verified peak stress (limit 706 MPa) | Near the bolts (limit 600 MPa) | Thinnest wall (1.27 mm needed) | Openings |
 |:---|:---:|:---:|:---:|:---:|:---:|
-| New surface | 261.2 g | no bound at one place | at most 944 MPa | 1.29 mm | 6 + 2 |
-| **Stronger at 11 places** | **266.7 g** | **at most 688 MPa** | **at most 568 MPa** | **1.31 mm** | 6 + 1 |
+| 254 g design, new surface | 261.2 g | no bound at one place | at most 944 MPa | 1.29 mm | 6 + 2 |
+| **The same, stronger at 11 places** | **266.7 g** | **at most 688 MPa** | **at most 568 MPa** | **1.31 mm** | 6 + 1 |
+| New design, round 1 | 264.7 g | at most 760 MPa | at most 762 MPa | 1.40 mm | 6 + 4 |
+| **New design, round 2** | **265.3 g** | **at most 675 MPa** | **at most 556 MPa** | **1.40 mm** | 6 + 3 |
 
-Six openings belong to the design space, the others are the optimizer's. The place without a bound was one of the pinholes, now a window 2.7 mm wide in a thin web. It is closed in the second part.
+Six openings belong to the design space, the others are the optimizer's. The place without a bound was one of the pinholes, now a window 2.7 mm wide in a thin web. It is closed in the part of 266.7 g.
 
-The 12 g on top of the optimizer's 254 g have three causes. The solid zones around bolts and pin were blurred by the filter, and really solid they weigh 4.8 g more. Bringing thin walls and narrow gaps up to their minimum takes 2.0 g, and the repairs 5.5 g.
+That part has 12 g on top of the optimizer's 254 g, for three reasons. The solid zones around bolts and pin were blurred by the filter, and really solid they weigh 4.8 g more. Bringing thin walls and narrow gaps up to their minimum takes 2.0 g, and the repairs 5.5 g.
 
 ```bash
-caldera run examples/ge_bracket.yaml --design phase10-printability/ge_jk3_rho.npy
+caldera run examples/ge_bracket.yaml                                                      # the new design: an hour
+caldera run examples/ge_bracket.yaml --design phase10-printability/ge_jk3_rho.npy         # the 254 g design: half an hour
 ```
 
 ### Honest limitations
@@ -1098,7 +1101,7 @@ These are about the STL as published, `ge_bracket_254g.stl`.
 - **No stress comparison with the winner yet.** Its 847 MPa comes from a single 1 mm mesh, and our own designs read up to 30% higher once converged. "Lower stress than the winner" waits until the winner gets the same nested study.
 - **Some spots converge slowly or irregularly** (observed p from −0.4 to 0.7). The GCI band with p ≥ 0.5 covers slow convergence, not divergence. One torsion spot at 475 MPa still gains about 30 MPa per level; at that rate it would reach 706 only after 8 more halvings, with elements under a micron, far below the scale of a printed surface.
 - **Screening missed three spots.** Hot spots were picked from the 1 mm mesh's ranking plus earlier rounds' spots. That mesh is too coarse to show the pinhole and the two sharp dents listed above. Closing the pinholes is therefore a matter of strength, not only of looks.
-- **Not yet printable to GE's rules.** The thinnest wall is 1.03 mm on 0.03% of the surface (GE's minimum is 1.27 mm), and 3 small stray holes remain. The part of 266.7 g above has neither problem.
+- **Not yet printable to GE's rules.** The thinnest wall is 1.03 mm on 0.03% of the surface (GE's minimum is 1.27 mm), and 3 small stray holes remain. The two parts above have neither problem.
 - **The model:** bolts as fully fixed seats, the pin load shared equally across its nodes, linear elastic, static loads only. No fatigue yet.
 
 ### Running Phase 10

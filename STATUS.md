@@ -1,6 +1,6 @@
 # Status of the `caldera/` package
 
-Branch `caldera-package`. Updated 2026-12-23.
+Branch `caldera-package`. Updated 2026-12-24.
 
 ## Right now
 
@@ -10,8 +10,13 @@ Branch `caldera-package`. Updated 2026-12-23.
 |---|---|---|---|---|---|
 | 1. The 254 g design with a new surface | 261.2 g | no bound at one spot. The next highest place has 690 of 706 MPa. At the bolts 944 of 600 MPa | 1.29 mm | 8 (6 of the design space, 2 of the optimizer) | done, **misses its limits** |
 | **1b. The same, stronger where it is too hot** | **266.7 g** | **at most 688 of 706 MPa. At the bolts at most 568 of 600 MPa** | **1.31 mm** | **7** (6 of the design space, 1 of the optimizer) | done, **meets every limit** after one round of repairs (14 minutes) |
-| 2. A new design from `examples/ge_bracket.yaml`, round 1 | 264.7 g | at most 760 of 706 MPa. At the bolts at most 762 of 600 MPa | 1.40 mm | 10 (6 + 4) | misses its limits, so round 2 is running |
-| 3. The nested study on GE's winner | | | | | after 2 |
+| 2. A new design from `examples/ge_bracket.yaml`, round 1 | 264.7 g | at most 760 of 706 MPa. At the bolts at most 762 of 600 MPa | 1.40 mm | 10 (6 + 4) | missed its limits |
+| **2. The same run, round 2** | **265.3 g** | **at most 675 of 706 MPa. At the bolts at most 556 of 600 MPa** | **1.40 mm** | **9** (6 + 3) | done, **meets every limit** (one command, an hour in all) |
+| 3. The nested study on GE's winner | 344.7 g | | 1.17 mm | 6 | running |
+
+**The new design started from the problem file alone.** No density and no stress correction of Phase 10 went into it, only Phase 10's rule for the bolts and its constants for the optimizer. It is 1.4 g lighter than the
+repaired part and has more margin: stress 4% below its limit, walls 0.13 mm above theirs. The narrowest gap is 2.79 mm (2.54 needed). Round 1 was 27% over its limit at one bolt. The optimizer was told so, went on for
+55 steps and added 0.8 g. The part is `results/ge_bracket/part.stl` on your computer.
 
 **Why 261 g and not 254?** The design is the same, element by element. Phase 10 blurred the solid zones around bolts and pin and counted them as 48.1 g. Really solid
 they are 52.9 g. Bringing thin walls and narrow gaps up to their minimum adds the other 2.0 g.
@@ -128,7 +133,7 @@ placeholder loads until you set your own (1.6 g in a corner, 120 MPa, 0.15 mm at
 | A part from a density that exists already (`--design`) | done, tested, used for the 254 g GE bracket |
 | Example that is not GE (engine mount, STEP file) | done in a fresh clone: 95.0 g, at most 296 of 300 MPa, 3 rounds, 17 minutes |
 | Guide to the problem file (`examples/README.md`) | done; every snippet in it is loaded by a test |
-| GE bracket from a problem file, compared with Phase 10 | set-up done, see the table below. Full run to do |
+| GE bracket from a problem file, compared with Phase 10 | done: 265.3 g, at most 675 of 706 MPa, 2 rounds, an hour. The set-up is compared in the table below |
 | A CAD file made by someone else (GE's STEP: painted faces, several solids) | `check` and part making take it as it is, without Phase 8's meshing script. With the density of Phase 10 (jk1): 256.0 g, closed, one piece, walls at least 1.30 mm. 42 random variations of the engine mount came out sound as well |
 | 254 g part checked with the new verifier, compared with the force-loaded cuts | done: the two methods agree at the 23 old spots, and three flaws of the STL turned up (finding 1) |
 | 254 g part made again from its density | done: 266.7 g, at most 688 of 706 MPa (table at the top) |
