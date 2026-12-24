@@ -128,7 +128,11 @@ def test_a_hole_in_the_design_space_comes_out_round(tmp_path, kind):
     assert p.checks["holes"] == p.checks["cad_holes"] == 1
     off = lambda X: np.hypot(X[..., 0] - 20, X[..., 1] - 10) - 5
     corners = off(p.vertices[np.abs(off(p.vertices)) < 0.5])
-    assert len(corners) > 100 and np.abs(corners).max() < (0.002 if kind == "cad" else 0.03)
+    # MMG gets the CAD surface as flat triangles with 48 sides around the hole, whose middles are 0.011 mm off, and puts its
+    # corners on smooth patches that it estimates from them. How well that works depends on nothing but the order in which the
+    # triangles come: 0.0015 to 0.0036 mm in 40 orders. (The first limit here was 0.002. It held on Windows and not on Linux.)
+    side = 5*(1 - np.cos(np.pi/48))
+    assert len(corners) > 100 and np.abs(corners).max() < (side/2 if kind == "cad" else 0.03)
     F = p.regions["hole"].faces
     assert np.abs(off(p.nodes[F].mean(axis=1))).max() < 0.12              # flat triangles of 2 mm: FLAT times their size
     assert np.isclose(triangle_areas(p.nodes, F).sum(), 2*np.pi*5*10, rtol=0.01)

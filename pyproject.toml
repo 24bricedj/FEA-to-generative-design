@@ -26,8 +26,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-xdist>=3.5", "trimesh>=4"]
-phases = ["pyacvd>=0.3", "pymeshfix>=0.17", "trimesh>=4"]          # only the scripts in the phase folders use these
+dev = ["pytest>=8", "pytest-xdist>=3.5", "trimesh>=4", "pandas>=2"]       # pandas: some tests compare with Phase 8's functions
+phases = ["pyacvd>=0.3", "pymeshfix>=0.17", "trimesh>=4", "pandas>=2"]          # only the scripts in the phase folders use these
 
 [project.scripts]
 caldera = "caldera.__main__:main"
