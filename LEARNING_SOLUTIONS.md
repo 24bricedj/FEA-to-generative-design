@@ -193,6 +193,19 @@ moves its nodes a little to get rid of part of the false shear, so it has less.
 **Why quadratic elements are exact here.** `x z` and `x^2` are quadratic polynomials, so the element contains the exact field, and
 nothing has less energy than that. (With a Poisson's ratio the terms y^2, z^2 and y z are added, all quadratic as well.)
 
+**What a node on the surface reads.** Two of the three triangles there have their horizontal edge on the surface and report `k t/2`. The third
+reports the strain one layer deeper, `k (t/2 - t/n) = k t/2 (1 - 2/n)`. The mean is
+
+```
+k t/2 (2 + 1 - 2/n)/3 = k t/2 (1 - 2/(3n))
+```
+
+**GE's winner.** With n = 2.4/0.92 = 2.6 layers a surface node reads `1 - 2/(3 x 2.6) = 0.75` of the stress, if the curvature is right. That makes
+865 MPa stand for 1,160 MPa. If the wall carries a given moment instead, its curvature is too small as well, by the factor of question 2:
+`1 + 2/2.6^2 + 3 x 0.37/2.6^2 = 1.45`. Then 865 MPa stands for 1,690 MPa. A real wall lies in between, and whatever part of its stress is plain
+tension is read correctly, which brings the answer down. The nested meshes end at 1,189 MPa. This is only an estimate for triangles in a row, but it
+shows from the published numbers alone that 865 MPa cannot be the last word.
+
 **What it does to the verifier.** The ball is held at the displacements of the whole part. If those bend too little by a third, the fine meshes in
 the ball converge neatly to the stress of a wall that bends too little by a third.
 

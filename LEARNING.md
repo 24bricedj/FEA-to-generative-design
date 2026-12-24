@@ -140,14 +140,20 @@ b = t/n (through the thickness), and interpolate the exact displacements linearl
 2. Show that the energy is too large by the factor `1 + 2/n^2 + 3 (G/E) (a/t)^2`.
 3. Why can the finite element solution not be stiffer than that, and why is it a little softer?
 4. Why is a quadratic element exact here?
+5. Programs report the stress at a node as the average over the elements around it. Show that a node on the surface gets
+   `1 - 2/(3n)` of the exact stress, if the curvature k is right.
+6. Where GE's winner has its highest stress, the wall is 2.4 mm thick and the elements of SimJEB's mesh are 0.92 mm. OptiStruct lists
+   865 MPa there. If the wall only bends, which range do 2 and 5 give for the exact stress?
 
 **Hints.**
 - On the triangle (0, z0), (a, z0), (0, z0 + b), work out the three corner values first.
 - The layers sample z^2 like the trapezoidal rule.
+- Three triangles meet at a node on the surface. Two of them have their horizontal edge on it, the third one layer deeper.
+- For the range: once the wall is held at a curvature, once it carries a given moment.
 
 **Check yourself.** For square cells and G/E = 1/2 the formula gives 1.88, 1.22 and 1.05 for 2, 4
 and 8 layers. The error falls with 1/n^2. On a plate with a hole the package measured 1.53, 1.13
-and 1.034, the same 1/n^2.
+and 1.034, the same 1/n^2. The nested meshes read 1,189 MPa on the winner.
 
 **Where.** `caldera/element.py`: `quadratic_stiffness`; `caldera/verify.py`: `WholePart`. Tests:
 `test_quadratic_tets_bend_exactly_and_linear_ones_do_not`, `test_a_thin_wall_in_bending`.
