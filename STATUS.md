@@ -9,16 +9,15 @@ The engine mount (our own part, STEP file, 3 load cases, limit 300 MPa) becomes 
 748 g block. Its verified peak stress is at most 275 MPa, it is closed and in one piece, has the 5 holes of the CAD file and no others, and no
 wall is thinner than 1.76 mm (1.5 asked). That took 18 minutes, in a fresh clone with its own Python environment.
 
-**Running.** The complete test suite. Its last complete run is older than the newest changes (the limit on overhangs, and last rounds that only
-add material). The tests of the changed files pass.
+**Running.** The suspension upright (STEP file) through the same command: 156,611 elements, 3 load cases, at most 120 MPa and
+0.15 mm at the hub.
 
 **Next.**
-1. The suspension upright (STEP file) through the same command, with a picture.
-2. The engine mount once more with a limit on overhangs.
-3. The GE bracket through the same command, from its problem file. This is a new design. The chain of Phase 10 runs
+1. The engine mount once more with a limit on overhangs.
+2. The GE bracket through the same command, from its problem file. This is a new design. The chain of Phase 10 runs
    (joint600, jk1, jk3) is not being repeated.
-4. The nested study on the GE winner, so that the two can be compared at all.
-5. The 254 g part with a new surface from its density field, once its input files are here.
+3. The nested study on the GE winner, so that the two can be compared at all.
+4. The 254 g part with a new surface from its density field, once its input files are here.
 
 **The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest
 computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
@@ -54,7 +53,7 @@ python -m caldera verify  part.stl problem.yaml   # judge a part that was made e
 | Install and run from a fresh clone | done: install, check and run, one command each |
 | README section | done |
 
-Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (345 tests, 2 to 3 minutes).
+Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (345 tests, 2.5 minutes, all pass).
 The slow suite, `pytest -m slow`, runs the phase scripts' own checks and 2D reference cases, repeats Phase 7's fine
 bracket and compares the GE bracket with Phase 10. The GE tests need the licensed geometry and are skipped without it.
 
