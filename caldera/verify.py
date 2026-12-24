@@ -519,10 +519,12 @@ def _limits(problem, v, volume, share, X, T):
         for zone in ["", *dict.fromkeys(j.region for j in problem.stress.joints)]:
             mine = [k for k in v.checks if k.zone == zone]
             if mine:
-                worst = max(mine, key=lambda k: k.upper)
+                worst, name = max(mine, key=lambda k: k.upper), "max_stress" + (f" near {zone}" if zone else "") + " (MPa)"
                 rising = [k.finest for k in mine if k.growing and k.upper > 0.6*v.peak]
-                name = "max_stress" + (f" near {zone}" if zone else "") + " (MPa)"
-                if rising:
+                settled = max((k for k in mine if not k.growing), key=lambda k: k.upper, default=None)
+                if rising and settled and settled.upper > max(settled.limit, *rising):
+                    worst = settled                                              # a plain miss says more than a lower stress that still rises
+                elif rising:
                     v.rising[name] = max(rising)
                 rows.append((name, worst.upper, worst.limit, worst.upper <= worst.limit and not rising))
     if c.max_volume:

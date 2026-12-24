@@ -264,6 +264,26 @@ def test_a_place_that_the_whole_part_reads_far_too_low_is_found():
     assert v.rise > 2 and v.places == 3                                                              # it misses the limit, so the search ends here
 
 
+def test_a_plain_miss_is_not_hidden_behind_a_lower_stress_that_still_rises():
+    """A GE bracket had 760 of 706 MPa at one place, and at another 473 MPa that were still rising. The log said "473 and rising"."""
+    from types import SimpleNamespace
+    from caldera.verify import Check, _limits
+    problem, name = load_problem({**copy.deepcopy(BAR), "constraints": {"max_stress": 706}}), "max_stress (MPa)"
+
+    def judged(*places):
+        checks = [Check(x=[0, 0, 0], why="", case="pull", zone="", limit=706.0, levels=[], h=0.1, finest=finest, estimate=finest, upper=upper, rate=0.5, growing=growing)
+                  for finest, upper, growing in places]
+        v = SimpleNamespace(checks=checks, peak=max(k.upper for k in checks), rising={}, displacement=[], compliance={})
+        return _limits(problem, v, 1.0, 1.0, None, None)[0], v.rising
+
+    miss = (name, 760.0, 706.0, False)
+    assert judged((750.0, 760.0, False), (473.0, 640.0, True)) == (miss, {})
+    assert judged((750.0, 760.0, False), (473.0, 900.0, True)) == (miss, {})                      # 900 is an extrapolation that means nothing
+    assert judged((750.0, 760.0, False), (1590.0, 2513.0, True))[1] == {name: 1590.0}
+    row, rising = judged((600.0, 650.0, False), (473.0, 640.0, True))                             # nothing else is wrong
+    assert not row[3] and rising == {name: 473.0}
+
+
 def test_limits_are_judged_with_the_verified_number(cavity):
     m, v = cavity
     (name, value, limit, ok), = [r for r in v.limits if r[0].startswith("max_stress")]
