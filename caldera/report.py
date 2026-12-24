@@ -307,8 +307,9 @@ def _looks(r):
 def _limits(r):
     if not r.checked:
         return ""
-    rows = [(f"<span>{mark('good' if met else 'bad')}{esc(n)}</span>", num(limit, 4), num(value, 4), f"{100*value/limit:.1f}%" if met or value > limit else "not bounded")
-            for n, value, limit, met in r.checked.limits]
+    up = r.checked.rising
+    rows = [(f"<span>{mark('good' if met else 'bad')}{esc(n)}</span>", num(limit, 4), f"{num(up[n], 4)} and rising" if n in up else num(value, 4),
+             "not bounded" if n in up else f"{100*value/limit:.1f}%") for n, value, limit, met in r.checked.limits]
     if not rows:
         return ""
     return ("<section><h2>Limits</h2><p class=dim>Values of the finished part. Stress is an upper estimate; compliance and displacement include the "
@@ -407,7 +408,7 @@ def _iterations(r, steps):
 def _rounds(r):
     if len(r.rounds) < 2:
         return ""
-    rows = [(k["round"], k["iterations"] or "-", num(k["design_mass"], 4), num(k["mass"], 4), num(k["peak"], 4), k["worst"][0] if k["worst"] else "-",
+    rows = [(k["round"], k["iterations"] or "-", num(k["design_mass"], 4), num(k["mass"], 4), f"{num(k['rising'], 4)} and rising" if k.get("rising") else num(k["peak"], 4), k["worst"][0] if k["worst"] else "-",
              f"<span>{mark('good' if k['ok'] else 'bad')}{k['verdict']}</span>") for k in r.rounds]
     did = ["When the verified part missed a limit, the optimizer was told where its own numbers were off and by how much, and went on from its last design."
            ] if any(not k["kept"] for k in r.rounds[1:]) else []

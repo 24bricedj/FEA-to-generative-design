@@ -35,12 +35,28 @@ def test_a_peak_without_a_bound_is_not_called_a_missed_limit():
     from caldera.pipeline import verdict
     from caldera.report import _limits
     assert [verdict(310, 300, False), verdict(290, 300, False), verdict(290, 300, True)] == ["missed by 3.3%", "not bounded", "met"]
-    r = SimpleNamespace(checked=SimpleNamespace(limits=[("max_stress (MPa)", 290.0, 300.0, False)], stiffness_error=0.001))
+    r = SimpleNamespace(checked=SimpleNamespace(limits=[("max_stress (MPa)", 290.0, 300.0, False)], stiffness_error=0.001, rising={"max_stress (MPa)": 285.0}))
     assert "not bounded" in _limits(r)
     step, row = dict(mass=1.0, violation=0.0, objective=1.0), dict(round=1, iterations=1, design_mass=1.0, mass=1.0, peak=290.0, ok=False,
                                                                    verdict="not bounded", worst=["max_stress (MPa)", 290.0, 300.0], kept="")
     r = SimpleNamespace(problem=SimpleNamespace(objective="mass"), histories=[[step], [step]], rounds=[row, {**row, "ok": True, "verdict": "met"}])
     assert "not bounded" in _history(r) and "missed by" not in _history(r)
+
+
+def test_a_rising_peak_is_shown_with_the_highest_value_so_far():
+    """2,513 of 706 MPa, "missed by 255.9%": that number is only what an extrapolation makes of 857, 1045, 1288, 1590 MPa.
+    It says nothing. The 1,590 MPa and the fact that they rise do."""
+    from caldera.pipeline import verdict
+    from caldera.report import _limits
+    name = "max_stress (MPa)"
+    assert verdict(2513, 706, False, rising=True) == "not bounded"
+    r = SimpleNamespace(checked=SimpleNamespace(limits=[(name, 2513.0, 706.0, False), ("max_mass (g)", 330.0, 300.0, False)], stiffness_error=0.001, rising={name: 1590.0}))
+    text = _limits(r)
+    assert "1,590 and rising" in text and "2,513" not in text and "355.9" not in text and "110.0%" in text
+    step, row = dict(mass=1.0, violation=0.0, objective=1.0), dict(round=1, iterations=1, design_mass=1.0, mass=1.0, peak=2513.0, rising=1590.0, ok=False,
+                                                                   verdict="not bounded", worst=[name, 2513.0, 706.0], kept="")
+    r = SimpleNamespace(problem=SimpleNamespace(objective="mass"), histories=[[step], [step]], rounds=[row, {**row, "peak": 688.0, "rising": None, "ok": True, "verdict": "met"}])
+    assert "1,590 and rising" in _history(r) and "2,513" not in _history(r) and "688.0" in _history(r)
 
 
 def test_the_report_says_what_the_printer_has_to_support():

@@ -220,8 +220,8 @@ def check_mesh(mesh):
                   for a, b in [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)]])
     quality = 6*np.sqrt(2)*V/np.sqrt((e**2).mean(axis=0))**3       # 1 = regular tet
     if (quality < 0.02).any():
-        notes.append(f"{(quality < 0.02).sum()} badly shaped tets (worst quality {quality.min():.3f}; "
-                     "1 is perfect). Stress next to them is not reliable.")
+        notes.append(f"{(quality < 0.02).sum()} of the {len(T)} tets of the design space are badly shaped (worst quality {quality.min():.3f}; 1 is "
+                     "perfect), and the optimizer's stress next to them is not reliable. The finished part gets a mesh of its own.")
     if extent.max() < 2 or extent.max() > 20_000:
         notes.append(f"the part measures {np.round(extent, 3)} mm. Is the length unit right?")
     return notes

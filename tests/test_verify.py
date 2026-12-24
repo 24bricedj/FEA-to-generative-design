@@ -185,6 +185,7 @@ def test_a_sharp_inside_corner_is_reported_as_unbounded():
     worst = max(v.checks, key=lambda c: c.finest)
     assert np.allclose(np.array(worst.x)[[0, 2]], [10, 20], atol=1.0)
     assert worst.growing and len(worst.levels) == 4 and not v.bounded and any("sharp inside corner" in n for n in v.notes)
+    assert v.rising == {"max_stress (MPa)": worst.finest}                    # the value to show; worst.upper is no bound
 
 
 @pytest.mark.parametrize("series, limit, meshes, bounded, met", [

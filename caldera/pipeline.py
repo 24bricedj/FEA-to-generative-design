@@ -352,18 +352,18 @@ def better(old, new):
     return new["objective"] < old["objective"] if new["ok"] else new["over"] < old["over"]
 
 
-def verdict(value, limit, met):
-    """In words, whether a limit is met. A peak that is below its limit but still speeds up on finer
-    meshes is neither met nor missed: nobody knows where it ends."""
-    return "met" if met else f"missed by {100*(value/limit - 1):.1f}%" if value > limit else "not bounded"
+def verdict(value, limit, met, rising=False):
+    """In words, whether a limit is met. rising: the stress speeds up on finer meshes. Then nobody knows where
+    it ends, and by how much it misses its limit cannot be said."""
+    return "met" if met else "not bounded" if rising or value <= limit else f"missed by {100*(value/limit - 1):.1f}%"
 
 
 def _row(number, model, design, part, checked, kept=""):
     """One line for the table of rounds. kept: if this is the layout of an earlier round, what was added to it."""
-    over, says = max([(max(value/limit - 1, 0.001), verdict(value, limit, met)) for _, value, limit, met in checked.limits if not met],
+    over, says = max([(max(value/limit - 1, 0.001), verdict(value, limit, met, name in checked.rising)) for name, value, limit, met in checked.limits if not met],
                      default=(0.0, "met"))
     mass = model.problem.objective == "mass"
-    return dict(round=number, kept=kept, iterations=len(design.history), design_mass=design.info["mass"], mass=part.mass, peak=checked.peak,
+    return dict(round=number, kept=kept, iterations=len(design.history), design_mass=design.info["mass"], mass=part.mass, peak=checked.peak, rising=max(checked.rising.values(), default=None),
                 ok=not over, over=over, verdict=says, objective=part.mass if mass else float(np.mean(list(checked.compliance.values()))),
                 worst=max(((n, v, l) for n, v, l, _ in checked.limits), key=lambda q: q[1]/q[2], default=None))
 
@@ -465,7 +465,9 @@ def _run(problem, out, preview, rounds, say, density=None):
         if preview:
             break
         tries.append(Try(design, part, checked, lessons, _row(k + 1, model, design, part, checked, kept=more[1] if more else "")))
-        say(f"round {k + 1}: {part.mass:.4g} g, " + "; ".join(f"{n} {v:.4g} of {l:.4g}{'' if ok else ', ' + verdict(v, l, ok)}" for n, v, l, ok in checked.limits))
+        say(f"round {k + 1}: {part.mass:.4g} g, " + "; ".join(
+            f"{n} {checked.rising[n]:.4g} and rising, limit {l:.4g}" if n in checked.rising else f"{n} {v:.4g} of {l:.4g}{'' if ok else ', ' + verdict(v, l, ok)}"
+            for n, v, l, ok in checked.limits))
         if tries[-1].row["ok"] or k == rounds:
             break
         if density:

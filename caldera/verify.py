@@ -162,6 +162,7 @@ class Verification:
     allowed: np.ndarray           # the stress limit at each of these nodes, nan where stress is not read
     U: np.ndarray                 # displacements of the mesh nodes (nodes, 3, cases)
     places: int = 0               # how many places were studied
+    rising: dict = field(default_factory=dict)       # name of a stress limit -> MPa on the finest mesh, if the stress there has no bound
     forces: dict = field(default_factory=dict)       # ball joint -> {load case: [x, y, z] in N, what the joint pushes the part with}
     notes: list = field(default_factory=list)
 
@@ -510,8 +511,11 @@ def _limits(problem, v, volume, share, X, T):
             mine = [k for k in v.checks if k.zone == zone]
             if mine:
                 worst = max(mine, key=lambda k: k.upper)
-                fine = not any(k.growing and k.upper > 0.6*v.peak for k in mine)
-                rows.append(("max_stress" + (f" near {zone}" if zone else "") + " (MPa)", worst.upper, worst.limit, worst.upper <= worst.limit and fine))
+                rising = [k.finest for k in mine if k.growing and k.upper > 0.6*v.peak]
+                name = "max_stress" + (f" near {zone}" if zone else "") + " (MPa)"
+                if rising:
+                    v.rising[name] = max(rising)
+                rows.append((name, worst.upper, worst.limit, worst.upper <= worst.limit and not rising))
     if c.max_volume:
         rows.append(("max_mass (g)", volume*rho, c.max_volume*rho, volume <= 1.005*c.max_volume))
     for case, limit in c.max_compliance.items():
