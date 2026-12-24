@@ -50,7 +50,7 @@ def make(path=Path(__file__).with_name("upright.step")):
     face = occ.addPlaneSurface([occ.addCurveLoop(lines)])
     block = [(d, t) for d, t in occ.extrude([(2, face)], 0, DEPTH, 0) if d == 3]
     tools = [occ.addCylinder(0, -DEPTH, 0, 0, 2*DEPTH, 0, HUB),
-             occ.addCylinder(*LINK_AT, -80, 0, 0, 60, LINK)]
+             occ.addCylinder(*LINK_AT, -80, 0, 0, 80, LINK)]                # through the sloped top as well
     tools += [occ.addCylinder(x, -DEPTH, z, 0, 2*DEPTH, 0, CALIPER) for x, z in CALIPER_AT]
     for side in (1, -1):
         tools.append(occ.addCylinder(-50, 0, side*JOINT_HEIGHT, 100, 0, 0, JOINT))
