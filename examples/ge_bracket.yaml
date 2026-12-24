@@ -28,7 +28,7 @@ objective: mass
 constraints:
   max_stress: 706
   margin: 5%                              # the design aims at 670 MPa, and at 570 near the bolts. The finished part is judged by 706 and 600
-  max_compliance: {vertical: 40700, horizontal: 23100, diagonal: 20200, torsion: 9900}       # N mm: what the winner has (ge_winner.py), rounded down
+  max_compliance: {vertical: 40400, horizontal: 23200, diagonal: 20100, torsion: 9950}       # N mm: what the winner has (ge_winner.py), rounded down
 stress:
   exclude: 3
   joints: [{region: bolts, within: 10, max_stress: 600}]      # rule A2: a lower limit near the bolts
