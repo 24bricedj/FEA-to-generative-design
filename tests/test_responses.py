@@ -2,7 +2,6 @@
 import copy
 
 import numpy as np
-import pytest
 from conftest import box_mesh, directional_fd
 
 from caldera.filters import DesignChain, PDEFilter

@@ -145,7 +145,7 @@ def line_chart(x, y, unit, x_name, limit=None, breaks=(), from_zero=True, width=
         out.append(f'<line x1="{left}" x2="{width - right}" y1="{py(limit[0]):.1f}" y2="{py(limit[0]):.1f}" stroke="var(--dim)" stroke-width="1.5" '
                    f'stroke-dasharray="6 4"/>')
     points = [(round(px(a), 1), round(py(b), 1)) for a, b in zip(x, y)]
-    out.append(f'<polyline fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="'
+    out.append('<polyline fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="'
                + " ".join(f"{a},{b}" for a, b in points) + '"/>')
     out.append('<line class="hair" y1="%d" y2="%d" stroke="var(--axis)" style="display:none"/>' % (top, height - bottom))
     a, b = points[-1]

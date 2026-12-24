@@ -3,8 +3,7 @@ import numpy as np
 import pytest
 from conftest import box_mesh, tube_faces
 
-from caldera.loads import triangle_areas
-from caldera.mesh import Mesh, boundary_faces, read_mesh_3d
+from caldera.mesh import boundary_faces, read_mesh_3d
 from caldera.regions import Patch, Region, RegionError, closest_on_triangles, direction, find_on, select
 
 

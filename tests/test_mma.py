@@ -1,6 +1,5 @@
 """MMA: unchanged where it came from Phase 9, exact where it is new."""
 import numpy as np
-import pytest
 from scipy.optimize import minimize
 
 from caldera.mma import GCMMA, MMA, MMAConstrained, MMAMulti

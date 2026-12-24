@@ -6,11 +6,10 @@ import pytest
 from conftest import box_mesh, write_plate_step
 from scipy.spatial import cKDTree
 from test_design_field import design, hole, plate
-from test_optimize import model
 
 from caldera.element import signed_volumes
 from caldera.loads import triangle_areas, triangle_normals
-from caldera.mesh import MeshError, boundary_faces, shells
+from caldera.mesh import boundary_faces, shells
 from caldera.model import build_model
 from caldera.part import (PartError, adopt, beside, check_surface, even_and_fill, even_out, fair, hollows, make_part, merge_close, part_size, read_stl, room,
                           split_long, thin_walls, without_flat, write_stl)

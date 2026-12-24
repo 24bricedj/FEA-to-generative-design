@@ -1,6 +1,5 @@
 """From an optimized density to one clean solid."""
 import numpy as np
-import pytest
 from test_optimize import model
 
 from caldera.optimize import Design

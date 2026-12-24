@@ -1,6 +1,5 @@
 """The verifier against exact solutions, and against Phase 10's own judgement."""
 import copy
-import sys
 
 import numpy as np
 import pytest

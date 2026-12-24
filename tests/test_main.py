@@ -3,7 +3,6 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
-import pytest
 from test_pipeline import write_problem
 
 from caldera.__main__ import main
