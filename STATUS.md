@@ -21,7 +21,9 @@ Branch `caldera-package`. Updated 2026-12-24.
 - **The numbers in this table are being made again** (24 December, until 6 pm at the latest). Four more flaws turned up when I looked into places whose stress kept rising (findings 36 to 39). All four are corrected and have tests.
   **The largest effect: the GE design of 265.3 g is at its limit (at most 712 of 706 MPa), not 4% below it.** So it is not the final one. The plan now, with one frozen version of the verifier:
   1. GE's winner is measured again: done, 1,229 MPa instead of 1,189 (table below).
-  2. One new GE bracket from scratch with a margin (running since 11:33): designed for 670 MPa and 570 at the bolts, at least as stiff as the winner in every load case, judged by 706 and 600. If it passes, it is final.
+  2. One new GE bracket from scratch with a margin (since 11:33): designed for 670 MPa and 570 at the bolts, at least as stiff as the winner in every load case, judged by 706 and 600. If it passes, it is final.
+     **Its first finished part fails** (12:32): 281.1 g, at most 781 of 706 MPa (10.6% over), at the bolts at most 672 of 600 MPa (11.9% over). Stiffness is met: 59 to 86% of the winner's compliance. Thinnest wall 1.45 mm, 10 openings (6 + 4).
+     The correction round of the same command starts at 12:50: the optimizer is told the measured stress and goes on from this design.
   3. The other parts once more with the same version, then the tables here and in the README, all tests, and the pull request. After that nothing new is started.
 
 ## The GE bracket, in the order you asked for
