@@ -1,6 +1,7 @@
 """The command line: clear answers, clear errors, honest exit codes."""
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 from test_pipeline import write_problem
@@ -27,6 +28,19 @@ def test_a_preview_from_the_command_line(tmp_path, capsys):
     f = write_problem(tmp_path)
     assert main(["preview", str(f), "-o", str(tmp_path/"out")]) == 0
     assert (tmp_path/"out"/"report.html").exists() and "preview only" in capsys.readouterr().out
+
+
+def test_a_design_from_a_file_reaches_the_pipeline(tmp_path, monkeypatch):
+    asked = {}
+    monkeypatch.setattr("caldera.__main__.run", lambda *a, **k: asked.update(k) or SimpleNamespace(ok=True))
+    assert main(["run", "part.yaml", "--design", "rho.npy"]) == 0 and asked["design"] == "rho.npy"
+    assert main(["run", "part.yaml"]) == 0 and asked["design"] is None
+
+
+def test_a_design_file_that_is_not_there_is_reported_at_once(tmp_path, capsys):
+    assert main(["run", str(write_problem(tmp_path)), "-o", str(tmp_path/"out"), "--design", str(tmp_path/"nothing.npy")]) == 2
+    both = capsys.readouterr()
+    assert "nothing.npy" in both.err and "elements" not in both.out                     # before the geometry is read
 
 
 def test_it_can_be_started_as_a_module():

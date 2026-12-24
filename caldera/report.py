@@ -386,25 +386,34 @@ def _joints(r):
 
 def _history(r):
     steps = [h for one in r.histories for h in one]
-    if len(steps) < 2:
+    if len(steps) < 2 and len(r.rounds) < 2:
         return ""
+    return "<section><h2>How the design came about</h2>" + (_iterations(r, steps) if len(steps) > 1 else "<p class=dim>The density was given, not optimized here.</p>") + _rounds(r) + "</section>"
+
+
+def _iterations(r, steps):
     starts = np.cumsum([0] + [len(one) for one in r.histories])[1:-1]
     breaks = [(int(s) + 1, f"round {k + 2}") for k, s in enumerate(starts) if r.histories[k + 1]]
     x = np.arange(1, len(steps) + 1)
-    out = ["<section><h2>How the design came about</h2><p class=dim>The optimizer’s own numbers, from its coarse mesh.</p>"]
+    out = ["<p class=dim>The optimizer’s own numbers, from its coarse mesh.</p>"]
     if r.problem.objective == "mass":
         out.append("<h3>Mass</h3>" + line_chart(x, [h["mass"] for h in steps], "g", "iteration", breaks=breaks))
     else:
         out.append("<h3>Compliance, compared with a solid block</h3>" + line_chart(x, [h["objective"] for h in steps], "x", "iteration", breaks=breaks))
     out.append("<h3>The tightest limit</h3>" + line_chart(x, [100*(1 + h["violation"]) for h in steps], "%", "iteration", (100, "limit"), breaks))
-    if len(r.rounds) > 1:
-        rows = [(k["round"], k["iterations"] or "-", num(k["design_mass"], 4), num(k["mass"], 4), num(k["peak"], 4), k["worst"][0] if k["worst"] else "-",
-                 f"<span>{mark('good' if k['ok'] else 'bad')}{k['verdict']}</span>") for k in r.rounds]
-        kept = [f" Round {k['round']} kept the best layout so far, with {k['kept']}." for k in r.rounds if k["kept"]]
-        out.append("<h3>Rounds</h3><p class=dim>When the verified part missed a limit, the optimizer was told where its own numbers were off and by how much, and went on "
-                   "from its last design." + "".join(kept)
-                   + "</p>" + table(["Round", "Iterations", "Design (g)", "Part (g)", "Verified peak (MPa)", "Tightest limit", "Limits"], rows, (1, 2, 3, 4)))
-    return "".join(out) + "</section>"
+    return "".join(out)
+
+
+def _rounds(r):
+    if len(r.rounds) < 2:
+        return ""
+    rows = [(k["round"], k["iterations"] or "-", num(k["design_mass"], 4), num(k["mass"], 4), num(k["peak"], 4), k["worst"][0] if k["worst"] else "-",
+             f"<span>{mark('good' if k['ok'] else 'bad')}{k['verdict']}</span>") for k in r.rounds]
+    did = ["When the verified part missed a limit, the optimizer was told where its own numbers were off and by how much, and went on from its last design."
+           ] if any(not k["kept"] for k in r.rounds[1:]) else []
+    did += [f"Round {k['round']} kept the best layout so far, with {k['kept']}." for k in r.rounds if k["kept"]]
+    return ("<h3>Rounds</h3><p class=dim>" + " ".join(did) + "</p>"
+            + table(["Round", "Iterations", "Design (g)", "Part (g)", "Verified peak (MPa)", "Tightest limit", "Limits"], rows, (1, 2, 3, 4)))
 
 
 def _notes(r):

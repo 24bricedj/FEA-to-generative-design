@@ -29,7 +29,7 @@ from . import __version__, store
 from .geometry import load_geometry
 from .mesh import MeshError
 from .model import E_MIN, build_model, check_targets
-from .optimize import fingerprint, optimize
+from .optimize import fingerprint, given, optimize
 from .overhang import STEEP, hanging, islands, least_support
 from .part import LOOK, PartError, adopt, hollows, make_part, read_stl, straight_through, thin_cad_wall, wanted_gap, write_stl
 from .problem import ProblemError, load_problem
@@ -362,7 +362,7 @@ def _row(number, model, design, part, checked, kept=""):
 
 
 # --------------------------------------------------------------------------- everything
-def run(source, out=None, preview=False, rounds=4, log=print):
+def run(source, out=None, preview=False, rounds=4, log=print, design=None):
     """Take a problem file all the way to a verified part.
 
     Parameters
@@ -376,17 +376,22 @@ def run(source, out=None, preview=False, rounds=4, log=print):
     rounds : int
         How many corrections may follow when the verifier finds a limit missed. The last two of them do not
         optimize again, they only add material to the best part (see correct).
+    design : path, optional
+        A density that exists already (.npy, see optimize.given). Its part is made, verified, and gets more
+        material where it is too hot. Nothing is optimized.
 
     A run that was interrupted goes on where it stopped when it is started again. If a round after the first one
     breaks off, because its design is not connected for example, the best part so far is strengthened and delivered.
     """
     from . import report                    # needed at the end, but read now: a long run must not trip over a newer file
     problem = load_problem(source)
+    if design and not Path(design).is_file():
+        raise ProblemError(f"there is no density file {design}")
     out = Path(out) if out else Path("results")/(problem.source.stem + ("-preview" if preview else ""))
     (out/"work").mkdir(parents=True, exist_ok=True)
     say = Log(out/"log.txt", log)
     try:
-        result = _run(problem, out, preview, rounds, say)
+        result = _run(problem, out, preview, rounds, say, design)
         _deliver(result, report, say)
         return result
     except KNOWN as err:
@@ -422,9 +427,11 @@ def _begin(problem, coarsen, say):
     return model, notes
 
 
-def _run(problem, out, preview, rounds, say):
+def _run(problem, out, preview, rounds, say, density=None):
     model, notes = _begin(problem, COARSER if preview else 1.0, say)
     lessons, tries, histories, start, more = Lessons.none(model), [], [], None, None
+    if density:
+        more = given(model, np.load(density)), ""
     for k in range(1 if preview else rounds + 1):
         m = taught(model, lessons)
         key, file = _key(m), out/"work"/f"result{k}.npz"
@@ -438,7 +445,7 @@ def _run(problem, out, preview, rounds, say):
             say(f"round {k + 1} broke off: {err}")                      # the parts that are there already are worth more than an error
             notes.append(f"round {k + 1} broke off: {err}")
             histories.append([])
-            if k == rounds:
+            if k == rounds or density:
                 break
             if more:                                                       # adding material went wrong, so another layout has to do it
                 (lessons, start), more = next_try(model, tries), None
@@ -454,7 +461,12 @@ def _run(problem, out, preview, rounds, say):
         say(f"round {k + 1}: {part.mass:.4g} g, " + "; ".join(f"{n} {v:.4g} of {l:.4g}{'' if ok else ', ' + verdict(v, l, ok)}" for n, v, l, ok in checked.limits))
         if tries[-1].row["ok"] or k == rounds:
             break
-        lessons, start, more = correct(model, tries, left=rounds - k)
+        if density:
+            more = stronger(model, tries)
+            if not more:
+                break
+        else:
+            lessons, start, more = correct(model, tries, left=rounds - k)
     if tries:
         best = tries[0]
         for t in tries:
@@ -470,7 +482,7 @@ def _run(problem, out, preview, rounds, say):
 def _round(k, model, m, start, more, preview, file, key, say):
     """One round: a design, its part, and what the verifier says about it. What is in the results folder already is not done again.
 
-    m: the model as the optimizer should see it (taught). more: what `stronger` returned, if this round only adds material to the best part."""
+    m: the model as the optimizer should see it (taught). more: (design, what was added to it), if this round does not optimize."""
     problem = model.problem
     design, part, checked = store.load(file, key) or (None, None, None)
     if part is not None:
@@ -478,8 +490,8 @@ def _round(k, model, m, start, more, preview, file, key, say):
             + ", taken from the results folder")
     else:
         if more:
-            design = more[0]
-            say(f"round {k + 1}: keeping the best layout so far, with {more[1]}")
+            design, added = more
+            say(f"round {k + 1}: " + (f"keeping the best layout so far, with {added}" if added else f"{design.reason}, {design.info['mass']:.4g} g"))
         else:
             say(f"round {k + 1}: optimizing" + (" again, with what the last part taught" if k else ""))
             design = optimize(m, start=start, beta_start=problem.settings.beta_max if k else 1.0, checkpoint=file.with_name(f"optimize{k}.npz"),

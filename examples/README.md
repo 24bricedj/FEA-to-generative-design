@@ -29,6 +29,17 @@ the same command is given again.
 3. Copy `engine_mount.yaml`, change `geometry.file`, and describe the regions, loads and supports.
 4. Run `check` until it finds nothing to complain about, then `preview`, then `run`.
 
+## Using a design that exists already
+
+```bash
+caldera run    problem.yaml --design rho.npy    # a density: make its part, verify it, strengthen it where it is too hot
+caldera verify part.stl problem.yaml            # a finished part: only judge it
+```
+
+`rho.npy` holds one number from 0 to 1 per element of the mesh in the problem file, before filter and projection, as the scripts of Phases 7 to
+10 store it (`*_rho.npy`). `filter_radius` must be the one it was made with. Nothing is optimized. If the part misses its stress limit, its layout
+stays, and only the places that are too hot get more material.
+
 ## Units
 
 Bare numbers are mm, N, MPa and N mm. Any number may carry its own unit: `8000 lbf`, `598 N*m`, `102 ksi`,
@@ -182,9 +193,9 @@ which build direction has the least of it. To choose the direction yourself, add
 weight. The solid zones count too, so a limit near zero may not be possible. Only the slope of a surface is limited. A
 tip that points down is steep enough, but it starts in mid-air and still needs a support, so the report counts those.
 
-`min_gap` also rounds inside corners: their radius is at least half of it. A larger one lowers stress peaks for almost no
+`min_gap` also rounds inside corners: their radius is at least half of it, everywhere. A larger one lowers stress peaks for almost no
 weight. On the engine mount, 6 mm instead of 3 lowered the peak of the first round by 5% and added 0.1 g. On the upright, 8 instead of 5
-lowered it by 7% for 1% more weight.
+lowered it by 7% for 1% more weight. (Where a finished part is still too hot, it gets a larger radius by itself, and only there.)
 
 ### settings
 

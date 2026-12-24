@@ -22,6 +22,7 @@ import numpy as np
 
 from .filters import DesignChain, PDEFilter
 from .mma import GCMMA
+from .problem import ProblemError
 from .responses import Responses
 
 FEASIBLE = 0.02         # a constraint within 2% of its limit counts as met (Phase 10's rule)
@@ -162,6 +163,22 @@ def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, lo
                      f"wants are thinner than the filter radius ({radius:.3g} mm) allows. Use a smaller mesh_size, or a smaller "
                      "settings.filter_radius if the mesh allows it (at least 2 elements)")
     return Design(rho, final.rho_b, final.info, converged, reason, history, notes, chain.filt.nodal(rho))
+
+
+def given(model, rho):
+    """The Design of a density that exists already, such as a *_rho.npy file of the phase folders.
+
+    rho : (elements,) the optimizer's own variable, 0 to 1, before filter and projection. Both are applied
+          here, as at the end of an optimization, so it must have been made with the same filter radius."""
+    rho = np.asarray(rho, float)
+    if rho.shape != (len(model.V),):
+        raise ProblemError(f"this density has {rho.size} numbers, but the mesh has {len(model.V)} elements. It was made on another mesh")
+    if not (rho.min() >= 0 and rho.max() <= 1):
+        raise ProblemError(f"a density goes from 0 (empty) to 1 (solid). This one goes from {rho.min():.3g} to {rho.max():.3g}")
+    chain = DesignChain(PDEFilter(model.nodes, model.tets, filter_radius(model)), model.keep, beta=model.problem.settings.beta_max)
+    rho = chain.lock(rho)
+    e = Responses(model, chain).evaluate(rho, gradients=False)
+    return Design(rho, e.rho_b, e.info, True, "the design was given", nodal=chain.filt.nodal(rho))
 
 
 def _line(h):

@@ -30,6 +30,7 @@ def main(argv=None):
         if name != "check":
             p.add_argument("-o", "--out", help="results folder (default: results/<name>)")
         if name == "run":
+            p.add_argument("--design", metavar="RHO.npy", help="a density that exists already, one number per element of the mesh: it is made into a verified part and not optimized")
             p.add_argument("--rounds", type=int, default=4, help="corrections after a missed limit; the last two only add material to the best part (default: %(default)s)")
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
@@ -41,7 +42,7 @@ def main(argv=None):
         if a.command == "preview":
             run(a.problem, a.out, preview=True)
             return 0
-        r = run(a.problem, a.out, rounds=a.rounds) if a.command == "run" else verify_stl(a.problem, a.stl, a.out)
+        r = run(a.problem, a.out, rounds=a.rounds, design=a.design) if a.command == "run" else verify_stl(a.problem, a.stl, a.out)
         return 0 if r.ok else 1
     except KNOWN as err:
         print(f"\ncaldera cannot go on: {err}", file=sys.stderr)

@@ -2,15 +2,16 @@
 import copy
 
 import numpy as np
+import pytest
 from conftest import box_mesh
 
 from caldera.mesh import Mesh
 from caldera.element import von_mises
 from caldera.filters import DesignChain, PDEFilter
 from caldera.model import build_model
-from caldera.optimize import optimize, start_design
+from caldera.optimize import given, optimize, start_design
 from caldera.overhang import Undersides
-from caldera.problem import load_problem
+from caldera.problem import ProblemError, load_problem
 from caldera.responses import Responses
 from test_model import BEAM
 
@@ -146,6 +147,24 @@ def test_a_checkpoint_of_another_problem_is_not_used(tmp_path):
     said = []
     optimize(model(constraints={"max_stress": 20}, settings={"max_iterations": 3}), checkpoint=f, log=said.append)
     assert any("different problem" in str(s) for s in said)
+
+
+def test_a_stored_density_gives_the_same_design_again():
+    """The phases stored the optimizer's own variable (*_rho.npy), before filter and projection."""
+    m = model(constraints={"max_stress": 14}, stress={"exclude": 4})
+    d = optimize(m, quick=True, log=quiet)
+    again = given(m, d.rho)
+    assert np.allclose(again.rho_b, d.rho_b) and np.allclose(again.nodal, d.nodal) and np.isclose(again.info["mass"], d.info["mass"])
+    assert again.info["peak"].keys() == d.info["peak"].keys() and again.history == [] and again.converged
+
+
+def test_a_density_that_does_not_fit_is_refused():
+    m = model(constraints={"max_stress": 14}, stress={"exclude": 4})
+    with pytest.raises(ProblemError, match=f"(?s)99 numbers.*{len(m.V)} elements"):
+        given(m, np.ones(99))
+    for wrong in (1.2, -0.2, np.nan):
+        with pytest.raises(ProblemError, match="from 0 .*to 1"):
+            given(m, np.full(len(m.V), wrong))
 
 
 def test_quick_mode_is_shorter():

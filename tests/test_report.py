@@ -18,6 +18,18 @@ def test_the_table_of_rounds_says_what_the_last_round_did():
     assert ">round 2<" not in _history(r)                                   # no iterations, so no place in the chart
 
 
+def test_the_table_of_rounds_without_a_second_optimization():
+    """A small miss is repaired at once, and a design that was given is never optimized. In both cases the optimizer was not told anything."""
+    step = dict(mass=1.0, violation=0.0, objective=1.0)
+    row = dict(round=1, iterations=2, design_mass=1.0, mass=1.0, peak=1.0, ok=False, verdict="missed by 3.0%", worst=None, kept="")
+    fixed = {**row, "round": 2, "iterations": 0, "kept": "a larger radius at 5 places"}
+    r = SimpleNamespace(problem=SimpleNamespace(objective="mass"), histories=[[step, step], []], rounds=[row, fixed])
+    assert "was told" not in _history(r) and "Round 2 kept" in _history(r) and "Mass" in _history(r)
+    r.rounds, r.histories = [{**row, "iterations": 0}, fixed], [[], []]
+    text = _history(r)
+    assert "was given" in text and "was told" not in text and "Round 2 kept" in text and "coarse mesh" not in text and "<h3>Mass" not in text
+
+
 def test_a_peak_without_a_bound_is_not_called_a_missed_limit():
     """290 of 300 MPa "missed by 0.1%" makes no sense. What is wrong is that nobody knows the peak."""
     from caldera.pipeline import verdict

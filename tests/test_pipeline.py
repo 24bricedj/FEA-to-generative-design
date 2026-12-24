@@ -10,10 +10,11 @@ from test_end_to_end import write_problem
 from test_optimize import model
 
 from caldera import pipeline
+from caldera.geometry import load_geometry
 from caldera.optimize import optimize
 from caldera.part import PartError
 from caldera.pipeline import AIM, SPARE, Lessons, Try, better, correct, hot_spots, learn, next_try, printable, repair, run, stronger, taught
-from caldera.problem import ProblemError
+from caldera.problem import ProblemError, load_problem
 from caldera.verify import Check
 
 quiet = lambda *a, **k: None
@@ -92,6 +93,39 @@ def test_a_first_round_that_breaks_off_is_an_error(tmp_path, monkeypatch):
     monkeypatch.setattr("caldera.pipeline.optimize", plate_with_a_hole)
     with pytest.raises(PartError, match="not connected"):
         run(write_problem(tmp_path), tmp_path/"out", log=quiet)
+
+
+def stored_plate(tmp_path, **changes):
+    """The problem of the small plate, and a density for it from "somewhere else": 0 in a hole of 6 mm radius, 1 outside."""
+    source = write_problem(tmp_path, **changes)
+    p = load_problem(source)
+    x, _, z = load_geometry(p.geometry, p.regions).centroids.T
+    np.save(tmp_path/"rho.npy", (np.hypot(x - 20, z - 12) > 6).astype(float))
+    return source, tmp_path/"rho.npy"
+
+
+def test_a_design_that_exists_already_is_not_optimized_again(tmp_path, monkeypatch):
+    """Its part is made, verified, and gets more material where it is too hot."""
+    def never(*a, **k):
+        raise AssertionError("this design was given")
+    monkeypatch.setattr("caldera.pipeline.optimize", never)
+    source, rho = stored_plate(tmp_path, constraints={"max_stress": 10.8})
+    r = run(source, tmp_path/"out", design=rho, log=quiet)
+    first, *later = r.rounds
+    assert r.ok and not first["ok"] and first["kept"] == "" and later and all(t["kept"] for t in later)
+    text = (tmp_path/"out"/"report.html").read_text(encoding="utf-8")
+    assert "was given" in text and "the optimizer was told" not in text
+
+
+def test_a_given_design_that_cannot_be_helped_stays_what_it_is(tmp_path, monkeypatch):
+    """No room for more material: the part is delivered with its verdict. Nothing starts to optimize."""
+    def never(*a, **k):
+        raise AssertionError("this design was given")
+    monkeypatch.setattr("caldera.pipeline.optimize", never)
+    monkeypatch.setattr("caldera.pipeline.stronger", lambda *a: None)
+    source, rho = stored_plate(tmp_path, constraints={"max_stress": 10.8})
+    r = run(source, tmp_path/"out", design=rho, log=quiet)
+    assert len(r.rounds) == 1 and not r.ok and (tmp_path/"out"/"part.stl").exists()
 
 
 def test_a_preview_is_labelled_as_one(tmp_path):
