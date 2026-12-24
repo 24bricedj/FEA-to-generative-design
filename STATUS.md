@@ -299,6 +299,7 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
 31. **Repairs cannot replace the optimizer.** Round 1 of the GE bracket was 27% over its limit at one bolt. Optimizing once more gave 265.3 g and met every limit. Repairing the same part instead took four more rounds
    and failed: 269.0, 271.0, 272.0 and 274.2 g, with 8.2, 6.9, 8.8 and 3.9% too much stress. There are three reasons. More material cools the place it is meant for, but every round draws the surface anew, and that alone can move a peak
    by 5%: one place went from 696 to 736 MPa although its wall had just grown. A filled corner can make a new hot place at its rim. And at a free edge the wall behind the spot says little about what would help. So the rule stays:
-   repair a part whose stress is less than 10% too high, or when only two rounds are left, and optimize again otherwise.
+   repair a part whose stress is less than 10% too high, or when only two rounds are left, and optimize again otherwise. A wall that was made thicker before and is still too hot now gets twice as much as before, then four
+   times. Whether that is enough for this part is still being tested.
 32. **"Missed by 4%" was partly the error band.** In the last of those rounds the finest meshes read 698 and 699 MPa, below the limit of 706, and only the bounds were above it. Such a place gets another mesh now. That takes
    seconds, and a wrong "missed" costs a whole round.

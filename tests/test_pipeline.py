@@ -323,6 +323,19 @@ def test_a_hollow_of_the_geometry_file_gets_a_thicker_wall_at_once():
     assert q.radius[0] > 0 and q.added[0] > 0.05*6
 
 
+def test_a_place_that_stays_too_hot_gets_twice_as_much_each_time():
+    """Four times in a row a free edge of the GE bracket got the 0.1 to 0.2 mm that the thickness of its wall suggests, and was too hot again
+    each time. What did not help enough the first time needs more, and not the same again. That goes for this place only."""
+    m, part = COARSE, bracket()
+    v = verified(part, [check(LEG, 1.02*14)])
+    once = repair(m, part, v)
+    twice = repair(m, part, v, before=[once])
+    assert np.isclose(twice.added[0], 2*once.added[0], rtol=1e-3) and twice.radius[0] == 0
+    assert np.isclose(repair(m, part, v, before=[once, twice]).added[0], 4*once.added[0], rtol=1e-3)
+    elsewhere = replace(once, places=once.places + 3*once.reach[0])
+    assert np.isclose(repair(m, part, v, before=[elsewhere]).added[0], once.added[0], rtol=1e-3)
+
+
 def test_no_wall_grows_by_more_than_one_element_at_once():
     """A peak without a bound can read four times the limit. That does not make a wall of four times the thickness right."""
     m, part = COARSE, bracket()

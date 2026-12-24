@@ -281,6 +281,8 @@ def repair(model, part, checked, before=()):
     designer can fill it, and to a place that was filled before and is still too hot.
 
     A wall grows by one element size at most. A peak without a bound says little about how much is needed.
+    And a wall that was made thicker before and is still too hot gets twice as much as this rule says, then four times:
+    at a free edge the thickness behind the spot is not what counts.
 
     before : the repairs that this part has already had."""
     size, hot = model.mesh.size, telling(checked.checks)
@@ -302,9 +304,11 @@ def repair(model, part, checked, before=()):
     most = np.minimum(np.where(small, np.inf, 0.4*across), 4.5*size)
     hollow = r < np.minimum.reduce([1.5*wall, 3*size*np.ones(len(P)), most/1.25])
     radius = np.where(hollow, np.minimum(np.maximum(r*np.clip(need**5, 1.5, 3), np.where(small, 2*narrow, 0)), most), 0)
-    filled = np.array([any(np.linalg.norm(q.places[q.radius > 0] - x, axis=1).min(initial=np.inf) < q.reach[0] for q in before) for x in P])
+    had = lambda x, q, what: np.linalg.norm(q.places[what > 0] - x, axis=1).min(initial=np.inf) < q.reach[0]
+    filled = np.array([any(had(x, q, q.radius) for q in before) for x in P])
+    times = np.array([sum(had(x, q, q.added) for q in before) for x in P])
     drawn = np.array([part.own[i].mean() > 0.25 for i in near])
-    added = np.where(hollow & ~filled & ~drawn, 0, np.minimum(wall*np.maximum(need - 1, 0.03), size))
+    added = np.where(hollow & ~filled & ~drawn, 0, np.minimum(wall*np.maximum(need - 1, 0.03)*2.0**times, size))
     keep = []
     for k in range(len(P)):                                                    # a hotter place of the same kind next to it covers this one
         if all(hollow[i] != hollow[k] or np.linalg.norm(P[i] - P[k]) > size for i in keep):

@@ -722,7 +722,7 @@ That makes it the hardest honest test available for this project: a real aerospa
 | Load cases (applied separately, at the clevis pin) | 8,000 lbf vertical · 8,500 lbf horizontal · 9,500 lbf at 42° from vertical · 5,000 lb·in torsion |
 | GE's criterion | lightest design with no yielding in any load case |
  
-Under that criterion, the SimJEB data reproduces the competition result: of the 381 designs, 147 stay under yield in all four cases, and the lightest of those is the winner (design 566, 345 g, peak 865 MPa).
+Under that criterion, the SimJEB data reproduces the competition result: of the 381 designs, 147 stay under yield in all four cases, and the lightest of those is the winner (design 566, 345 g, peak 865 MPa). (These stresses come from linear elements, which [read low in thin walls](#the-winner-under-the-same-check).)
  
 ### Validation against OptiStruct
  
