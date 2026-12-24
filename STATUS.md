@@ -27,6 +27,7 @@ they are 52.9 g. Bringing thin walls and narrow gaps up to their minimum adds th
 
 **What did the repairs do?** 5.5 g of material went to 11 places: a larger radius at 10 of them, a thicker wall at 8. The window that nobody had meant is closed. The hottest place at a bolt went from 858 to 312 MPa on the
 whole-part model, and the hottest one now is another. The narrowest gap is 3.76 mm (2.54 needed). The part is `results/ge_254g/part.stl` on your computer, with its report next to it.
+Read back from that file like a part from somewhere else, it passes again: 266.7 g, at most 694 of 706 MPa, and 564 of 600 MPa at the bolts.
 
 **Why did the first one miss?** The spot without a bound is one of the old pinholes, now a window of 2.7 mm in a thin web. The places at the bolts are new: none of the 23 spots that Phase 10 checked is closer to them than 10 mm.
 GE's own bolt seats have a fillet of 2.5 mm right next to the rigid support, and the optimizer's coarse mesh read 592 MPa where the finished part has 858 to 944.
@@ -40,7 +41,7 @@ Your input files are unpacked. The mesh hash matches, and so do all other checks
 
 **Tested after that:** whether a repair directly after round 1 does as well as optimizing again. It does not (finding 31), so the rule stays as it was.
 
-**Running now, by itself:** the part of 266.7 g read back from its STL, then both examples and the 254 g design again with the final code, and the slow tests. After that come the last corrections to the documents.
+**Running now, by itself:** both examples and the 254 g design again with the final code, then the slow tests. After that come the last corrections to the documents.
 
 **The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest
 computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
@@ -142,13 +143,14 @@ placeholder loads until you set your own (1.6 g in a corner, 120 MPa, 0.15 mm at
 | A CAD file made by someone else (GE's STEP: painted faces, several solids) | `check` and part making take it as it is, without Phase 8's meshing script. With the density of Phase 10 (jk1): 256.0 g, closed, one piece, walls at least 1.30 mm. 42 random variations of the engine mount came out sound as well |
 | 254 g part checked with the new verifier, compared with the force-loaded cuts | done: the two methods agree at the 23 old spots, and three flaws of the STL turned up (finding 1) |
 | 254 g part made again from its density | done: 266.7 g, at most 688 of 706 MPa (table at the top) |
+| GE's winner under the same nested study | done: 1,189 MPa where OptiStruct lists 865 (finding 30) |
 | Supports that turn like a ball joint | done, tested against the full system of equations, statics and beam theory |
 | Second demo (suspension upright, STEP file) | done: 430.5 g, at most 114.7 of 120 MPa, 0.074 of 0.15 mm at the hub, 4 rounds, 76 minutes. To be repeated with finding 26, about 20 g lighter |
 | Learning notes (`LEARNING.md`, `LEARNING_SOLUTIONS.md`) | done for everything built so far |
 | Install and run from a fresh clone | done: install, check and run, one command each |
 | README section | done |
 
-Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (435 tests, about 4 minutes, all pass).
+Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (440 tests, about 4 minutes, all pass).
 The slow suite, `pytest -m slow`, runs the phase scripts' own checks and 2D reference cases, repeats Phase 7's fine
 bracket and compares the GE bracket with Phase 10. The GE tests need the licensed geometry and are skipped without it.
 
