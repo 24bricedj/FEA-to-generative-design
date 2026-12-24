@@ -8,7 +8,7 @@ Branch `caldera-package`. Updated 2026-12-23.
 
 | | Mass | Verified peak stress | Thinnest wall | Holes | State |
 |---|---|---|---|---|---|
-| 1. The 254 g design with a new surface | 261.2 g | 690 of 706 MPa, except at one spot without a bound. At the bolts 944 of 600 MPa | 1.29 mm | 8 (6 of the design space, 2 of the optimizer) | done, **misses its limits** |
+| 1. The 254 g design with a new surface | 261.2 g | no bound at one spot. The next highest place has 690 of 706 MPa. At the bolts 944 of 600 MPa | 1.29 mm | 8 (6 of the design space, 2 of the optimizer) | done, **misses its limits** |
 | 1b. The same, stronger where it is too hot | | | | | running |
 | 2. A new design from `examples/ge_bracket.yaml` | | | | | started, paused for 1b |
 | 3. The nested study on GE's winner | | | | | after 2 |

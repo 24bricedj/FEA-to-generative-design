@@ -190,7 +190,8 @@ Walls and rods below `min_wall` are thickened, holes and gaps below `min_gap` ar
 The report says how much of the surface is an underside flatter than 45 degrees, which a printer has to support, and
 which build direction has the least of it. To choose the direction yourself, add `build_direction: z` (or `-x`, or
 `[0, 1, 1]`). With `constraints: {max_overhang: 10 cm^2}` the optimizer keeps that area below a limit, for some extra
-weight. The solid zones count too, so a limit near zero may not be possible. Only the slope of a surface is limited. A
+weight. (The engine mount, printed along y, has 29 cm^2 of them. A limit of 15 cm^2 made it 9% heavier and took all five rounds.)
+The solid zones count too, so a limit near zero may not be possible. Only the slope of a surface is limited. A
 tip that points down is steep enough, but it starts in mid-air and still needs a support, so the report counts those.
 
 `min_gap` also rounds inside corners: their radius is at least half of it, everywhere. A larger one lowers stress peaks for almost no
