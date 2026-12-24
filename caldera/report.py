@@ -367,7 +367,7 @@ def _history(r):
     if len(steps) < 2:
         return ""
     starts = np.cumsum([0] + [len(one) for one in r.histories])[1:-1]
-    breaks = [(int(s) + 1, f"round {k + 2}") for k, s in enumerate(starts)]
+    breaks = [(int(s) + 1, f"round {k + 2}") for k, s in enumerate(starts) if r.histories[k + 1]]
     x = np.arange(1, len(steps) + 1)
     out = ["<section><h2>How the design came about</h2><p class=dim>The optimizer’s own numbers, from its coarse mesh.</p>"]
     if r.problem.objective == "mass":
@@ -376,11 +376,11 @@ def _history(r):
         out.append("<h3>Compliance, compared with a solid block</h3>" + line_chart(x, [h["objective"] for h in steps], "x", "iteration", breaks=breaks))
     out.append("<h3>The tightest limit</h3>" + line_chart(x, [100*(1 + h["violation"]) for h in steps], "%", "iteration", (100, "limit"), breaks))
     if len(r.rounds) > 1:
-        rows = [(k["round"], k["iterations"], num(k["design_mass"], 4), num(k["mass"], 4), num(k["peak"], 4), k["worst"][0] if k["worst"] else "-",
+        rows = [(k["round"], k["iterations"] or "-", num(k["design_mass"], 4), num(k["mass"], 4), num(k["peak"], 4), k["worst"][0] if k["worst"] else "-",
                  f"<span>{mark('good' if k['ok'] else 'bad')}{k['verdict']}</span>") for k in r.rounds]
-        last = r.rounds[-1]
+        end = [str(k["round"]) for k in r.rounds if k["final"]]
         out.append("<h3>Rounds</h3><p class=dim>When the verified part missed a limit, the optimizer was told where its own numbers were off and by how much, and went on "
-                   "from its last design." + (f" Round {last['round']}, the last one, made the best design so far stronger everywhere instead." if last["final"] else "")
+                   "from its last design." + (f" Round{'s' if len(end) > 1 else ''} {' and '.join(end)} kept the best layout so far and only made it a little thicker." if end else "")
                    + "</p>" + table(["Round", "Iterations", "Design (g)", "Part (g)", "Verified peak (MPa)", "Tightest limit", "Limits"], rows, (1, 2, 3, 4)))
     return "".join(out) + "</section>"
 

@@ -10,9 +10,12 @@ def test_the_table_of_rounds_says_what_the_last_round_did():
     step = dict(mass=1.0, violation=0.0, objective=1.0)
     row = dict(round=1, iterations=2, design_mass=1.0, mass=1.0, peak=1.0, ok=False, verdict="missed by 10.0%", worst=None, final=False)
     r = SimpleNamespace(problem=SimpleNamespace(objective="mass"), histories=[[step, step], [step]], rounds=[row, {**row, "round": 2}])
-    assert "went on from its last design" in _history(r) and "stronger" not in _history(r)
-    r.rounds[-1]["final"] = True
-    assert "Round 2, the last one, made the best design so far stronger everywhere" in _history(r)
+    assert "went on from its last design" in _history(r) and "thicker" not in _history(r)
+    r.rounds, r.histories = [row, {**row, "round": 2, "iterations": 0, "final": True}], [[step, step], []]
+    assert "Round 2 kept the best layout so far and only made it a little thicker" in _history(r)
+    r.rounds, r.histories = r.rounds + [{**row, "round": 3, "iterations": 0, "final": True}], r.histories + [[]]
+    assert "Rounds 2 and 3 kept the best layout so far and only made it a little thicker" in _history(r)
+    assert ">round 2<" not in _history(r)                                   # no iterations, so no place in the chart
 
 
 def test_a_peak_without_a_bound_is_not_called_a_missed_limit():

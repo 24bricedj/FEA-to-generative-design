@@ -9,7 +9,7 @@ from test_end_to_end import write_problem
 from test_optimize import model
 
 from caldera.optimize import optimize
-from caldera.pipeline import SPARE, Lessons, Try, better, hot_spots, learn, next_try, printable, run, taught
+from caldera.pipeline import AIM, SPARE, Lessons, Try, better, correct, hot_spots, learn, next_try, printable, run, taught, thicker
 from caldera.problem import ProblemError
 from caldera.verify import Check
 
@@ -123,34 +123,69 @@ def test_hot_spots_are_the_hottest_node_of_every_cube():
     assert sorted((x.tolist(), case, share) for x, case, share in spots) == [([0.9, 0.9, 0.9], "a", 0.95), ([5.6, 0, 0], "a", 1.4)]
 
 
-def test_the_last_round_finishes_the_best_design_instead_of_learning(designed):
-    """A local correction can open or close a hole, and then there is something new to learn. With
-    no round left for that, the best design so far gets a lower limit everywhere instead."""
+def tried(design, peak, lessons=None, limit=14.0):
+    v = SimpleNamespace(checks=[], limits=[("max_stress (MPa)", peak, limit, False)], compliance={}, displacement=[], stress={}, allowed=None)
+    return Try(design, SimpleNamespace(nodes=np.zeros((0, 3)), checks={"volume": 1.0}), v, lessons, dict(ok=False, over=max(peak/limit - 1, 0.001)))
+
+
+def test_a_round_starts_from_the_last_design_and_knows_more(designed):
     m, d = designed
     s, P = seen(m, d), m.mesh.centroids[m.measured]
-    hot, other = P[s.argmax()], replace(d, rho=0.9*d.rho)
-
-    def tried(design, peak, lessons):
-        v = SimpleNamespace(checks=[check(hot, peak)], limits=[("max_stress (MPa)", peak, 14.0, False)], compliance={}, displacement=[], stress={},
-                            allowed=None)
-        return Try(design, SimpleNamespace(nodes=np.zeros((0, 3)), checks={"volume": 1.0}), v, lessons, dict(ok=False, over=peak/14 - 1))
-
-    first = Lessons.none(m)
-    second = learn(m, d, [check(hot, 1.2*s.max())], first)
-    tries = [tried(d, 16.3, first), tried(other, 14.1, second), tried(d, 1.4*s.max(), second)]
-    lessons, start = next_try(m, tries, final=False)
-    assert start is d.rho and lessons.kappa.max() > second.kappa.max()
-    lessons, start = next_try(m, tries, final=True)
-    assert start is other.rho and np.allclose(lessons.kappa, second.kappa*14.1/14/SPARE**2)
+    t = tried(d, 1.4*s.max(), learn(m, d, [check(P[s.argmax()], 1.2*s.max())], Lessons.none(m)))
+    t.checked.checks = [check(P[s.argmax()], 1.4*s.max())]
+    lessons, start = next_try(m, [t])
+    assert start is d.rho and lessons.kappa.max() > t.lessons.kappa.max()
 
 
-def test_the_last_round_never_makes_a_design_weaker(designed):
+def test_the_last_rounds_make_the_best_part_thicker(designed):
+    """Another optimization would move material, and every new corner is a new risk. So the best design
+    keeps its layout and gets more material, according to what its part missed."""
+    m, d = designed
+    other = replace(d, nodal=1.01*d.nodal)
+    free = lambda q: q.info["volume"] - m.V[m.keep].sum()
+    new, share = thicker(m, [tried(d, 16.3), tried(other, 14.1), tried(d, 15.0)])
+    assert np.array_equal(new.nodal, other.nodal) and new.history == [] and np.isclose(free(new), (1 + share)*free(other))
+    assert np.isclose(share, (14.1/14/AIM - 1)/1.25) and np.isclose(new.info["mass"]/new.info["volume"], d.info["mass"]/d.info["volume"])
+    # that was not enough, so the next one starts from the thickest variant of the same layout, even if the first was luckier
+    again, share = thicker(m, [tried(other, 14.1), tried(new, 14.3)])
+    assert np.isclose(free(again), (1 + share)*free(new)) and np.isclose(share, (14.3/14/AIM - 1)/1.25)
+
+
+def test_thicker_means_thicker_even_if_only_a_bound_is_missing(designed):
     """The peak is below the limit, but at one place it is not bounded: that counts as missed too."""
     m, d = designed
-    v = SimpleNamespace(checks=[], limits=[("max_stress (MPa)", 13.0, 14.0, False)], compliance={}, displacement=[], stress={}, allowed=None)
-    t = Try(d, SimpleNamespace(nodes=np.zeros((0, 3)), checks={"volume": 1.0}), v, Lessons.none(m), dict(ok=False, over=0.001))
-    lessons, _ = next_try(m, [t], final=True)
-    assert np.allclose(lessons.kappa, 1/SPARE**2)
+    new, share = thicker(m, [tried(d, 13.0)])
+    assert share > 0.02 and new.info["volume"] > d.info["volume"]
+
+
+def test_a_thicker_part_stays_within_the_material_that_is_allowed(designed):
+    m, d = designed
+    most = 1.01*d.info["volume"]
+    m = replace(m, problem=replace(m.problem, constraints=replace(m.problem.constraints, max_volume=most)))
+    new, share = thicker(m, [tried(d, 16.0)])
+    assert np.isclose(new.info["volume"], most) and 0 < share < 0.1
+    assert thicker(m, [tried(new, 16.0)]) is None                         # nothing left to add
+
+
+def test_only_the_last_two_rounds_add_material(designed):
+    m, d = designed
+    t = tried(d, 16.0, Lessons.none(m))
+    assert [correct(m, [t], left)[2] is not None for left in (4, 3, 2, 1)] == [False, False, True, True]
+
+
+def test_a_miss_that_more_material_cannot_cure_goes_back_to_the_optimizer(designed):
+    """Thicker members are heavier, and they need no less support when they are printed. So the last rounds
+    optimize again when the mass or the overhangs are too large, and when there is no material left to add."""
+    m, d = designed
+    m, d = replace(m, problem=replace(m.problem, constraints=replace(m.problem.constraints, max_overhang=1.0))), replace(d, info={**d.info, "overhang": 1.0})
+    for name in ("max_mass (g)", "max_overhang (mm²)"):
+        t = tried(d, 16.0, Lessons.none(m))
+        t.checked.limits.append((name, 1.1, 1.0, False))
+        lessons, start, more = correct(m, [t], left=1)
+        assert more is None and start is d.rho
+    full = replace(m, problem=replace(m.problem, constraints=replace(m.problem.constraints, max_volume=d.info["volume"])))
+    lessons, start, more = correct(full, [tried(d, 16.0, Lessons.none(m))], left=1)
+    assert more is None and start is d.rho
 
 
 def test_later_rounds_aim_lower(designed):
