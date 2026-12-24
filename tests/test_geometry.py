@@ -100,7 +100,7 @@ def test_holes_are_found_by_radius_and_axis_alone(bracket_file):
     for group, axis in (("bolt", "y"), ("pin", "z")):
         found = select(group, {"cylinder": dict(axis=axis, radius=0.15)}, m, faces)
         assert np.array_equal(found.nodes, select(group, {"group": group}, m, faces).nodes)
-    with pytest.raises(RegionError, match="radius 0.2.*radii found.*0.15"):
+    with pytest.raises(RegionError, match="radius 0.2.*along y: radius 0.15 at"):
         select("x", {"cylinder": dict(axis="y", radius=0.2)}, m, faces)
 
 

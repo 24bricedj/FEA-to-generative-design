@@ -58,8 +58,8 @@ def test_plane_box_sphere_and_combinations(bracket):
 
 def test_mistakes_get_helpful_messages(bracket):
     m, faces = bracket
-    with pytest.raises(RegionError, match="'bolts' is empty.*spans"):
-        select("bolts", {"cylinder": dict(axis="y", radius=9.0, center=[0, 0, 0])}, m, faces)
+    with pytest.raises(RegionError, match="'corner' is empty.*box: .*spans"):
+        select("corner", {"box": [[9, 9, 9], [10, 10, 10]]}, m, faces)
     with pytest.raises(RegionError, match="no surface group 'pins'.*bolt.*pin"):
         select("r", {"group": "pins"}, m, faces)
     with pytest.raises(RegionError, match="needs 'radius'"):
@@ -68,6 +68,38 @@ def test_mistakes_get_helpful_messages(bracket):
         direction("w")
     with pytest.raises(RegionError, match="unknown selector"):
         select("r", {"cone": {}}, m, faces)
+
+
+def test_a_wrong_radius_or_centre_is_answered_with_the_holes_that_are_there(bracket):
+    """Whoever types in the measures of a CAD file gets one of them wrong some day."""
+    m, faces = bracket
+    with pytest.raises(RegionError, match=r"'bolts': .*radius 0\.2 around \[0\.4, 0\.4\].*along y: radius 0\.15 at \[0\.4, 0\.4\]"):
+        select("bolts", {"cylinder": dict(axis="y", radius=0.2, centers=[[0.4, 0.4]])}, m, faces)
+    with pytest.raises(RegionError, match=r"radius 0\.15 at \[0\.4, 0\.4\]"):
+        select("bolts", {"cylinder": dict(axis="y", radius=0.2)}, m, faces)
+    with pytest.raises(RegionError, match=r"between 3 and 4 .*radius 0\.15 at \[0\.4, 0\.4\]"):
+        select("bolts", {"cylinder": dict(axis="y", radius=0.15, centers=[[0.4, 0.4]], range=[3, 4])}, m, faces)
+    with pytest.raises(RegionError, match=r"along \[0\.6, 0\.8, 0\].*none"):
+        select("bolts", {"cylinder": dict(axis=[0.6, 0.8, 0], radius=0.15, center=[0, 0, 0])}, m, faces)
+
+
+def test_a_hole_in_two_pieces_is_listed_once():
+    """The two ears of a clevis share one axis. Fitted to their triangles, it came out at 95 and at 94.99."""
+    from types import SimpleNamespace
+    ears = [tube_faces(radius=5.0, length=20.0, n=n) for n in (24, 31)]
+    X = np.concatenate([x + [off, 95, 30*k] for k, (off, (x, _)) in enumerate(zip((0, 0.008), ears))])
+    F = np.concatenate([ears[0][1], ears[1][1] + len(ears[0][0])])
+    with pytest.raises(RegionError, match=r"along z: radius 5 at \[0(\.01)?, 95\]$"):
+        select("clevis", {"cylinder": dict(axis="z", radius=6, centers=[[0, 95]])}, SimpleNamespace(nodes=X), F)
+
+
+def test_one_wrong_centre_among_right_ones_is_no_small_matter(bracket):
+    """Three of four bolts were found and held, and nothing was said about the fourth."""
+    m, faces = bracket
+    with pytest.raises(RegionError, match=r"around \[3\.6, 1\.5\].*along y: radius 0\.15 at \[3\.6, 1\.6\]"):
+        select("bolts", {"cylinder": dict(axis="y", radius=0.15, centers=[[0.4, 0.4], [3.6, 0.4], [0.4, 1.6], [3.6, 1.5]])}, m, faces)
+    with pytest.raises(RegionError, match=r"'ends': .*plane: .*offset: 4\.1.* one of its 2 entries"):
+        select("ends", [{"plane": dict(normal="x", offset=0.0)}, {"plane": dict(normal="x", offset=4.1)}], m, faces)
 
 
 def test_a_region_is_found_again_on_another_mesh(bracket, tmp_path):

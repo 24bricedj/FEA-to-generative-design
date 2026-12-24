@@ -38,6 +38,7 @@ Your input files are unpacked. The mesh hash matches, and so do all other checks
 - The engine mount with a limit on overhangs: 103.6 g instead of 95.0 g, at most 282 of 300 MPa, and 1,488 instead of 2,864 mm^2 of undersides that need support. It took all five rounds.
 - A part that is a little too hot now gets more material only at the hot places (finding 26). Both examples were repeated with that. The engine mount has 95.0 g as before, but at most 275 instead of 296 MPa. The upright has 409.1 g instead of 430.5 g, and at most 111 of 120 MPa.
 - `caldera run problem.yaml --design rho.npy` makes a verified part from a density that exists already.
+- A wrong radius or centre in a problem file is now answered with the holes that are there. And one wrong centre among several stops the run: before, the other bolts were held and nothing was said about the missing one.
 
 **Tested after that:** whether a repair directly after round 1 does as well as optimizing again. It does not (finding 31), so the rule stays as it was.
 

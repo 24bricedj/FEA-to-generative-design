@@ -97,6 +97,9 @@ regions:
   pads:  {group: pads}                                                     # a named group of a mesh
 ```
 
+Every centre and every entry of a list must match something. If a measure is wrong, `check` stops and lists the holes and shafts that are
+there: `Round surfaces along x: radius 5 at [0, -95], radius 5 at [0, 95]`. For an axis along x, y or z, a centre is the other two coordinates.
+
 ### supports
 
 ```yaml

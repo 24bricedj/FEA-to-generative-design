@@ -200,6 +200,33 @@ def find_cylinders(X, faces, axis, max_bend=50.0):
     return found
 
 
+def as_written(v):
+    """A selector the way it stands in a problem file, for messages."""
+    if isinstance(v, dict):
+        return "{" + ", ".join(f"{k}: {as_written(x)}" for k, x in v.items()) + "}"
+    if isinstance(v, (list, tuple, np.ndarray)):
+        return "[" + ", ".join(as_written(x) for x in v) + "]"
+    return f"{round(float(v), 2) + 0.0:g}" if isinstance(v, (int, float, np.number)) else str(v)
+
+
+def round_surfaces(X, faces, axis, radius, tol, near=None, most=8):
+    """The holes and shafts along an axis in words, for whoever got a measure wrong: those that come closest to the
+    wanted centre first, then those with the closest radius. What differs by less than `tol` is one hole in pieces."""
+    k = int(np.argmax(np.abs(axis)))
+    name = "xyz"[k] if abs(axis[k]) > 0.999 else as_written(axis)
+    digits = min(2, max(0, int(np.ceil(-np.log10(tol)))))                          # good enough to be copied
+    seen = []
+    for c, r, _ in find_cylinders(X, faces, axis):
+        if not any(np.linalg.norm(c - d) < tol and abs(r - q) < tol for d, q, *_ in seen):
+            off = 0.0 if near is None else np.linalg.norm((c - near) - ((c - near) @ axis)*axis)
+            seen.append((c, r, off, abs(r - radius)))
+    seen.sort(key=lambda v: (round(v[2], digits), v[3]))
+    where = lambda c: as_written(np.round(np.delete(c, k) if name in "xyz" else c, digits))    # as `centers` takes them
+    words = [f"radius {as_written(round(r, digits))} at {where(c)}" for c, r, *_ in seen]
+    more = f" and {len(words) - most} more" if len(words) > most else ""
+    return f"Round surfaces along {name}: {', '.join(words[:most]) or 'none'}{more}"
+
+
 def _select_shape(kind, spec, X, faces, tol):
     """Boolean mask over `faces` for one geometric selector."""
     tri = X[faces]
@@ -210,22 +237,26 @@ def _select_shape(kind, spec, X, faces, tol):
         lo, hi = spec.get("range", (-np.inf, np.inf))
         along = centre @ axis
         mask = np.zeros(len(faces), bool)
+        fits = (np.abs(normal @ axis) < 0.5) & (along >= lo) & (along <= hi)
+        part = f" between {lo:g} and {hi:g} along the axis" if "range" in spec else ""
         if centres is None:                             # only the radius is known: look for it
-            seen = find_cylinders(X, faces, axis)
-            for _, r, member in seen:
+            for _, r, member in find_cylinders(X, faces, axis):
                 mask[member] |= abs(r - spec["radius"]) < max(0.01*spec["radius"], tol)
-            if not mask.any():
-                radii = sorted({round(r, 2) for _, r, _ in seen})
-                raise RegionError(f"no cylinder of radius {spec['radius']:g} along {np.round(axis, 3).tolist()}; "
-                                  f"radii found in that direction: {radii or 'none'}")
-        for c in centres or []:
-            c = np.asarray(c, float)
+            if not (mask & fits).any():
+                raise RegionError(f"there is no round surface of radius {spec['radius']:g}{part}. "
+                                  f"{round_surfaces(X, faces, axis, spec['radius'], tol)}")
+        for given in centres or []:
+            c = np.asarray(given, float)
             if c.shape == (2,):                         # two numbers: skip the axis coordinate
                 c = np.insert(c, int(np.argmax(np.abs(axis))), 0.0)
             r = tri - c
             r = np.linalg.norm(r - (r @ axis)[..., None]*axis, axis=2)       # corner radii
-            mask |= (np.abs(r - spec["radius"]) < tol).all(axis=1)
-        return mask & (np.abs(normal @ axis) < 0.5) & (along >= lo) & (along <= hi)
+            hit = (np.abs(r - spec["radius"]) < tol).all(axis=1)
+            if not (hit & fits).any():
+                raise RegionError(f"there is no round surface of radius {spec['radius']:g} around {as_written(given)}{part}. "
+                                  f"{round_surfaces(X, faces, axis, spec['radius'], tol, c)}")
+            mask |= hit
+        return mask & fits
     if kind == "plane":
         n = direction(spec["normal"])
         offset = spec["offset"] if "offset" in spec else np.asarray(spec["point"], float) @ n
@@ -255,11 +286,16 @@ def select(name, spec, mesh, faces, tol=None):
     """
     X = mesh.nodes
     tol = np.ptp(X, axis=0).max()/2000 if tol is None else tol
+    spans = f"The part spans {as_written(X.min(axis=0))} to {as_written(X.max(axis=0))} mm."
 
     def mask_of(s):
         """Which triangles does this selector mean? A list means any of its items, all_of all of them."""
         if isinstance(s, list):
-            return np.logical_or.reduce([mask_of(k) for k in s])
+            masks = [mask_of(k) for k in s]
+            for k, m in zip(s, masks):
+                if not m.any() and len(s) > 1:          # the others would hide that this one is wrong
+                    raise RegionError(f"region {name!r}: nothing on the part's surface matches {as_written(k)}, one of its {len(s)} entries. {spans}")
+            return np.logical_or.reduce(masks)
         if not isinstance(s, dict) or len(s) != 1:
             raise RegionError(f"region {name!r}: expected one selector such as cylinder: {{...}}, got {s!r}")
         (kind, arg), = s.items()
@@ -295,6 +331,5 @@ def select(name, spec, mesh, faces, tol=None):
 
     found = faces[mask_of(spec)]
     if len(found) == 0:
-        raise RegionError(f"region {name!r} is empty: nothing on the part's surface matches {spec}. "
-                          f"The part spans {np.round(X.min(axis=0), 2)} to {np.round(X.max(axis=0), 2)} mm.")
+        raise RegionError(f"region {name!r} is empty: nothing on the part's surface matches {as_written(spec)}. {spans}")
     return Region(name, found, np.unique(found), X[found])
