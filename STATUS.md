@@ -4,32 +4,96 @@ Branch `caldera-package`. Updated 2026-12-23.
 
 ## Right now
 
-**What works.** One command goes from a problem file to a finished part, its verified peak stress and a report.
-The engine mount (our own part, STEP file, 3 load cases, limit 300 MPa) becomes a 95.9 g part from a
-748 g block. Its verified peak stress is at most 275 MPa, it is closed and in one piece, has the 5 holes of the CAD file and no others, and no
-wall is thinner than 1.76 mm (1.5 asked). That took 18 minutes, in a fresh clone with its own Python environment.
-
-**Running.** The suspension upright (STEP file) through the same command, for the second time: 156,611 elements, 3 load cases, at most 120 MPa and
-0.15 mm at the hub. The first run stopped after 16 minutes because the optimizer had left the steering link unconnected. Its model was wrong in two
-places (finding 16). Supports can now turn like a ball joint (`joint: ball`), and `caldera check` points out a joint that carries nothing.
+**Running.** The suspension upright (STEP file) through the whole pipeline: 157,056 elements, 3 load cases, at most 120 MPa and
+0.15 mm at the hub. A first run stopped because the optimizer had left the steering link unconnected. The model was wrong in two
+places (finding 16), and both are fixed. A coarse preview gave a connected part of 428 g from a 2.5 kg block.
 
 **Next.**
-1. The engine mount once more with a limit on overhangs.
-2. The GE bracket through the same command, from its problem file. This is a new design. The chain of Phase 10 runs
+1. The finished upright once more with rigidly held joints, to see how much that hides.
+2. The nested study on the GE winner, so that the two can be compared at all.
+3. The GE bracket through the same command, from its problem file. This is a new design. The chain of Phase 10 runs
    (joint600, jk1, jk3) is not being repeated.
-3. The nested study on the GE winner, so that the two can be compared at all.
-4. The 254 g part with a new surface from its density field, once its input files are here.
+4. The engine mount once more with a limit on overhangs.
+5. The 254 g part with a new surface from its density field, once its input files are here.
 
 **The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest
 computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
 The README on this branch says so. `main` still shows the old number until this branch is merged.
 
+## 1. What runs end to end
+
+```
+pip install -e .
+python -m caldera run examples/engine_mount.yaml
+```
+
+A problem file and a STEP file go in. `results/engine_mount/` comes out: the part (`part.stl`), its stress and displacement for ParaView
+(`part.vtu`), the report (`report.html`) and the same numbers for other programs (`summary.json`).
+
+The engine mount (our own part, 3 load cases, limit 300 MPa) becomes a 95.9 g part from a 748 g block. Its verified peak stress is at most 275 MPa. It is
+closed and in one piece, has the 5 holes of the CAD file and no others, and no wall is thinner than 1.76 mm (1.5 asked). That took 18 minutes, in a
+fresh clone with its own Python environment.
+
 ```
 python -m caldera check   problem.yaml            # complete? possible at all? (seconds)
 python -m caldera preview problem.yaml            # a coarse design, not verified
-python -m caldera run     problem.yaml            # -> results/<name>/ with report.html, part.stl, part.vtu, summary.json
+python -m caldera run     problem.yaml            # -> results/<name>/
 python -m caldera verify  part.stl problem.yaml   # judge a part that was made elsewhere
 ```
+
+## 2. Results against the reference table
+
+| Check | Expected | Got | Mismatch |
+|---|---|---|---|
+| 2D MBB beam, MMA vs OC | 202.41 vs 202.77 | 202.41 vs 202.77 with NumPy 2.3.5; 202.24 vs 202.77 with 2.5.5 | explained: MMA's last steps wander within 0.1%, and rounding decides where it stops |
+| 2D L-bracket at 200 MPa | 0.311 | 0.311 | none |
+| Phase 7 fine bracket | c = 4.954 | 4.9540, with the phase scripts and with the package | none |
+| Solver vs OptiStruct on the GE winner | 0.00% x 3, 1.93% in torsion | better than 0.001% in all four | the 1.93% was an error in the torsion load (finding 3) |
+| GE part ref2 | 387 g, 481 MPa | not repeated | its density field is not on this machine. The 481 MPa came from a single 1 mm mesh |
+| GE part jk3 | 254 g, at most 682 MPa | 254 g; **682 MPa is withdrawn** | the method read too low in thin walls (finding 1) |
+| Gradients vs finite differences | about 1e-6 | 1e-6 or better for every objective and limit | none |
+
+## 3. Recommendations, most useful first
+
+**Method**
+
+1. **Make the 254 g part again from its density field before its number is used anywhere.** The published STL has a pinhole and two sharp dents.
+   No peak stress can be stated for it, not even a high one.
+2. **Give inside corners their own smallest radius**, apart from `min_gap`. Raising `min_gap` from 3 to 6 mm lowered the first peak of the engine mount
+   by 5% for 0.1 g, but it also closes gaps that could stay open.
+3. **Test the error band of the verifier on more parts.** Once the value from five meshes was 1.5% above the upper bound from three. Such cases should be
+   counted over many places before the band is called safe.
+4. **Add material earlier when time matters more than the last gram.** A part that misses its limit by 5% can be thickened at once. That saves about
+   five minutes per round and costs about a gram on the engine mount.
+
+**Architecture**
+
+1. **Run the fast tests on every push**, on Windows and Linux (GitHub Actions). They need no licensed data. The first run on Linux failed a test that
+   Windows had passed by luck (finding 18), and the first fresh install lacked a package.
+2. **New work only in `caldera/`.** The phase folders stay as the history of the project. They hold several copies of the same functions.
+3. **Install from `requirements-lock.txt` for every number you publish.** A different NumPy changed the last digits, the design followed another path, and
+   the third round of the engine mount missed its limit by 1.2% instead of passing.
+4. **Where later pieces go.** Fatigue: a second judge that reads the verified stress (`verify.py`), and later one more limit in `responses.py`.
+   Heat: one more field and load in `model.py`. Neither needs a change of the optimizer.
+
+**Roadmap**
+
+1. **Print one part and load it.** Everything so far was compared with other calculations. One measured displacement or failure load is worth more than
+   another mesh study. The upright is the right part for it, because its design belongs to you.
+2. **Fatigue before anything else that is new.** These parts are close to their stress limit almost everywhere, which is the worst case under repeated loads.
+3. **Then contact and bolt preload.** Closer than 3 to 5 mm to a joint the stress is not read, and a support is either rigid or turns freely.
+4. **Machine learning and a web app last.** A run takes 20 minutes to a few hours, which is no obstacle yet.
+
+## 4. Decisions for you
+
+1. **Merge the pull request.** Until then `main` still shows the withdrawn 682 MPa.
+2. **The input files of the 254 g part.** The new surface cannot be made without them.
+3. **GE's and SimJEB's files in the repository?** I left them out. SimJEB's mesh and results may be shared with credit (ODC-By). GE's CAD file is licensed for
+   non-commercial use only, which does not fit the MIT license of this repository.
+4. **The smallest gap in the GE bracket.** GE only gives a smallest wall (1.27 mm). I use twice that for gaps.
+5. **The upright's loads and limits** are placeholders for your own: 1.6 g in a corner, 120 MPa, 0.15 mm at the hub, the tyre 30 mm outside the steering axis.
+6. **Six files that are not in git:** `images/ge_final_part.png`, `images/ge_final_stress.png`, `phase8-ge-benchmark/converge_rescore.py`,
+   `ge_bracket_252g.stl` and `ge_bracket_252g_light.stl` in the same folder, and `phase9-mma/rescore_smooth.py` (an old copy of the one in Phase 8). Commit or delete?
 
 ## Where it stands
 
