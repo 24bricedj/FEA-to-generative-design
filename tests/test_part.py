@@ -378,12 +378,37 @@ def test_a_sharp_edge_is_not_a_thin_wall():
     assert c["thinnest_wall"] > 8.9
 
 
+def test_the_elements_keep_the_triangles_of_the_surface():
+    """TetGen likes to put nodes of its own in the middle of flat triangles. The verifier takes the surface to be smooth and to go through all of
+    its nodes, so each of these was a tiny dent to it. One place of a suspension upright read 93, 97, 105, 111 and 115 MPa on finer and finer
+    meshes. Without the dent it is 93 on all of them."""
+    import pyvista as pv
+    ball = pv.Icosphere(radius=10.0, nsub=3)                                          # edges of 1.4 to 1.7 mm for elements of 0.8 mm
+    X, F = np.asarray(ball.points, float), ball.faces.reshape(-1, 4)[:, 1:]
+    X, F, _, P, tets, tri, _ = even_and_fill(X, F, np.ones(len(F), int), 0.8, as_it_is=True)
+    assert np.array_equal(P[:len(X)], X) and signed_volumes(P, tets).min() > 0
+    assert {tuple(sorted(f)) for f in tri.tolist()} == {tuple(sorted(f)) for f in F.tolist()}
+
+
 def solid(m, size=0.4):
     """Even triangles on a shape made with manifold3d."""
     g = m.to_mesh64()
     X, F, _ = even_out(*split_long(np.asarray(g.vert_properties)[:, :3].copy(), np.asarray(g.tri_verts).astype(np.int64),
                                    np.ones(m.num_tri(), np.int64), 2*size), size, 0.01)
     return X, F
+
+
+def test_triangles_are_small_where_the_surface_bends():
+    """The stress in a hollow depends on its radius, and the verifier only knows the corners of the triangles. The same engine mount, drawn with
+    triangles of 1.4 and of 1.1 mm that were up to 0.07 mm off in the middle, had 276 and 294 MPa. With 0.03 mm it is 281 and 282."""
+    import manifold3d as m3
+    groove = m3.Manifold.cube((24, 16, 10)) - m3.Manifold.cylinder(24, 2.0, 2.0, 180).rotate((0, 90, 0)).translate((0, 8, 10))          # radius 2 mm
+    g = groove.to_mesh()
+    X, F, *_ = even_and_fill(np.asarray(g.vert_properties)[:, :3].astype(float), np.asarray(g.tri_verts).astype(np.int64), np.ones(groove.num_tri(), int), 1.4)
+    off = lambda P: 2 - np.hypot(P[..., 1] - 8, P[..., 2] - 10)
+    hollow = F[(np.abs(off(X)) < 0.05)[F].all(axis=1)]
+    middles = 0.5*(X[hollow] + X[np.roll(hollow, 1, axis=1)])
+    assert len(hollow) > 500 and off(middles).max() < 0.02*1.4 and len(F) < 5000              # and not everywhere
 
 
 def test_the_rounded_end_of_a_wall_is_as_thick_as_the_wall():

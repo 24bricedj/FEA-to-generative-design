@@ -27,8 +27,8 @@ from .regions import Patch, Region
 from .surface import DesignField, contour, design_field, touch_up
 
 
-FLAT = 0.05            # flat triangles may miss the smooth surface by this share of their edge length
-SPARE = 3*FLAT         # so walls and gaps are made wider by this share of the edge length than asked for
+FLAT = 0.02            # flat triangles may miss the smooth surface by this share of the element size
+SPARE = 0.15           # walls and gaps are made wider by this share of it than asked for, because triangles cut off corners
 TURNS = 4              # attempts to get the thickness of the finished walls right
 LOOK = 3               # walls and gaps wider than this many times their minimum are not measured (it takes long)
 
@@ -430,14 +430,18 @@ def even_and_fill(X, F, ref, size, as_it_is=False):
     curved. TetGen notices, and a finer surface cures it. With `as_it_is` the given triangles come first.
 
     MMG makes no edges below 0.3 triangle sizes, but it leaves short ones between corners that it has to keep, such as the two
-    ends of a tiny jog in a sharp edge. The needles there would get tens of thousands of tiny elements, so they are merged."""
+    ends of a tiny jog in a sharp edge. The needles there would get tens of thousands of tiny elements, so they are merged.
+
+    The elements keep the triangles of the surface (keep=True). Where TetGen may add nodes, it puts them in the middle of flat triangles.
+    In a hollow of 3 mm radius, those between two corners 1 mm apart are 0.04 mm off the smooth surface. The verifier, which
+    takes that surface to go through all nodes, saw a dent at each, and the stress beside a dent rises with every finer mesh."""
     X, F, ref = without_flat(*merge_close(X, F, ref, 1e-5*size), 1e-5*size)
     for finer in (*([None] if as_it_is else []), 1.0, 0.8, 0.64, 0.5):
         off = FLAT*(finer or 1)*size                                               # how far the surface may move
         X2, F2, ref2 = even_out(X, F, ref, finer*size, tol=off) if finer else (X, F, ref)
         X2, F2, ref2 = without_flat(*merge_close(X2, F2, ref2, off, fold=False), 1e-3*size)
         try:
-            return X2, F2, ref2, *fill_surface(X2, F2, size, ref2)
+            return X2, F2, ref2, *fill_surface(X2, F2, size, ref2, keep=True)
         except MeshError as err:
             problem = err
     raise PartError(f"the finished surface could not be filled with elements ({problem}). A smaller mesh_size usually helps") from problem
