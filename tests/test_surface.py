@@ -4,7 +4,7 @@ import pytest
 from scipy import ndimage
 from scipy.optimize import brentq
 
-from caldera.surface import (DesignField, Field, clean, close_gaps, contour, distance, find_walls, near_change, run_on, smooth_where,
+from caldera.surface import (DesignField, Field, Repair, clean, close_gaps, contour, distance, find_walls, near_change, reinforce, run_on, smooth_where,
                              thicken, touch_up, trim, vertex_normals, widen)
 
 H = 0.25
@@ -81,6 +81,59 @@ def test_closing_rounds_an_inside_corner_with_its_radius():
     on_diagonal = f(np.stack([s, s, 0*s], axis=1))
     depth = s[np.argmax(on_diagonal > 0)]*np.sqrt(2)
     assert np.isclose(depth, 2*(np.sqrt(2) - 1), atol=0.6*H)             # fillet of radius 2
+
+
+def angle(r, size=(20, 20, 40)):
+    """Two walls that meet along z in an inside edge of radius r at the origin (material where x < 0 or y < 0)."""
+    (x, y, z), lo = grid(size)
+    phi = np.where((x < r) & (y < r), r - np.hypot(np.minimum(x - r, 0), np.minimum(y - r, 0)), np.minimum(x, y))
+    return x, y, z, lo, phi
+
+
+def fillet(phi, lo, z, h=H):
+    """Radius of the inside edge at the height z, from where the surface crosses the diagonal x = y."""
+    f, t = Field(phi, lo, h), np.linspace(-1, 6, 2801)
+    on = t[np.flatnonzero(f(np.c_[t, t, np.full(len(t), z)]) > 0)[0]]          # r - r/sqrt(2) in each direction
+    return on/(1 - np.sqrt(0.5))
+
+
+def repair(place, radius=0.0, added=0.0, reach=(3.0, 10.0)):
+    return Repair(np.array([place], float), np.array([radius]), np.array([added]), reach)
+
+
+def test_only_the_hollow_at_a_hot_place_gets_rounder():
+    """The rest of the surface stays exactly as it was, and in between the radius changes gradually."""
+    x, y, z, lo, phi = angle(2.0)
+    new = reinforce(phi, H, lo, repair((0.6, 0.6, 0), radius=4.0))
+    assert np.isclose(fillet(phi, lo, 0), 2.0, atol=0.1)
+    assert 4.0 <= fillet(new, lo, 0) < 4.9 and 4.0 <= fillet(new, lo, 2.5) < 4.9                 # radii come in steps of 19%
+    along = np.array([fillet(new, lo, h) for h in np.arange(2.5, 12, 0.5)])
+    assert (np.diff(along) < 0.06).all() and np.diff(along).min() > -0.45 and np.isclose(along[-3:], 2.0, atol=0.1).all()
+    assert np.array_equal(new[np.abs(z) > 10.5], phi[np.abs(z) > 10.5]) and (new <= phi + 1e-6).all()
+
+
+def test_filling_does_nothing_where_the_ball_fits_already():
+    x, y, z, lo, phi = angle(4.0)
+    for place, r in ((0.0, 8.0, 0.0), 4.0), ((1.2, 1.2, 0), 3.0):              # a flat wall, and a hollow that is rounder than asked for
+        assert np.abs(reinforce(phi, H, lo, repair(place, radius=r, reach=(1.0, 2.0))) - phi).max() < 0.1*H
+
+
+def test_a_wall_gets_thicker_at_a_hot_place_only():
+    """A plate of 4 mm: 0.3 mm more at the place, half of that on the way out, nothing further away. The other side of the plate is 4 mm further
+    away from the place, and gets that much less."""
+    (x, y, z), lo = grid((30, 30, 8))
+    new = reinforce(np.abs(z) - 2, H, lo, repair((0, 0, 2), added=0.3))
+    f, r = Field(new, lo, H), np.linspace(0, 14, 57)
+    up = lambda side: -f(np.c_[r, 0*r, np.full(len(r), 2.0*side)])              # how far the surface has moved
+    fade = lambda d: 0.3*(lambda t: t*t*(3 - 2*t))(np.clip((10 - d)/7, 0, 1))
+    assert np.allclose(up(1), fade(r), atol=0.01) and np.allclose(up(-1), fade(np.hypot(r, 4)), atol=0.01)
+    assert np.allclose(up(1)[r < 2.5], 0.3, atol=0.01) and 0.27 < up(-1)[0] < 0.3 and np.allclose(up(1)[r > 10], 0, atol=1e-6)
+
+
+def test_a_repair_near_the_edge_of_the_grid_is_cut_off_there():
+    x, y, z, lo, phi = angle(2.0, size=(20, 20, 10))
+    new = reinforce(phi, H, lo, repair((0.6, 0.6, 5), radius=4.0, added=0.1))
+    assert new.shape == phi.shape and fillet(new, lo, 4.0) > 3.9
 
 
 @pytest.mark.parametrize("w", [0.8, 1.6, 2.2])

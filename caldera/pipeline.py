@@ -6,7 +6,7 @@ The whole way in one call: problem file -> results folder.
     part        that design as one clean, closed solid
     verify      its true peak stress and stiffness
     learn       where a limit is missed, tell the optimizer by how much, and go again
-    thicken     if that is still not enough, keep the best layout, make its members a little thicker and its corners rounder
+    strengthen  if only a little is missing, or that is still not enough, keep the best layout and add material where it is needed
     report      the STL, and everything that can be said about it
 
 The optimizer needs hundreds of solutions, so its elements are 1 to 3 mm. They read stress too
@@ -31,17 +31,18 @@ from .mesh import MeshError
 from .model import E_MIN, build_model, check_targets
 from .optimize import fingerprint, optimize
 from .overhang import STEEP, hanging, islands, least_support
-from .part import LOOK, PartError, adopt, make_part, read_stl, thin_cad_wall, wanted_gap, write_stl
+from .part import LOOK, PartError, adopt, hollows, make_part, read_stl, straight_through, thin_cad_wall, wanted_gap, write_stl
 from .problem import ProblemError, load_problem
 from .regions import RegionError
 from .solver import SolveError
+from .surface import Repair
 from .verify import verify
 
 KNOWN = (ProblemError, MeshError, RegionError, PartError, SolveError)       # errors that explain themselves
 COARSER = 1.6             # preview: element sizes times this, so a quarter of the elements
 SPARE = 0.99              # aim this far below a limit that was missed, once more with every round, or the last one misses it by a hair
-ROUNDER = 1.6             # in the last rounds, gaps this much wider than min_gap are closed: larger radii in inside corners, lower peaks
-AIM = 0.97                # and this far when a part is only made thicker: the same design, made and verified twice, differs by 2 to 3%
+AIM = 0.97                # and this far when a layout is kept and only gets more material: the same design, made and verified twice, differs by 2 to 3%
+NEAR = 1.10               # a stress that is less than this too high is not worth another optimization
 
 
 @dataclass
@@ -117,6 +118,17 @@ def hot_spots(X, checked, spacing, least=0.5):
     return out
 
 
+def telling(checks):
+    """The checks that say how much a finer mesh adds. Places far below their limit do not, nor do those
+    checked on two meshes only: their bound is rough."""
+    return [k for k in checks if k.limit and k.upper > 0.6*k.limit and len(k.levels) > 2]
+
+
+def refining_adds(checks):
+    """How much higher the true stress is than that of the whole-part model, typically."""
+    return max(1.0, float(np.median([k.upper/k.levels[0] for k in checks]))) if checks else 1.0
+
+
 def learn(model, design, checks, old, compliance=None, displacement=None, volume=None, overhang=None, whole=(), spare=SPARE):
     """Compare one design with its finished part, and add what that teaches to `old`.
 
@@ -135,13 +147,13 @@ def learn(model, design, checks, old, compliance=None, displacement=None, volume
     Compliance, displacement, volume, overhang: computed / true, as a factor on the limit."""
     c = model.problem.constraints
     new = Lessons(old.known.copy(), old.usual.copy(), dict(old.compliance), dict(old.displacement), old.volume, old.overhang)
-    hot = [k for k in checks if k.limit and k.upper > 0.6*k.limit and len(k.levels) > 2]
+    hot = telling(checks)
     if c.max_stress and hot:
         s, reach = computed_stress(model, design), 1.5*model.mesh.size
         solid = np.where(design.rho_b[model.measured] > 0.5)[0]
         tree = cKDTree(model.mesh.centroids[model.measured[solid]])
         ratios = [[] for _ in model.cases]
-        adds = max(1.0, np.median([k.upper/k.levels[0] for k in hot]))
+        adds = refining_adds(hot)
         for x, case, share in [(k.x, k.case, k.upper/k.limit) for k in hot] + [(x, case, adds*share) for x, case, share in whole]:
             i, here = model.cases.index(case), solid[tree.query_ball_point(x, reach)]
             if len(here) == 0:
@@ -183,14 +195,17 @@ class Try:
 
 def correct(model, tries, left):
     """What to do about a missed limit when `left` more rounds are allowed: (Lessons, rho to start from,
-    None) to optimize again, or (Lessons, None, what thicker returns).
+    None) to optimize again, or (Lessons, None, what `stronger` returns).
 
     What the last part taught is local, so the next layout can be a different one: a small hole closes,
-    a new corner appears, and there is something new to learn. The last two rounds therefore keep the best
-    layout so far and only make it thicker, unless that cannot help."""
-    more = thicker(model, tries) if left <= 2 else None
+    a new corner appears, and there is something new to learn. So the layout is kept, and only gets more
+    material, in the last two rounds, and as soon as nothing is wrong but a stress that is less than 10%
+    too high. (Unless more material cannot help.)"""
+    last = tries[-1]
+    hot = all(name.startswith("max_stress") for name, _, _, met in last.checked.limits if not met)
+    more = stronger(model, tries) if left <= 2 or hot and last.row["over"] < NEAR - 1 else None
     if more:
-        return tries[-1].lessons, None, more
+        return last.lessons, None, more
     return *next_try(model, tries), None
 
 
@@ -203,39 +218,91 @@ def next_try(model, tries):
     return lessons, t.design.rho
 
 
-def thicker(model, tries):
-    """The best layout so far with more material everywhere and rounder inside corners: (design, share that
-    was added, gaps to close), or None if more material is no cure for what it missed, or the limit on
-    material leaves no room.
+def stronger(model, tries):
+    """The best layout so far with more material where its part missed a limit: (design, what was done, in
+    words), or None if more material is no cure for what it missed, or none is left.
 
     Another optimization moves material and makes new corners, and whether those hold is a gamble: an
-    engine mount went from 1% over its limit to 4% over. The same layout with thicker members is
-    predictable. The surface of a part is drawn so that it encloses the volume of its design
-    (surface.design_field), so asking for more volume moves the whole surface outward.
+    engine mount went from 1% over its limit to 4% over. The same layout with a little more is predictable.
 
-    In a member with the cross-section A, stress goes with 1/A in tension and with 1/A^1.5 to 1/A^2 in
-    bending. The exponent used here is a careful one: 3% more material lowered that engine mount's peak by
-    8% and 6% by 16%, but 3.5% once lowered it by only 4.5% (see LEARNING.md, section 17).
+    Stress is too high at single places, and only they get more (see repair).
 
-    A peak in an inside corner depends more on the radius there. In the suspension upright, 4 mm instead of
-    2.5 mm lowered the peak by 7% for 1% more weight, and 4% more weight in thickness by only 2%. So both
-    are done together."""
+    Compliance and displacement belong to the whole part, so there all its members get thicker. The surface
+    of a part is drawn so that it encloses the volume of its design (surface.design_field), so asking for
+    more volume moves the whole surface outward. The stiffness of a member with the cross-section A goes
+    with A in tension and with A^1.5 to A^2 in bending; the exponent used here is 1.25."""
     best, c = tries[0], model.problem.constraints
     for t in tries:
         best = t if better(best.row, t.row) else best
-    best = max((t for t in tries if np.array_equal(t.design.nodal, best.design.nodal)), key=lambda t: t.design.info["volume"])
+    best = [t for t in tries if np.array_equal(t.design.nodal, best.design.nodal)][-1]       # with everything that was added since
     d, own, free = best.design, best.design.info["volume"], best.design.info["volume"] - model.V[model.keep].sum()
     missed = {name: value/limit for name, value, limit, met in best.checked.limits if not met}
     if any(name.startswith(("max_mass", "max_overhang")) for name in missed):
         return None
     most = min([v for v in (c.max_volume, c.volume_fraction and c.volume_fraction*model.V.sum()) if v] or [np.inf])
-    most /= max(1.0, best.part.checks["volume"]/own)             # closed gaps and thickened walls come on top
-    share = min((max(1.0, *missed.values())/AIM - 1)/1.25, (most - own)/free)
-    if share < 1e-3:
+    room = most/max(1.0, best.part.checks["volume"]/own) - own           # closed gaps and thickened walls come on top
+    if room < 1e-3*free:
+        return None
+    soft = [ratio for name, ratio in missed.items() if not name.startswith("max_stress")]
+    share = min((max(soft)/AIM - 1)/1.25, room/free) if soft else 0.0
+    fix = repair(model, best.part, best.checked, d.repairs) if len(soft) < len(missed) else None
+    did = [f"{100*share:.1f}% more material everywhere"] if share > 1e-3 else []
+    if fix:
+        places = lambda n: f"{n} place" + "s"*(n != 1)
+        did += [f"{what} at {places(int(n))}" for what, n in (("a larger radius", (fix.radius > 0).sum()), ("a thicker wall", (fix.added > 0).sum())) if n]
+    if not did:
         return None
     volume = own + share*free
-    d = replace(d, info={**d.info, "volume": volume, "mass": volume*model.problem.material.density}, history=[])
-    return d, share, ROUNDER*(wanted_gap(model.problem) or model.mesh.size)
+    d = replace(d, info={**d.info, "volume": volume, "mass": volume*model.problem.material.density}, history=[], repairs=[*d.repairs, *([fix] if fix else [])])
+    return d, " and ".join(did)
+
+
+def repair(model, part, checked, before=()):
+    """More material where a finished part is too hot: a surface.Repair, or None if no place is.
+
+    Too hot is a checked place whose bound lies above AIM times its limit, or that has no bound, and any
+    other place where the whole part's own solution does, with what refining typically adds (see learn).
+
+    What helps depends on the place. In a hollow it is a larger radius. Measured on an engine mount, the
+    stress went with the radius to the power of -0.2 to -0.4, much as handbooks have it for the fillet of a
+    stepped shaft. So the radius gets need^5 times as large, and at least 1.5 times. Anywhere else the wall is
+    too thin, and also in a hollow that is wide compared with it: 9.4 mm radius in a wall of 3.6 mm was the
+    worst place of a suspension upright, and there is no notch in that. The stress goes with 1/thickness in
+    tension and faster in bending. (Growing outward at a sharper hollow made things worse, because it
+    takes away from the radius.)
+
+    The side of a round hole is a hollow too, but no larger ball fits in there: filling until one does would
+    plug the hole. So the radius stays below 0.4 of the way across the opening, and where that leaves no
+    room for a quarter more, the wall gets thicker.
+
+    A place that was filled before and is still too hot gets both. It may be a hollow of the geometry
+    file, which nobody but the designer can fill.
+
+    before : the repairs that this part has already had."""
+    size, hot = model.mesh.size, telling(checked.checks)
+    adds = refining_adds(hot)
+    spots = [(k.x, max(k.upper/k.limit, AIM)) for k in checked.checks if k.limit and (k.upper > AIM*k.limit or k.growing and k.upper > 0.6*checked.peak)]
+    spots += [(x, adds*share) for x, _, share in hot_spots(part.nodes, checked, size, least=AIM/adds)]
+    if not spots:
+        return None
+    spots = sorted(spots, key=lambda s: -s[1])
+    P, need = np.array([x for x, _ in spots], float), np.array([share for _, share in spots])/AIM
+    X, F = part.vertices, part.triangles
+    tree = cKDTree(X[F].mean(axis=1))
+    near = [tree.query_ball_point(x, 0.5*size) or [tree.query(x)[1]] for x in P]
+    wall, across = (np.array([np.median(way[i]) for i in near]) for way in (straight_through(X, F), straight_through(X, F, air=True)))
+    wall = np.minimum(wall, 3*size)                                                # beyond that it is no wall
+    r = np.maximum(hollows(X, F, P, 0.7*size), 0.5*(wanted_gap(model.problem) or 0))
+    most = np.minimum(0.4*across, 4.5*size)
+    hollow = r < np.minimum.reduce([1.5*wall, 3*size*np.ones(len(P)), most/1.25])
+    radius = np.where(hollow, np.minimum(r*np.clip(need**5, 1.5, 3), most), 0)
+    filled = np.array([any(np.linalg.norm(q.places[q.radius > 0] - x, axis=1).min(initial=np.inf) < q.reach[0] for q in before) for x in P])
+    added = np.where(hollow & ~filled, 0, wall*np.maximum(need - 1, 0.03))
+    keep = []
+    for k in range(len(P)):                                                    # a hotter place of the same kind next to it covers this one
+        if all(hollow[i] != hollow[k] or np.linalg.norm(P[i] - P[k]) > size for i in keep):
+            keep.append(k)
+    return Repair(P[keep].round(3), radius[keep].round(3), added[keep].round(4), (1.5*size, 4.5*size))
 
 
 def taught(model, lessons):
@@ -284,12 +351,12 @@ def verdict(value, limit, met):
     return "met" if met else f"missed by {100*(value/limit - 1):.1f}%" if value > limit else "not bounded"
 
 
-def _row(number, model, design, part, checked, final=False):
-    """One line for the table of rounds."""
+def _row(number, model, design, part, checked, kept=""):
+    """One line for the table of rounds. kept: if this is the layout of an earlier round, what was added to it."""
     over, says = max([(max(value/limit - 1, 0.001), verdict(value, limit, met)) for _, value, limit, met in checked.limits if not met],
                      default=(0.0, "met"))
     mass = model.problem.objective == "mass"
-    return dict(round=number, final=final, iterations=len(design.history), design_mass=design.info["mass"], mass=part.mass, peak=checked.peak,
+    return dict(round=number, kept=kept, iterations=len(design.history), design_mass=design.info["mass"], mass=part.mass, peak=checked.peak,
                 ok=not over, over=over, verdict=says, objective=part.mass if mass else float(np.mean(list(checked.compliance.values()))),
                 worst=max(((n, v, l) for n, v, l, _ in checked.limits), key=lambda q: q[1]/q[2], default=None))
 
@@ -308,10 +375,10 @@ def run(source, out=None, preview=False, rounds=4, log=print):
         A coarse answer in a fraction of the time. Nothing about it is verified.
     rounds : int
         How many corrections may follow when the verifier finds a limit missed. The last two of them do not
-        optimize again, they only make the best part thicker and its inside corners rounder (see thicker).
+        optimize again, they only add material to the best part (see correct).
 
     A run that was interrupted goes on where it stopped when it is started again. If a round after the first one
-    breaks off, because its design is not connected for example, the best part so far is made thicker and delivered.
+    breaks off, because its design is not connected for example, the best part so far is strengthened and delivered.
     """
     from . import report                    # needed at the end, but read now: a long run must not trip over a newer file
     problem = load_problem(source)
@@ -362,7 +429,7 @@ def _run(problem, out, preview, rounds, say):
         m = taught(model, lessons)
         key, file = _key(m), out/"work"/f"result{k}.npz"
         if more:
-            key += f" thicker {more[0].info['volume']:.6g} rounder {more[2]:.4g} " + hashlib.sha256(more[0].nodal.tobytes()).hexdigest()[:8]
+            key += " stronger " + _variant(more[0])
         try:
             design, part, checked = _round(k, model, m, start, more, preview, file, key, say)
         except KNOWN as err:
@@ -371,14 +438,19 @@ def _run(problem, out, preview, rounds, say):
             say(f"round {k + 1} broke off: {err}")                      # the parts that are there already are worth more than an error
             notes.append(f"round {k + 1} broke off: {err}")
             histories.append([])
-            more = None if more or k == rounds else thicker(model, tries)
+            if k == rounds:
+                break
+            if more:                                                       # adding material went wrong, so another layout has to do it
+                (lessons, start), more = next_try(model, tries), None
+                continue
+            more = stronger(model, tries)
             if more:
                 continue
             break
         histories.append(design.history)
         if preview:
             break
-        tries.append(Try(design, part, checked, lessons, _row(k + 1, model, design, part, checked, final=bool(more))))
+        tries.append(Try(design, part, checked, lessons, _row(k + 1, model, design, part, checked, kept=more[1] if more else "")))
         say(f"round {k + 1}: {part.mass:.4g} g, " + "; ".join(f"{n} {v:.4g} of {l:.4g}{'' if ok else ', ' + verdict(v, l, ok)}" for n, v, l, ok in checked.limits))
         if tries[-1].row["ok"] or k == rounds:
             break
@@ -398,7 +470,7 @@ def _run(problem, out, preview, rounds, say):
 def _round(k, model, m, start, more, preview, file, key, say):
     """One round: a design, its part, and what the verifier says about it. What is in the results folder already is not done again.
 
-    m: the model as the optimizer should see it (taught). more: what thicker returned, if this round only makes the best part thicker."""
+    m: the model as the optimizer should see it (taught). more: what `stronger` returned, if this round only adds material to the best part."""
     problem = model.problem
     design, part, checked = store.load(file, key) or (None, None, None)
     if part is not None:
@@ -407,14 +479,13 @@ def _round(k, model, m, start, more, preview, file, key, say):
     else:
         if more:
             design = more[0]
-            say(f"round {k + 1}: keeping the best layout so far, with {100*more[1]:.1f}% more material in it, and at least "
-                f"{more[2]/2:.2g} mm radius in its inside corners")
+            say(f"round {k + 1}: keeping the best layout so far, with {more[1]}")
         else:
             say(f"round {k + 1}: optimizing" + (" again, with what the last part taught" if k else ""))
             design = optimize(m, start=start, beta_start=problem.settings.beta_max if k else 1.0, checkpoint=file.with_name(f"optimize{k}.npz"),
                               quick=preview, log=say)
             say(f"{design.reason}. Making the part")
-        part = make_part(model, design, gap=more and more[2])
+        part = make_part(model, design)
         say(f"part: {part.mass:.4g} g (design {design.info['mass']:.4g} g), {len(part.triangles)} triangles")
         store.save(file, key, (design, part, None))
     if checked is None and not preview:
@@ -456,6 +527,12 @@ def _key(model):
     """Which problem a saved round belongs to: the optimizer's, and what the later steps use."""
     p = model.problem
     return hashlib.sha256(repr((fingerprint(model), p.manufacturing, p.stress, model.zones, __version__)).encode()).hexdigest()[:16]
+
+
+def _variant(design):
+    """Which layout this is, and what was added to it."""
+    added = [a for q in design.repairs for a in (q.places, q.radius, q.added, np.array(q.reach))]
+    return hashlib.sha256(b"".join([design.nodal.tobytes(), f"{design.info['volume']:.6g}".encode()] + [a.tobytes() for a in added])).hexdigest()[:16]
 
 
 # ------------------------------------------------------------------------------ the output

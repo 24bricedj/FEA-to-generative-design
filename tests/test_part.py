@@ -4,6 +4,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from conftest import box_mesh, write_plate_step
+from scipy.spatial import cKDTree
 from test_design_field import design, hole, plate
 from test_optimize import model
 
@@ -11,10 +12,10 @@ from caldera.element import signed_volumes
 from caldera.loads import triangle_areas
 from caldera.mesh import MeshError, boundary_faces, shells
 from caldera.model import build_model
-from caldera.part import (PartError, adopt, beside, check_surface, even_and_fill, even_out, make_part, merge_close, read_stl, room, thin_walls, without_flat,
-                          write_stl)
+from caldera.part import (PartError, adopt, beside, check_surface, even_and_fill, even_out, fair, hollows, make_part, merge_close, read_stl, room,
+                          split_long, thin_walls, without_flat, write_stl)
 from caldera.problem import load_problem
-from caldera.surface import Field, design_field
+from caldera.surface import Field, Repair, design_field
 from caldera.geometry import load_geometry
 
 
@@ -170,6 +171,33 @@ def test_an_stl_from_elsewhere_is_recognised(drilled, tmp_path):
         assert np.isclose(q.checks["regions"][name], 1, atol=0.02)
 
 
+def test_a_part_with_good_triangles_is_judged_as_it_is(drilled, tmp_path):
+    """New triangles move the surface by some hundredths of a millimetre. In a small hollow that changed the stress by 4%."""
+    m, p = drilled
+    write_stl(tmp_path/"part.stl", p.vertices, p.triangles)
+    q = adopt(m, *read_stl(tmp_path/"part.stl"))
+    assert len(q.triangles) == len(p.triangles) and cKDTree(p.vertices).query(q.vertices)[0].max() < 1e-4
+
+
+def test_which_triangles_are_fit_for_the_verifier(drilled):
+    m, p = drilled
+    X, F, size = p.vertices, p.triangles, 0.5*m.mesh.size
+    assert fair(X, F, size)
+    assert not fair(X, F, size/3)                                   # too large: a curved patch over one would bend flat faces
+    assert not fair(X, F, 4*size)                                   # too small: the part would not fit into memory
+    assert not fair(X*[1, 1, 0.1], F, size)                         # needles
+
+
+def test_a_region_ends_where_the_problem_says(drilled, tmp_path):
+    """The tip is the middle third of an end face. Triangles of that face just outside the tip are not part of it."""
+    m, p = drilled
+    write_stl(tmp_path/"part.stl", p.vertices, p.triangles)
+    q = adopt(m, *read_stl(tmp_path/"part.stl"))
+    assert set(q.checks["regions"]) == {"wall", "tip"}
+    for name, share in q.checks["regions"].items():
+        assert np.isclose(share, 1, atol=2e-3), name
+
+
 def test_an_stl_of_another_part_is_refused(drilled):
     m, _ = drilled
     X, T = box_mesh((3, 3, 3), (10, 10, 10))
@@ -242,11 +270,53 @@ def test_a_wall_that_comes_out_too_thin_is_mended(web, monkeypatch):
     assert mended["volume"] < 1.01*first["volume"]                     # only the web has grown
 
 
-def test_wider_gaps_can_be_closed_than_the_file_asks_for():
-    """That rounds the inside corners: their radius is at least half of the width that is closed. A hole of 6 mm disappears with it."""
-    m = plate(manufacturing={"min_wall": 2.0, "min_gap": 1.0})
-    d = design(m, lambda x, y, z: hole(x, y, z, 3, (20, 12)))
-    assert [make_part(m, d, h=0.3, gap=g).checks["holes"] for g in (None, 8.0)] == [1, 0]
+def slotted(m):
+    """The plate with a slot of 8 mm x 20 mm, as a CAD program writes it: two triangles for each flat side, which runs smoothly into the round ends."""
+    import manifold3d as mf
+    ends = [mf.Manifold.cylinder(30, 4, 4, 96).rotate((-90, 0, 0)).translate((x, -5, 12)) for x in (14, 26)]
+    s = mf.Manifold.cube(tuple(np.ptp(m.nodes, axis=0))) - mf.Manifold.batch_hull(ends)
+    g = s.to_mesh64()
+    return np.asarray(g.vert_properties)[:, :3].copy(), np.asarray(g.tri_verts).astype(np.int64), s.volume()
+
+
+def test_a_ready_made_part_with_large_triangles_keeps_its_shape():
+    """The remesher draws a curved patch over every triangle, from the normals at its corners. On a large flat triangle beside a fillet
+    one of them is tilted, and an angle with fillets lost 0.8% of its volume."""
+    m = plate()
+    X, F, volume = slotted(m)
+    part = adopt(m, X, F)
+    assert np.isclose(part.checks["volume"], volume, rtol=5e-4) and part.checks["holes"] == 1
+    x, y, z = part.vertices.T
+    side = z[(np.abs(x - 20) < 5.5) & (np.abs(z - 12) < 6) & (np.abs(y - 2) < 1.9)]                  # the flat sides of the slot
+    assert len(side) > 20 and np.abs(np.abs(side - 12) - 4).max() < 0.03
+
+
+def test_long_edges_are_split_and_nothing_moves():
+    m = plate()
+    X, F, volume = slotted(m)
+    ref = np.arange(len(F))
+    P, G, new = split_long(X, F, ref, 1.5)
+    corners, edge = P[G], lambda q: np.linalg.norm(q - np.roll(q, 1, axis=1), axis=2)
+    assert edge(corners).max() <= 1.5 and np.array_equal(P[:len(X)], X) and check_surface(P, G)["watertight"]
+    assert np.isclose(np.einsum("ij,ij->", corners[:, 0], np.cross(corners[:, 1], corners[:, 2]))/6, volume, rtol=1e-12)
+    assert np.allclose(np.bincount(new, triangle_areas(P, G)), triangle_areas(X, F))              # every piece knows where it came from
+
+
+def test_a_repair_ends_up_in_the_part():
+    """A plate with a square hole whose corners have a radius of 1.5 mm or a little more. One of them is repaired: 4 mm there, and nothing changes anywhere else."""
+    m = plate(manufacturing={"min_wall": 2.0, "min_gap": 3.0})
+    d = design(m, lambda x, y, z: 0.5 + (np.maximum(np.abs(x - 20), np.abs(z - 12)) - 6)/8)
+    before = make_part(m, d, h=0.3)
+    X, thick = before.vertices, np.ptp(m.nodes[:, 1])
+    corner = X[np.linalg.norm(X - [25.5, thick/2, 17.5], axis=1).argmin()]
+    r = hollows(X, before.triangles, corner[None], 2.0)[0]
+    after = make_part(m, replace(d, repairs=[Repair(corner[None], np.array([4.0]), np.zeros(1), (3.0, 9.0))]), h=0.3)
+    filled = after.checks["volume"] - before.checks["volume"]
+    assert 1.5 < r < 3 and 0.7 < filled/((1 - np.pi/4)*(4**2 - r**2)*thick) < 1.5 and after.checks["holes"] == 1
+    assert 3.6 < hollows(after.vertices, after.triangles, corner[None], 2.0)[0] < 4.9
+    inner = after.vertices[(np.abs(after.vertices - m.nodes.max(axis=0)/2) < m.nodes.max(axis=0)/2 - 0.3).all(axis=1)]          # not on the plate's own surface
+    moved = np.abs(before.shape.field(inner)) > 0.15
+    assert moved.any() and (np.linalg.norm(inner[moved] - corner, axis=1) < 6).all()
 
 
 def test_a_failed_attempt_at_mending_does_not_cost_the_part(web, monkeypatch):
@@ -287,8 +357,8 @@ def test_a_sharp_edge_is_not_a_thin_wall():
 def solid(m, size=0.4):
     """Even triangles on a shape made with manifold3d."""
     g = m.to_mesh64()
-    X, F, _ = even_out(np.asarray(g.vert_properties)[:, :3].copy(), np.asarray(g.tri_verts).astype(np.int64),
-                       np.ones(m.num_tri(), np.int64), size, 0.01)
+    X, F, _ = even_out(*split_long(np.asarray(g.vert_properties)[:, :3].copy(), np.asarray(g.tri_verts).astype(np.int64),
+                                   np.ones(m.num_tri(), np.int64), 2*size), size, 0.01)
     return X, F
 
 
@@ -364,6 +434,18 @@ def test_without_a_minimum_the_search_for_thin_walls_stays_small(monkeypatch):
     assert c["thinnest_wall"] is None and c["narrowest_gap"] is None and len(seen) <= 2          # at most one look for walls and one for gaps
     seen.clear()
     assert np.isclose(check_surface(X, F)["thinnest_wall"], 3, atol=0.05) and max(seen) <= 4.0   # a tenth of the part
+
+
+def test_the_radius_of_a_hollow_is_measured():
+    """A block with a round hole through it, a round groove along one edge, and a ball that sits on top. Only what curves inward counts, and at a
+    saddle such as the foot of the ball the sharper direction does."""
+    import manifold3d as mf
+    block = mf.Manifold.cube((20, 20, 8)) - mf.Manifold.cylinder(20, 3, 3, 128).translate((10, 10, -5))
+    block -= mf.Manifold.cylinder(30, 5, 5, 160).rotate((90, 0, 0)).translate((0, 25, 8))
+    X, F = solid(block + mf.Manifold.sphere(4, 160).translate((16, 16, 8)), 0.5)
+    s = 5*np.sqrt(0.5)
+    r = hollows(X, F, np.array([[13, 10, 4], [s, 10, 8 - s], [10, 3, 8], [16, 16, 12], [20, 10, 4.0]]), 1.5)
+    assert np.allclose(r[:2], [3, 5], rtol=0.03) and (r[2:] > 60).all()        # hole, groove; flat, ball, flat
 
 
 def test_the_narrowest_gap_is_measured_too():

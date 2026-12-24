@@ -12,7 +12,7 @@ from test_optimize import model
 from caldera import pipeline
 from caldera.optimize import optimize
 from caldera.part import PartError
-from caldera.pipeline import AIM, ROUNDER, SPARE, Lessons, Try, better, correct, hot_spots, learn, next_try, printable, run, taught, thicker
+from caldera.pipeline import AIM, SPARE, Lessons, Try, better, correct, hot_spots, learn, next_try, printable, repair, run, stronger, taught
 from caldera.problem import ProblemError
 from caldera.verify import Check
 
@@ -51,8 +51,8 @@ def plate_with_a_hole(m, **k):
 
 
 def test_a_round_that_breaks_off_does_not_cost_the_ones_before_it(tmp_path, monkeypatch):
-    """The second design falls into two pieces, so no part can be made from it. The first part missed its limit by a few percent, but it is a part. It is
-    made thicker instead, and the report says what happened."""
+    """The second design falls into two pieces, so no part can be made from it. The first part missed its limit, but it is a part. It gets more
+    material where it was too hot instead, and the report says what happened."""
     real, calls = pipeline.make_part, []
 
     def second_fails(*a, **k):
@@ -63,10 +63,26 @@ def test_a_round_that_breaks_off_does_not_cost_the_ones_before_it(tmp_path, monk
 
     monkeypatch.setattr("caldera.pipeline.optimize", plate_with_a_hole)
     monkeypatch.setattr("caldera.pipeline.make_part", second_fails)
-    r = run(write_problem(tmp_path, constraints={"max_stress": 11.2}), tmp_path/"out", rounds=3, log=quiet)
-    assert [t["round"] for t in r.rounds] == [1, 3] and r.rounds[1]["final"] and not r.rounds[0]["ok"] and r.ok
+    r = run(write_problem(tmp_path, constraints={"max_stress": 10.8}), tmp_path/"out", rounds=3, log=quiet)
+    assert [t["round"] for t in r.rounds] == [1, 3] and r.rounds[1]["kept"] and not r.rounds[0]["ok"] and r.ok
     assert r.part.mass > r.rounds[0]["mass"] and any("round 2 broke off: the design is not connected" in n for n in r.notes)
     assert (tmp_path/"out"/"part.stl").exists()
+
+
+def test_a_repair_that_breaks_off_goes_back_to_the_optimizer(tmp_path, monkeypatch):
+    real, calls = pipeline.make_part, []
+
+    def repairs_fail(m, d, **k):
+        calls.append(len(d.repairs))
+        if d.repairs:
+            raise PartError("the repaired surface crosses itself")
+        return real(m, d, **k)
+
+    monkeypatch.setattr("caldera.pipeline.optimize", plate_with_a_hole)
+    monkeypatch.setattr("caldera.pipeline.make_part", repairs_fail)
+    r = run(write_problem(tmp_path, constraints={"max_stress": 11.2}), tmp_path/"out", rounds=2, log=quiet)
+    assert calls == [0, 1, 0] and [t["round"] for t in r.rounds] == [1, 3] and not any(t["kept"] for t in r.rounds)
+    assert any("round 2 broke off: the repaired surface crosses itself" in n for n in r.notes)
 
 
 def test_a_first_round_that_breaks_off_is_an_error(tmp_path, monkeypatch):
@@ -175,41 +191,139 @@ def test_a_round_starts_from_the_last_design_and_knows_more(designed):
     assert start is d.rho and lessons.kappa.max() > t.lessons.kappa.max()
 
 
-def test_the_last_rounds_make_the_best_part_thicker(designed):
-    """Another optimization would move material, and every new corner is a new risk. So the best design
-    keeps its layout and gets more material, according to what its part missed."""
+def bracket():
+    """An angle of 6 mm thick legs, 20 mm wide, with a radius of 2 mm in its inside corner at (6, y, 6)."""
+    import manifold3d as mf
+    from test_part import solid
+    corner = mf.Manifold.cube((2, 20, 2)).translate((6, 0, 6)) - mf.Manifold.cylinder(20, 2, 2, 64).rotate((-90, 0, 0)).translate((8, 0, 8))
+    X, F = solid(mf.Manifold.cube((40, 20, 6)) + mf.Manifold.cube((6, 20, 40)) + corner, 0.6)
+    return SimpleNamespace(vertices=X, triangles=F, nodes=X, mass=1.0, checks={"volume": 1.0})
+
+
+CORNER, LEG = [6.59, 10, 6.59], [26, 9, 6.0]             # in the hollow, and on the flat side of a leg
+COARSE = SimpleNamespace(mesh=SimpleNamespace(size=2.5), problem=SimpleNamespace(manufacturing=SimpleNamespace(min_wall=None, min_gap=None)))
+
+
+def verified(part, checks, stress=0.0, limit=14.0, met=False):
+    top = max([k.upper for k in checks], default=1.0)
+    return SimpleNamespace(peak=top, checks=checks, limits=[("max_stress (MPa)", top, limit, met)], compliance={}, displacement=[],
+                           stress={"down": np.full(len(part.nodes), stress)}, allowed=np.full(len(part.nodes), limit))
+
+
+def test_a_hot_hollow_gets_rounder_and_a_hot_wall_thicker():
+    m, part = COARSE, bracket()
+    need = np.array([1.10, 1.02])/AIM
+    q = repair(m, part, verified(part, [check(CORNER, 1.10*14), check(LEG, 1.02*14)]))
+    assert np.allclose(q.places, [CORNER, LEG]) and q.reach == (3.75, 11.25)
+    assert np.allclose(q.radius, [2*need[0]**5, 0], rtol=0.08) and np.allclose(q.added, [0, 6*(need[1] - 1)], rtol=0.01)
+
+
+def test_a_hollow_that_hardly_misses_still_gets_a_radius_that_makes_a_difference():
+    """1.3 times the radius lowered some peaks by 7% and others by 1%. Half as much again costs a tenth of a gram and lowers all of them."""
+    m, part = COARSE, bracket()
+    for miss, factor in (0.98, 1.5), (1.0, 1.5), (1.6, 3.0):
+        q = repair(m, part, verified(part, [check(CORNER, miss*14)]))
+        assert np.isclose(q.radius[0], 2*factor, rtol=0.08) and q.added[0] == 0
+
+
+def test_a_hole_is_not_plugged():
+    """The side of a round hole is a hollow too, but no larger ball fits into the hole: filling it until one does would close it. So the wall
+    beside it gets thicker. In a wider opening the radius can grow, but only as far as there is room."""
+    import manifold3d as mf
+    from test_part import solid
+    for slot, radius in (0, 0), (5, 0.4*11), (20, 4.5):                        # mm between the two half circles of radius 3
+        hole = mf.Manifold.batch_hull([mf.Manifold.cylinder(30, 3, 3, 64).translate((x, 10, -5)) for x in (15, 15 + slot)])
+        X, F = solid(mf.Manifold.cube((60, 20, 6)) - hole, 0.8)
+        part = SimpleNamespace(vertices=X, triangles=F, nodes=X)
+        q = repair(COARSE, part, verified(part, [check([12, 10, 3], 1.0*14)]))
+        assert np.isclose(q.radius[0], radius if radius >= 4.5*0.95 else 0, atol=0.15) and (q.added[0] > 0) == (q.radius[0] == 0)
+
+
+def test_places_that_only_the_whole_part_shows_are_repaired_too():
+    """The verifier looks closely where the peak could be. Repairing only that place would make the next one the peak. What refining added at the
+    checked places, 10% here, is added at the others."""
+    m, part = COARSE, bracket()
+    v = verified(part, [replace(check(CORNER, 1.05*14), levels=[1.05*14/1.10, 14, 14.5])], met=False)
+    leg = np.linalg.norm(part.nodes - LEG, axis=1) < 0.5
+    for share, found in (0.90, 2), (0.86, 1):                                  # times 1.10: 0.99 and 0.95 of the limit, and it aims for 0.97
+        v.stress = {"down": np.where(leg, share*14, 0.0)}
+        assert len(repair(m, part, v).places) == found
+    v.checks = [check(CORNER, 0.9*14)]
+    v.stress = {"down": np.zeros(len(part.nodes))}
+    assert repair(m, part, v) is None                                          # nothing is too hot
+
+
+def test_a_place_that_is_still_too_hot_after_filling_gets_thicker_as_well():
+    """If the hollow is a wall of the geometry file it cannot be filled. Or the member is simply too thin."""
+    m, part = COARSE, bracket()
+    v = verified(part, [check(CORNER, 1.05*14)])
+    first = repair(m, part, v)
+    again = repair(m, part, v, before=[first])
+    assert first.added[0] == 0 and again.added[0] > 0.05*6 and again.radius[0] > 0
+
+
+def test_a_place_without_a_bound_is_repaired_although_it_is_below_the_limit():
+    m, part = COARSE, bracket()
+    q = repair(m, part, verified(part, [replace(check(CORNER, 0.8*14), growing=True)]))
+    assert len(q.places) == 1 and q.radius[0] > 2.7
+
+
+def strained(design, peak=None, moved=None, lessons=None):
+    """A round whose part misses the stress limit at the corner of a bracket (peak), a limit of 1 mm on its movement (moved), or both."""
+    part = bracket()
+    v = verified(part, [check(CORNER, peak)] if peak else [])
+    v.limits = [("max_stress (MPa)", peak or 1.0, 14.0, not peak), ("max_displacement tip (mm)", moved or 0.5, 1.0, not moved)]
+    over = max([0.001] + [value/limit - 1 for _, value, limit, met in v.limits if not met])
+    return Try(design, part, v, lessons, dict(ok=False, over=over))
+
+
+def test_a_part_that_is_too_hot_gets_material_at_the_hot_places_only(designed):
+    """Another optimization would move material, and every new corner is a new risk. So the best design keeps its layout."""
     m, d = designed
     other = replace(d, nodal=1.01*d.nodal)
-    free = lambda q: q.info["volume"] - m.V[m.keep].sum()
-    new, share, gap = thicker(m, [tried(d, 16.3), tried(other, 14.1), tried(d, 15.0)])
-    assert np.isclose(gap, ROUNDER*m.mesh.size)                           # and rounder inside corners (this problem asks for no gap)
-    assert np.array_equal(new.nodal, other.nodal) and new.history == [] and np.isclose(free(new), (1 + share)*free(other))
-    assert np.isclose(share, (14.1/14/AIM - 1)/1.25) and np.isclose(new.info["mass"]/new.info["volume"], d.info["mass"]/d.info["volume"])
-    # that was not enough, so the next one starts from the thickest variant of the same layout, even if the first was luckier
-    again, share, _ = thicker(m, [tried(other, 14.1), tried(new, 14.3)])
-    assert np.isclose(free(again), (1 + share)*free(new)) and np.isclose(share, (14.3/14/AIM - 1)/1.25)
+    new, did = stronger(m, [strained(d, 16.3), strained(other, 14.1), strained(d, 15.0)])
+    assert np.array_equal(new.nodal, other.nodal) and new.history == [] and new.info["volume"] == other.info["volume"]
+    assert len(new.repairs) == 1 and new.repairs[0].radius[0] > 2.7 and "1 place" in did
+    # that was not enough, so the next one starts from the repaired part of the same layout, even if the first was luckier
+    again, _ = stronger(m, [strained(other, 14.1), strained(new, 14.3)])
+    assert again.repairs[0] is new.repairs[0] and len(again.repairs) == 2
 
 
-def test_thicker_means_thicker_even_if_only_a_bound_is_missing(designed):
-    """The peak is below the limit, but at one place it is not bounded: that counts as missed too."""
+def test_a_part_that_moves_too_much_gets_thicker_everywhere(designed):
+    """Where a part bends is no single place. In a member with the cross-section A stiffness goes with A in tension and with A^2 in bending."""
     m, d = designed
-    new, share, _ = thicker(m, [tried(d, 13.0)])
-    assert share > 0.02 and new.info["volume"] > d.info["volume"]
+    free = lambda q: q.info["volume"] - m.V[m.keep].sum()
+    new, did = stronger(m, [strained(d, moved=1.05)])
+    assert np.isclose(free(new), (1 + (1.05/AIM - 1)/1.25)*free(d)) and new.repairs == [] and "everywhere" in did
+    assert np.isclose(new.info["mass"]/new.info["volume"], d.info["mass"]/d.info["volume"])
+    both, did = stronger(m, [strained(d, 15.0, moved=1.05)])
+    assert np.isclose(free(both), free(new)) and len(both.repairs) == 1 and "everywhere" in did and "1 place" in did
 
 
-def test_a_thicker_part_stays_within_the_material_that_is_allowed(designed):
+def test_a_stronger_part_stays_within_the_material_that_is_allowed(designed):
     m, d = designed
     most = 1.01*d.info["volume"]
     m = replace(m, problem=replace(m.problem, constraints=replace(m.problem.constraints, max_volume=most)))
-    new, share, _ = thicker(m, [tried(d, 16.0)])
-    assert np.isclose(new.info["volume"], most) and 0 < share < 0.1
-    assert thicker(m, [tried(new, 16.0)]) is None                         # nothing left to add
+    t = strained(d, moved=1.3)
+    t.part.checks["volume"] = d.info["volume"]
+    new, _ = stronger(m, [t])
+    assert np.isclose(new.info["volume"], most)
+    t = strained(new, moved=1.3)
+    t.part.checks["volume"] = most
+    assert stronger(m, [t]) is None                                            # nothing left to add
+    t = strained(new, 16.0)
+    t.part.checks["volume"] = most
+    assert stronger(m, [t]) is None                                            # not even at single places
 
 
-def test_only_the_last_two_rounds_add_material(designed):
+def test_a_small_miss_is_repaired_and_a_large_one_optimized_again(designed):
+    """The optimizer can use what a round has taught to find a better layout, so it gets three rounds for that. But when the stress is less than 10%
+    too high, a tenth of a gram at the right places cures it, in a few minutes. The last two rounds always keep the layout."""
     m, d = designed
-    t = tried(d, 16.0, Lessons.none(m))
-    assert [correct(m, [t], left)[2] is not None for left in (4, 3, 2, 1)] == [False, False, True, True]
+    kept = lambda t, left: correct(m, [t], left)[2] is not None
+    assert [kept(strained(d, 1.3*14, lessons=Lessons.none(m)), left) for left in (4, 3, 2, 1)] == [False, False, True, True]
+    assert [kept(strained(d, 1.08*14, lessons=Lessons.none(m)), left) for left in (4, 3, 2, 1)] == [True]*4
+    assert not kept(strained(d, moved=1.05, lessons=Lessons.none(m)), 3)       # one more optimization meets this one exactly
 
 
 def test_a_miss_that_more_material_cannot_cure_goes_back_to_the_optimizer(designed):
@@ -218,12 +332,13 @@ def test_a_miss_that_more_material_cannot_cure_goes_back_to_the_optimizer(design
     m, d = designed
     m, d = replace(m, problem=replace(m.problem, constraints=replace(m.problem.constraints, max_overhang=1.0))), replace(d, info={**d.info, "overhang": 1.0})
     for name in ("max_mass (g)", "max_overhang (mm²)"):
-        t = tried(d, 16.0, Lessons.none(m))
+        t = strained(d, 16.0, lessons=Lessons.none(m))
         t.checked.limits.append((name, 1.1, 1.0, False))
         lessons, start, more = correct(m, [t], left=1)
         assert more is None and start is d.rho
-    full = replace(m, problem=replace(m.problem, constraints=replace(m.problem.constraints, max_volume=d.info["volume"])))
-    lessons, start, more = correct(full, [tried(d, 16.0, Lessons.none(m))], left=1)
+    full, t = replace(m, problem=replace(m.problem, constraints=replace(m.problem.constraints, max_volume=d.info["volume"]))), strained(d, 16.0, lessons=Lessons.none(m))
+    t.part.checks["volume"] = d.info["volume"]
+    lessons, start, more = correct(full, [t], left=1)
     assert more is None and start is d.rho
 
 

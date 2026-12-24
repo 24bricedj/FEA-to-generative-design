@@ -52,7 +52,7 @@ class Part:
     notes: list = field(default_factory=list)
 
 
-def make_part(model, design, h=None, size=None, gap=None):
+def make_part(model, design, h=None, size=None):
     """Optimized density -> finished part.
 
     Parameters
@@ -61,13 +61,11 @@ def make_part(model, design, h=None, size=None, gap=None):
         Grid step of the clean solid, see surface.cell_size.
     size : float, optional
         Edge length of the triangles in mm. Default: half an element, or the thinnest wall.
-    gap : float, optional
-        Close wider gaps than min_gap asks for, which rounds the inside corners (surface.design_field).
     """
     t = model.problem.manufacturing.min_wall
     size = size or min(0.5*model.mesh.size, t or np.inf)
     nodes, faces, regions = outer_surface(model, size)
-    shape = design_field(replace(model, regions=regions), design, h, spare=SPARE*size, skin=(nodes, faces), gap=gap)
+    shape = design_field(replace(model, regions=regions), design, h, spare=SPARE*size, skin=(nodes, faces))
     mark, names = mark_regions(faces, regions)
     best, least, more = None, np.inf, 0.0
     for turn in range(TURNS):
@@ -97,11 +95,20 @@ def make_part(model, design, h=None, size=None, gap=None):
 def adopt(model, X, F, size=None, tol=0.3):
     """A part that was made elsewhere, given by its triangles, made ready for the verifier.
 
+    Triangles that are fit for it stay as they are (see fair). Drawing the surface again would move it by some
+    hundredths of a millimetre, and in a small hollow that changed the stress by 4%.
+
     Supports and loads are found by place: a triangle belongs to a region if it lies within
-    `tol` mm of it and faces the same way."""
+    `tol` mm of it and faces the same way, unless the surface next to the region is nearer."""
     size = size or min(0.5*model.mesh.size, model.problem.manufacturing.min_wall or np.inf)
     nodes, faces, regions = outer_surface(model, size)
-    member = np.stack([beside(X, F, nodes, r.faces, tol) for r in regions.values()], axis=1)
+    as_it_is = fair(X, F, size)
+    if not as_it_is:
+        X, F, _ = split_long(X, F, np.zeros(len(F)), 2*size)                   # CAD programs draw a flat face with two triangles
+    member = np.zeros((len(F), len(regions)), bool)
+    for k, on in enumerate(membership(faces, regions).T):
+        far = along(X, F, nodes, faces[on], tol)
+        member[:, k] = np.isfinite(far) & (far <= (np.inf if on.all() else along(X, F, nodes, faces[~on], tol)))
     area, notes = triangle_areas(X, F), []
     for (name, r), on in zip(regions.items(), member.T):
         share = area[on].sum()/r.area(nodes)
@@ -110,13 +117,13 @@ def adopt(model, X, F, size=None, tol=0.3):
                             f"{Path(model.problem.geometry.file).name}, and in mm?")
     combo, names = _number(member, list(regions))
     ref = np.where((combo > 2) | beside(X, F, nodes, faces, tol), combo, 1)
-    return _finish(model, X, F, ref, names, (nodes, faces, regions), size, notes)
+    return _finish(model, X, F, ref, names, (nodes, faces, regions), size, notes, as_it_is=as_it_is)
 
 
-def _finish(model, X, F, ref, names, space, size, notes, shape=None):
+def _finish(model, X, F, ref, names, space, size, notes, shape=None, as_it_is=False):
     """Even triangles, elements, regions and checks for a closed surface whose triangles are marked."""
     (nodes, faces, regions), t = space, model.problem.manufacturing.min_wall
-    X, F, ref, P, tets, tri, tri_ref = even_and_fill(X, F, ref, size)
+    X, F, ref, P, tets, tri, tri_ref = even_and_fill(X, F, ref, size, as_it_is)
     found, left = {}, {}
     for name, r in regions.items():
         mine = tri[np.isin(tri_ref, [k for k, s in names.items() if name in s])]
@@ -167,13 +174,18 @@ def thin_cad_wall(model):
     return (float(thick.min()), X[F[i[thick.argmin()]]].mean(axis=0)) if len(i) else None
 
 
-def mark_regions(faces, regions):
-    """One number per boundary triangle of the design space, see _number."""
+def membership(faces, regions):
+    """Which boundary triangle of the design space belongs to which region: an array (triangles, regions)."""
     row = {tuple(f): i for i, f in enumerate(np.sort(faces, axis=1).tolist())}
     member = np.zeros((len(faces), len(regions)), bool)
     for k, r in enumerate(regions.values()):
         member[[row[tuple(f)] for f in np.sort(r.faces, axis=1).tolist()], k] = True
-    return _number(member, list(regions))
+    return member
+
+
+def mark_regions(faces, regions):
+    """One number per boundary triangle of the design space, see _number."""
+    return _number(membership(faces, regions), list(regions))
 
 
 def _number(member, regions):
@@ -353,6 +365,32 @@ def without_flat(X, F, ref, tol):
     return X, F, ref
 
 
+def split_long(X, F, ref, most):
+    """Split triangles until no edge is longer than `most`. Nothing moves, and the pieces keep the mark (ref) of their triangle.
+
+    In every round each triangle is cut through the middle of its longest edge, if that is too long for it or for the
+    triangle on the other side. A corner that then sits in the middle of a neighbour's edge makes that one split as well."""
+    X, F, ref = X.copy(), F.copy(), ref.copy()
+    while True:
+        ends = np.sort(np.stack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]], axis=1), axis=2)                      # (triangles, 3 edges, 2)
+        length = np.linalg.norm(X[ends[..., 0]] - X[ends[..., 1]], axis=2)
+        code = ends[..., 0]*len(X) + ends[..., 1]
+        longest = code[np.arange(len(F)), length.argmax(axis=1)]
+        cut = np.unique(longest[length.max(axis=1) > most])
+        if len(cut) == 0:
+            return X, np.ascontiguousarray(F), ref
+        X, n = np.vstack([X, 0.5*(X[cut//len(X)] + X[cut % len(X)])]), len(X)
+        for k in range(3):                                                     # a triangle can have up to three of these edges
+            a, b, c = F[:, 0], F[:, 1], F[:, 2]
+            code = np.minimum(a, b)*n + np.maximum(a, b)
+            at = np.minimum(np.searchsorted(cut, code), len(cut) - 1)
+            hit = (cut[at] == code) & (np.maximum(a, b) < n)
+            middle = n + at[hit]
+            new = np.stack([middle, b[hit], c[hit]], axis=1)
+            F[hit, 1] = middle
+            F, ref = np.vstack([F, new])[:, [1, 2, 0]], np.concatenate([ref, ref[hit]])
+
+
 def even_out(X, F, ref, size, tol):
     """Replace the triangles by even ones with edges of about `size`, nowhere farther than
     `tol` from the smooth surface through the old ones. Sharp edges stay sharp, borders
@@ -368,17 +406,24 @@ def even_out(X, F, ref, size, tol):
     return np.asarray(m.get_vertices(), float), np.asarray(F).astype(np.int64), np.asarray(ref).astype(np.int64)
 
 
-def even_and_fill(X, F, ref, size):
+def fair(X, F, size):
+    """Are these triangles fit for the verifier as they are: about the right size, and no needles? What make_part returns always is."""
+    edge = np.linalg.norm(X[F] - X[np.roll(F, 1, axis=1)], axis=2)
+    quality = 4*np.sqrt(3)*triangle_areas(X, F)/np.maximum((edge**2).sum(axis=1), 1e-300)                  # 1: all sides equal, 0: no area
+    return edge.max() <= 2*size and np.median(edge) >= 0.3*size and np.quantile(quality, 0.001) >= 0.3
+
+
+def even_and_fill(X, F, ref, size, as_it_is=False):
     """even_out, then fill the result with tets. Now and then moving the corners of triangles by
     a few hundredths of a millimetre makes the surface cross itself where it is strongly
-    curved. TetGen notices, and a finer surface cures it.
+    curved. TetGen notices, and a finer surface cures it. With `as_it_is` the given triangles come first.
 
     MMG makes no edges below 0.3 triangle sizes, but it leaves short ones between corners that it has to keep, such as the two
     ends of a tiny jog in a sharp edge. The needles there would get tens of thousands of tiny elements, so they are merged."""
     X, F, ref = without_flat(*merge_close(X, F, ref, 1e-5*size), 1e-5*size)
-    for finer in (1.0, 0.8, 0.64, 0.5):
-        off = FLAT*finer*size                                                      # how far the surface may move
-        X2, F2, ref2 = even_out(X, F, ref, finer*size, tol=off)
+    for finer in (*([None] if as_it_is else []), 1.0, 0.8, 0.64, 0.5):
+        off = FLAT*(finer or 1)*size                                               # how far the surface may move
+        X2, F2, ref2 = even_out(X, F, ref, finer*size, tol=off) if finer else (X, F, ref)
         X2, F2, ref2 = without_flat(*merge_close(X2, F2, ref2, off, fold=False), 1e-3*size)
         try:
             return X2, F2, ref2, *fill_surface(X2, F2, size, ref2)
@@ -435,9 +480,14 @@ def check_surface(X, F, min_wall=None, own=None, min_gap=None):
 def beside(X, F, nodes, faces, tol):
     """Which triangles run along the surface of the design space (nodes, faces): at most `tol` mm
     away from it, and facing the same way."""
+    return np.isfinite(along(X, F, nodes, faces, tol))
+
+
+def along(X, F, nodes, faces, tol):
+    """How far from the surface (nodes, faces) each triangle runs along it: inf if that is more than `tol` mm, or if it faces another way."""
     space = Patch(nodes[faces])
     far, _, which = space.closest(X[F].mean(axis=1), within=tol)
-    return np.isfinite(far) & (np.einsum("ij,ij->i", triangle_normals(X, F), space.normal[which]) > np.sqrt(0.5))
+    return np.where(np.einsum("ij,ij->i", triangle_normals(X, F), space.normal[which]) > np.sqrt(0.5), far, np.inf)
 
 
 def genus(F, label=None):
@@ -502,6 +552,33 @@ def room(P, X, F, most, least=None):
             step *= 0.25
         centres[n], radii[n], out[i] = c, r, min(2*r, most)
         smallest = min(smallest, out[i])
+    return out
+
+
+def hollows(X, F, P, r):
+    """Radius in mm of the hollow at each of the points P on the surface, inf where it is flat or bulges out.
+
+    Seen along its outward normal w, a smooth surface near a point is w = (a u^2 + 2 b u v + c v^2)/2 + d u + e v + f.
+    The six numbers are fitted to the corners of the triangles within r mm. The larger eigenvalue of
+    [[a, b], [b, c]] is how fast the surface turns upward in its sharpest direction: one over the radius.
+
+    A circle of radius R rises faster than that parabola, by an eighth at 0.7 R. But w = s^2/(2R) holds on all of it
+    if s is the straight distance from the point, not its projection. So u and v are stretched to that length."""
+    mid, n, out = X[F].mean(axis=1), triangle_normals(X, F), np.full(len(P), np.inf)
+    tree = cKDTree(mid)
+    for k, i in enumerate(tree.query(P)[1]):
+        near = np.array(tree.query_ball_point(mid[i], r))
+        near = near[n[near] @ n[i] > 0.3]                                      # not the other side of a thin wall
+        up = n[near[np.linalg.norm(mid[near] - mid[i], axis=1) < 0.5*r]].sum(axis=0)
+        up /= np.linalg.norm(up)
+        side = np.linalg.svd(up[None])[2][1:]                                  # two directions along the surface
+        q = X[np.unique(F[near])] - mid[i]
+        (u, v), w = side @ q.T, q @ up
+        u, v = np.array([u, v])*np.linalg.norm(q, axis=1)/np.maximum(np.hypot(u, v), 1e-9)
+        fit = np.linalg.lstsq(np.stack([u*u/2, u*v, v*v/2, u, v, np.ones(len(u))], axis=1), w, rcond=None)[0]
+        bend = np.linalg.eigvalsh([[fit[0], fit[1]], [fit[1], fit[2]]])[-1]
+        if len(u) >= 6 and bend > 0:
+            out[k] = 1/bend
     return out
 
 

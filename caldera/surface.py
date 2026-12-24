@@ -140,6 +140,50 @@ def close_gaps(phi, h, r):
     return np.minimum(phi, closed + 0.1*h)
 
 
+@dataclass
+class Repair:
+    """More material at single places of a layout that stays as it is otherwise (pipeline.repair finds them)."""
+    places: np.ndarray            # (k, 3) points on the surface
+    radius: np.ndarray            # (k,) mm: the hollow there is filled until it is this round. 0: it is left alone
+    added: np.ndarray             # (k,) mm by which the surface moves outward there
+    reach: tuple                  # mm from a place: all of it up to the first, nothing beyond the second
+
+
+def reinforce(phi, h, origin, repair):
+    """Give the hollows at single places a larger radius, and the walls at others more thickness.
+
+    The stress in a hollow depends on its radius more than on anything else nearby. Closing with a ball of
+    radius R (close_gaps) fills it until that ball fits. Doing that everywhere costs weight in every corner of
+    a part: 24 g of 407 on a suspension upright with five hot places. Around the places alone it cost 1 g.
+
+    Both changes fade out over some distance, because a step would be the next notch."""
+    lo, shape = np.asarray(origin), phi.shape
+    near, far = repair.reach
+
+    def around(chosen, most):
+        """most[k] at the place k, 0 far from all of them, and smooth in between."""
+        out, cells = np.zeros(shape, np.float32), int(far/h) + 1
+        for x, top in zip(repair.places[chosen], most):
+            at = np.round((x - lo)/h).astype(int)
+            box = tuple(slice(min(max(a - cells, 0), n), max(min(a + cells + 1, n), 0)) for a, n in zip(at, shape))
+            sides = np.meshgrid(*((lo[k] + h*np.arange(q.start, q.stop) - x[k])**2 for k, q in enumerate(box)), indexing="ij", sparse=True)
+            t = np.clip((far - np.sqrt(sum(sides)))/(far - near), 0, 1)
+            out[box] = np.maximum(out[box], top*t*t*(3 - 2*t))                   # no kink at either end
+        return out
+
+    thick = repair.added > 0
+    if thick.any():
+        phi = phi - around(thick, repair.added[thick])
+    out = phi.copy()
+    steps = np.where(repair.radius > 0, np.ceil(4*np.log2(np.maximum(repair.radius, 1e-3))), -np.inf)          # a fourth of an octave each
+    for step in np.unique(steps[np.isfinite(steps)]):
+        r, share = 2**(step/4), around(steps == step, np.ones((steps == step).sum()))
+        for box, core, mine in boxes_around(share > 0, int(np.ceil(2*r/h)) + 5):
+            filled = close_gaps(phi[box], h, r)[core] - phi[box][core]           # never above 0
+            out[box][core] = np.where(mine, np.minimum(out[box][core], phi[box][core] + share[box][core]*filled), out[box][core])
+    return out
+
+
 # ------------------------------------------------------------------------ thin walls
 @dataclass
 class Walls:
@@ -465,8 +509,8 @@ def _groups(selector):
     return _groups(a) if kind == "all_of" else {a} if kind == "group" else set()
 
 
-def design_field(model, design, h=None, spare=0.0, skin=None, gap=None):
-    """Turn an optimized density into one clean solid.
+def design_field(model, design, h=None, spare=0.0, skin=None):
+    """Turn an optimized density into one clean solid, and add its repairs, if it has any.
 
     Parameters
     ----------
@@ -476,12 +520,9 @@ def design_field(model, design, h=None, spare=0.0, skin=None, gap=None):
         mm added to min_wall and min_gap, for what the triangles of the finished part cut off.
     skin : (nodes, triangles), optional
         The surface of the design space, if there is a better one than that of the mesh.
-    gap : float, optional
-        Close holes and gaps narrower than this, instead of min_gap. Inside corners get at
-        least half of it as their radius.
     """
     mesh, man, notes = model.mesh, model.problem.manufacturing, []
-    t, gap = man.min_wall, gap or man.min_gap or (2*man.min_wall if man.min_wall else mesh.size)
+    t, gap = man.min_wall, man.min_gap or (2*man.min_wall if man.min_wall else mesh.size)
     h = h or cell_size(mesh, t)
     if t and h > 0.4*t:
         notes.append(f"the part is large compared with min_wall = {t:g} mm: walls are found on a grid of {h:.2g} mm, so "
@@ -521,6 +562,10 @@ def design_field(model, design, h=None, spare=0.0, skin=None, gap=None):
     gap += spare                                      # the triangles also cut the corners inside a gap
     phi = close_gaps(phi, h, gap/2)
     count("gaps closed")
+    for repair in design.repairs:                     # one after the other: the second was measured on what the first had made
+        phi = reinforce(phi, h, lo, repair)
+    if design.repairs:
+        count("hot places")
     phi = _one_solid(phi, inside, nearest, h, zone, notes)
     envelope = None
     if t:

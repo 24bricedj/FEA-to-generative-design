@@ -8,13 +8,13 @@ from caldera.report import _history
 
 def test_the_table_of_rounds_says_what_the_last_round_did():
     step = dict(mass=1.0, violation=0.0, objective=1.0)
-    row = dict(round=1, iterations=2, design_mass=1.0, mass=1.0, peak=1.0, ok=False, verdict="missed by 10.0%", worst=None, final=False)
+    row = dict(round=1, iterations=2, design_mass=1.0, mass=1.0, peak=1.0, ok=False, verdict="missed by 10.0%", worst=None, kept="")
     r = SimpleNamespace(problem=SimpleNamespace(objective="mass"), histories=[[step, step], [step]], rounds=[row, {**row, "round": 2}])
-    assert "went on from its last design" in _history(r) and "thicker" not in _history(r)
-    r.rounds, r.histories = [row, {**row, "round": 2, "iterations": 0, "final": True}], [[step, step], []]
-    assert "Round 2 kept the best layout so far and only made it a little thicker" in _history(r)
-    r.rounds, r.histories = r.rounds + [{**row, "round": 3, "iterations": 0, "final": True}], r.histories + [[]]
-    assert "Rounds 2 and 3 kept the best layout so far and only made it a little thicker" in _history(r)
+    assert "went on from its last design" in _history(r) and "layout" not in _history(r)
+    r.rounds, r.histories = [row, {**row, "round": 2, "iterations": 0, "kept": "a larger radius at 5 places"}], [[step, step], []]
+    assert "Round 2 kept the best layout so far, with a larger radius at 5 places." in _history(r)
+    r.rounds, r.histories = r.rounds + [{**row, "round": 3, "iterations": 0, "kept": "a thicker wall at 1 place"}], r.histories + [[]]
+    assert "Round 2 kept" in _history(r) and "Round 3 kept the best layout so far, with a thicker wall at 1 place." in _history(r)
     assert ">round 2<" not in _history(r)                                   # no iterations, so no place in the chart
 
 
@@ -26,7 +26,7 @@ def test_a_peak_without_a_bound_is_not_called_a_missed_limit():
     r = SimpleNamespace(checked=SimpleNamespace(limits=[("max_stress (MPa)", 290.0, 300.0, False)], stiffness_error=0.001))
     assert "not bounded" in _limits(r)
     step, row = dict(mass=1.0, violation=0.0, objective=1.0), dict(round=1, iterations=1, design_mass=1.0, mass=1.0, peak=290.0, ok=False,
-                                                                   verdict="not bounded", worst=["max_stress (MPa)", 290.0, 300.0], final=False)
+                                                                   verdict="not bounded", worst=["max_stress (MPa)", 290.0, 300.0], kept="")
     r = SimpleNamespace(problem=SimpleNamespace(objective="mass"), histories=[[step], [step]], rounds=[row, {**row, "ok": True, "verdict": "met"}])
     assert "not bounded" in _history(r) and "missed by" not in _history(r)
 

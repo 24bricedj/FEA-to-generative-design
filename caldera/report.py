@@ -400,9 +400,9 @@ def _history(r):
     if len(r.rounds) > 1:
         rows = [(k["round"], k["iterations"] or "-", num(k["design_mass"], 4), num(k["mass"], 4), num(k["peak"], 4), k["worst"][0] if k["worst"] else "-",
                  f"<span>{mark('good' if k['ok'] else 'bad')}{k['verdict']}</span>") for k in r.rounds]
-        end = [str(k["round"]) for k in r.rounds if k["final"]]
+        kept = [f" Round {k['round']} kept the best layout so far, with {k['kept']}." for k in r.rounds if k["kept"]]
         out.append("<h3>Rounds</h3><p class=dim>When the verified part missed a limit, the optimizer was told where its own numbers were off and by how much, and went on "
-                   "from its last design." + (f" Round{'s' if len(end) > 1 else ''} {' and '.join(end)} kept the best layout so far and only made it a little thicker, with rounder inside corners." if end else "")
+                   "from its last design." + "".join(kept)
                    + "</p>" + table(["Round", "Iterations", "Design (g)", "Part (g)", "Verified peak (MPa)", "Tightest limit", "Limits"], rows, (1, 2, 3, 4)))
     return "".join(out) + "</section>"
 

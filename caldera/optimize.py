@@ -40,6 +40,7 @@ class Design:
     history: list = field(default_factory=list)      # one dict per iteration
     notes: list = field(default_factory=list)        # things the user should know
     nodal: np.ndarray = None                         # filtered density at the nodes: smooth, 0.5 on the surface
+    repairs: list = field(default_factory=list)      # [surface.Repair], added to the surface where a part of this design was too hot
 
 
 def filter_radius(model):

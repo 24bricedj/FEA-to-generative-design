@@ -67,6 +67,6 @@ def test_the_results_folder_agrees_with_itself(finished):
 def test_an_stl_can_be_verified_on_its_own(finished, tmp_path):
     r, out = finished
     v = verify_stl(out.parent/"plate.yaml", out/"part.stl", tmp_path/"again", log=quiet)
-    assert v.ok and np.isclose(v.checked.peak, r.checked.peak, rtol=0.03) and np.isclose(v.part.mass, r.part.mass, rtol=1e-3)
+    assert v.ok and np.isclose(v.checked.peak, r.checked.peak, rtol=0.01) and np.isclose(v.part.mass, r.part.mass, rtol=1e-5)
     text = (tmp_path/"again"/"report.html").read_text(encoding="utf-8")
     assert "Meets every limit" in text and "How the design came about" not in text

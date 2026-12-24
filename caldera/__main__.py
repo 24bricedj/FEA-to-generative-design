@@ -30,7 +30,7 @@ def main(argv=None):
         if name != "check":
             p.add_argument("-o", "--out", help="results folder (default: results/<name>)")
         if name == "run":
-            p.add_argument("--rounds", type=int, default=4, help="corrections after a missed limit; the last two only make the best part thicker and its corners rounder (default: %(default)s)")
+            p.add_argument("--rounds", type=int, default=4, help="corrections after a missed limit; the last two only add material to the best part (default: %(default)s)")
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)            # so a log file grows while a long run works
