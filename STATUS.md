@@ -263,8 +263,8 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
 25. **A later round could cost the parts before it.** If a design after the first one fell into two pieces, the whole run stopped with an error, and the finished parts of the earlier rounds
    were never written out. Now the best of them is made thicker instead, and the report says which round broke off and why.
 26. **Material belongs where the part is too hot, not everywhere.** The third design of the upright was 2% over its limit (406.8 g). Rounder corners and thicker members in the whole part fixed that
-   for 23.7 g, of which 17 g went into corners that were never too hot. A larger radius or a thicker wall at the hot places alone did it for 1.2 g. On the engine mount, 3.6% over its limit, 0.2 g were enough.
-   What helps depends on the place. In a hollow it is the radius: 1.5 times as large lowers the stress by 7 to 15%. Where the wall is thin compared with the radius, only thickness helps.
+   for 23.7 g, 17 g of it for rounder corners all over the part. A larger radius or a thicker wall at the hot places alone did it for 1.2 g. On the engine mount, 3.6% over its limit, 0.2 g were enough.
+   What helps depends on the place. In a hollow it is the radius: 1.5 times as large lowers the stress by 8 to 15%. Where the wall is thin compared with the radius, only thickness helps.
    (Measured with a script. The package does the same now, and both examples are to be repeated with it.)
 27. **Reading a part back from its STL changed it.** `verify` drew the surface again before judging it. That moved it by some hundredths of a millimetre, and in a small hollow the stress by 4%. Large flat triangles beside
    a fillet, as CAD programs write them, came out bent: a test part lost 0.8% of its volume. Good triangles now stay as they are, and large ones are split first, without moving anything.
