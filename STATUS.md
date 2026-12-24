@@ -151,7 +151,7 @@ placeholder loads until you set your own (1.6 g in a corner, 120 MPa, 0.15 mm at
 | Install and run from a fresh clone | done: install, check and run, one command each |
 | README section | done |
 
-Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (445 tests, about 4 minutes, all pass).
+Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (447 tests, about 4 minutes, all pass).
 The slow suite, `pytest -m slow`, runs the phase scripts' own checks and 2D reference cases, repeats Phase 7's fine
 bracket and compares the GE bracket with Phase 10. The GE tests need the licensed geometry and are skipped without it.
 
@@ -304,3 +304,7 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    times. Whether that is enough for this part is still being tested.
 32. **"Missed by 4%" was partly the error band.** In the last of those rounds the finest meshes read 698 and 699 MPa, below the limit of 706, and only the bounds were above it. Such a place gets another mesh now. That takes
    seconds, and a wrong "missed" costs a whole round.
+33. **What a user gets wrong has to show up in `check`, not hours later.** I went through the problem file of the upright with typical mistakes. Most had a clear answer, five did not. One wrong centre among several bolts was
+   passed over in silence. A wrong radius only said "nothing matches". `min_wall: 0.3` kept `check` busy for minutes, and 0.8 would have asked for more than 3 million elements and about 40 GB, after the optimization. (Walls below half an element
+   of the design never come out of a density, so the elements of the finished part no longer follow `min_wall` down.) A mesh that is too fine for the memory was refused only after the optimization. And `exclude: 60` instead of 6
+   left the finished part almost unchecked. All five are answered at once now.

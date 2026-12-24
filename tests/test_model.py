@@ -181,3 +181,13 @@ def test_a_sharp_inside_corner_is_pointed_out_before_anything_is_optimized():
     assert not any("sharp inside corner" in n for n in beam().notes)
     stiff = beam(step, objective="compliance", constraints={"volume_fraction": 0.4})
     assert not any("sharp inside corner" in n for n in stiff.notes)       # no stress limit, no problem
+
+
+def test_a_large_zone_without_stress_is_pointed_out():
+    """With `exclude: 60` instead of 6 the finished part is hardly checked at all, and still "meets its limit". (The optimizer
+    is not fooled: it leaves stress out only where the material has to stay.)"""
+    from test_optimize import model
+    zone = {"keep": [{"around": "wall", "thickness": 4}, {"around": "tip", "thickness": 4}], "constraints": {"max_stress": 14}}
+    note = next(n for n in model(stress={"exclude": 18}, **zone).notes if "stress.exclude" in n)
+    assert "18 mm" in note and "8" in note.split("%")[0]                           # 18 of 40 mm at both ends: about 80 to 90%
+    assert not any("stress.exclude = " in n for n in model(stress={"exclude": 4}, **zone).notes)

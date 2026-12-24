@@ -31,12 +31,12 @@ from .mesh import MeshError
 from .model import E_MIN, build_model, check_targets
 from .optimize import fingerprint, given, optimize
 from .overhang import STEEP, hanging, islands, least_support
-from .part import LOOK, PartError, adopt, hollows, make_part, read_stl, straight_through, thin_cad_wall, wanted_gap, write_stl
+from .part import LOOK, PartError, adopt, hollows, make_part, part_size, read_stl, straight_through, thin_cad_wall, wanted_gap, write_stl
 from .problem import ProblemError, load_problem
 from .regions import RegionError, as_written
-from .solver import SolveError
+from .solver import SolveError, installed_memory_gb
 from .surface import Repair
-from .verify import verify
+from .verify import GB_PER_MILLION, verify
 
 KNOWN = (ProblemError, MeshError, RegionError, PartError, SolveError)       # errors that explain themselves
 COARSER = 1.6             # preview: element sizes times this, so a quarter of the elements
@@ -439,9 +439,30 @@ def _begin(problem, coarsen, say):
     if thin:
         notes.append(f"the geometry file has a wall of {thin[0]:.2f} mm near {np.round(thin[1], 1).tolist()}, thinner than min_wall = "
                      f"{problem.manufacturing.min_wall:g} mm. The optimizer cannot thicken it, only a change of that file can")
+    large = coarsen == 1 and too_large_to_check(model)
+    if large:
+        notes.append(large)
     for n in notes:
         say("note: " + n)
     return model, notes
+
+
+def too_large_to_check(model):
+    """A note if the finished part will probably not fit into this computer's memory when its stress is checked, else None.
+    The verifier refuses such a part, but only after the optimization, hours later. How much of the design space will be
+    left is a guess (13 to 16% in the three examples), and so is the number of elements, to about 30%."""
+    c, V, size, have = model.problem.constraints, model.V.sum(), part_size(model), installed_memory_gb()
+    share = min([v for v in (c.volume_fraction, c.max_volume and c.max_volume/V) if v] or [0.15])
+    million = lambda s: share*V/(0.085*s**3)/1e6
+    need = GB_PER_MILLION*million(size)
+    if need < 0.75*have:
+        return None
+    larger = size*(need/(0.5*have))**(1/3)
+    digit = 10**(np.floor(np.log10(larger)) - 1)
+    larger, most = np.ceil(larger/digit)*digit, 2*max(model.problem.manufacturing.min_wall or np.inf, 0.5*model.mesh.size)
+    return (f"the finished part will have elements of {size:.2g} mm, about {million(size):.2g} million of them. Checking its stress then takes about "
+            f"{need:.2g} GB of memory, and this computer has {have:.2g}. "
+            + (f"With settings.part_mesh_size: {larger:.3g} it would take about {GB_PER_MILLION*million(larger):.2g} GB" if larger <= most else "Choose a larger mesh_size"))
 
 
 def _run(problem, out, preview, rounds, say, density=None):

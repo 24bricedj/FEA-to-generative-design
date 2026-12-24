@@ -54,10 +54,11 @@ class Part:
 
 
 def part_size(model):
-    """Edge length in mm of the finished part's triangles and elements: settings.part_mesh_size, or half an
-    element of the design mesh. But never longer than the thinnest wall is thick."""
-    p = model.problem
-    return min(p.settings.part_mesh_size or 0.5*model.mesh.size, p.manufacturing.min_wall or np.inf)
+    """Edge length in mm of the finished part's triangles and elements: half an element of the design mesh, or
+    settings.part_mesh_size. That is taken up to twice the thickness of the thinnest wall, because quadratic elements
+    can still tell there how a wall bends. Walls below half an element of the design never come out of a density."""
+    half, chosen, wall = 0.5*model.mesh.size, model.problem.settings.part_mesh_size, model.problem.manufacturing.min_wall
+    return min(chosen, 2*max(wall, half)) if chosen and wall else chosen or half
 
 
 def make_part(model, design, h=None, size=None):

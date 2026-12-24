@@ -165,10 +165,10 @@ def rigid_body_modes(nodes):
 
 
 def _axis_name(v):
-    """(0, 0, 1) -> "z";  a slanted direction -> its three numbers."""
+    """(0, 0, 1) -> "z", also if it is a degree off;  a slanted direction -> its three numbers."""
     v = v/np.abs(v).max()
-    big = np.where(np.abs(v) > 1e-6)[0]
-    return "xyz"[big[0]] if len(big) == 1 else str(np.round(v/np.linalg.norm(v), 2).tolist())
+    big = np.where(np.abs(v) > 0.03)[0]
+    return "xyz"[big[0]] if len(big) == 1 else str((np.round(v/np.linalg.norm(v), 2) + 0.0).tolist())
 
 
 def _motions(nodes):

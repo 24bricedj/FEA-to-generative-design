@@ -193,7 +193,10 @@ def test_the_mesh_size_of_the_finished_part_can_be_chosen():
     size = lambda chosen, wall=None: part_size(replace(m, problem=replace(m.problem, settings=replace(m.problem.settings, part_mesh_size=chosen),
                                                                           manufacturing=replace(m.problem.manufacturing, min_wall=wall))))
     assert np.isclose(size(None), 0.5*m.mesh.size) and size(1.7) == 1.7
-    assert size(1.7, wall=1.2) == 1.2 and size(None, wall=0.4) == 0.4                      # a wall has to be as thick as one element is long
+    assert size(1.7, wall=1.2) == 1.7 and size(2.7, wall=1.2) == 2.4                       # at most twice as long as a wall is thick
+    # Walls much thinner than an element of the design never come out of a density. Tiny elements for a tiny min_wall would only cost memory: a
+    # suspension upright with walls of 0.8 instead of 3 mm would have got over 3 million elements, and 0.3 mm kept `caldera check` busy for minutes.
+    assert np.isclose(size(None, wall=0.1), 0.5*m.mesh.size) and np.isclose(size(9, wall=0.1), m.mesh.size)
     coarse = replace(m, problem=replace(m.problem, settings=replace(m.problem.settings, part_mesh_size=2.0)))
     X, T = box_mesh((10, 1, 6), (40, 4, 24))
     n = [len(adopt(q, X, boundary_faces(T)[0]).tets) for q in (m, coarse)]

@@ -185,8 +185,7 @@ class WholePart:
         if need > free:                                                    # it would run for hours, and nothing else would
             raise ProblemError(f"the finished part has {len(T)} elements. To check its stress takes about {need:.2g} GB of memory, and only "
                                f"{free:.2g} GB are free. Close other programs and give the same command again (it goes on where it stopped), or "
-                               "set settings.part_mesh_size. Without it, elements of the finished part are half as long as mesh_size, but not longer than "
-                               "min_wall")
+                               "set a larger settings.part_mesh_size. Without it, elements of the finished part are half as long as mesh_size")
         KE, self.V, edof, T = precompute_3d_fast(X, T, m.E, m.nu)
         self.X, self.T, self.centre, n = X, T, X[T].mean(axis=1), len(X)
         self.size = size or typical_size(self.V)
@@ -198,7 +197,7 @@ class WholePart:
         fixed, means, F = supports_and_loads(X2, on2, problem, area=4.0)
         loose = free_motions(X2, fixed, means)
         if loose:
-            raise ProblemError(f"the finished part is not held: it is free in {len(loose)} ways ({', '.join(loose)}). "
+            raise ProblemError(f"the finished part is not held, it can still move: {', '.join(loose)}. "
                                "Too little of the support surfaces is left on it")
         cases, balls = F.shape[1], [s for s in problem.supports if s.joint == "ball"]
         self.forces = {s.region: {c: [0.0]*3 for c in self.cases} for s in balls}

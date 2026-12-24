@@ -221,7 +221,7 @@ def build_model(problem, mesh):
     fixed, means, F = supports_and_loads(X, regions, problem)
     loose = free_motions(X, fixed, means)
     if loose:
-        raise ProblemError(f"the part is not held: the supports leave it free in {len(loose)} ways ({', '.join(loose)}). "
+        raise ProblemError(f"the part is not held, it can still move: {', '.join(loose)}. "
                            "Fix more directions or more regions")
 
     # solid zones
@@ -274,6 +274,10 @@ def build_model(problem, mesh):
         if limit and exclude < 1.5*edge:
             notes.append(f"stress is measured from {exclude:g} mm off {name!r}, but elements there are {edge:.2g} mm: the "
                          "artificial peak at a rigid edge reaches 1 to 2 elements. Refine there or raise stress.exclude")
+    out = 100*mesh.volumes[skip].sum()/mesh.volumes.sum()
+    if limit and out > 33:
+        notes.append(f"stress.exclude = {exclude:g} mm leaves out {out:.0f}% of the design space when the finished part is checked: everything that "
+                     f"close to a support or a load. Usually 2 or 3 elements ({2*h:.2g} to {3*h:.2g} mm) are enough")
     if limit:
         note = _corner_note(mesh, [regions[n] for n in {s.region for s in problem.supports} | set(loaded)], exclude)
         notes += [note] if note else []

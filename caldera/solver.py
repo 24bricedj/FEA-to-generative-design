@@ -532,6 +532,11 @@ def free_memory_gb():
     return psutil.virtual_memory().available/1e9
 
 
+def installed_memory_gb():
+    import psutil
+    return psutil.virtual_memory().total/2**30                # as Windows counts it
+
+
 def make_solver(KE, edof, ndof, fixed, nodes, kind="auto"):
     """The direct solver if it is available and fits in 60% of the free memory,
     otherwise multigrid. `kind` can force "direct" or "multigrid"."""

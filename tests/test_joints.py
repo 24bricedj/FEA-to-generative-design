@@ -136,9 +136,9 @@ def test_every_gradient_is_right_on_ball_joints():
 
 
 def test_a_part_that_can_still_turn_is_refused():
-    with pytest.raises(ProblemError, match="free in 1 ways .rotating about z"):
+    with pytest.raises(ProblemError, match="can still move: rotating about z"):
         plate(UPRIGHT[:2])
-    with pytest.raises(ProblemError, match="free in 3 ways"):
+    with pytest.raises(ProblemError, match="can still move: .*, .*, "):
         plate(UPRIGHT[:1])
 
 

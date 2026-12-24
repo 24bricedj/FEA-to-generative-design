@@ -28,6 +28,19 @@ def test_check_shows_where_each_piece_is_and_what_the_loads_add_up_to(tmp_path, 
     assert "down: force [30, 0, -60] N, moment about the origin [-0.12, 2.64, 1.94] N m" in out
 
 
+def test_check_warns_of_a_part_that_will_not_fit_into_memory(tmp_path, capsys, monkeypatch):
+    """The verifier refuses such a part, but that is after the optimization: hours later."""
+    f = str(write_problem(tmp_path))
+    assert main(["check", f]) == 0 and "memory" not in capsys.readouterr().out
+    monkeypatch.setattr("caldera.pipeline.installed_memory_gb", lambda: 0.05)
+    assert main(["check", f]) == 0
+    note = next(l for l in capsys.readouterr().out.splitlines() if "memory" in l)
+    assert note.startswith("note: ") and "this computer has 0.05" in note and "part_mesh_size: " in note
+    larger = float(note.split("part_mesh_size: ")[1].split()[0])
+    f = str(write_problem(tmp_path, settings={"filter_radius": 4.0, "part_mesh_size": larger}))
+    assert main(["check", f]) == 0 and "memory" not in capsys.readouterr().out                    # the advice helps
+
+
 def test_mistakes_in_the_file_are_explained_without_a_traceback(tmp_path, capsys):
     f = write_problem(tmp_path, constraints={"max_stres": 14})
     assert main(["check", str(f)]) == 2
