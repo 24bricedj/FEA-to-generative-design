@@ -107,8 +107,8 @@ python -m caldera run     problem.yaml --design rho.npy   # a verified part from
    every check. Next to it you can quote the winner: 345 g and 1,189 MPa by the same check. Always say that both are results of a linear model, and that nothing of yours has been tested yet.
 2. **Ask for a sensible `min_gap`, not a large one.** Half of it is the smallest radius of every inside corner, and each of them costs weight. 8 instead of 5 mm lowered the peak of the upright by 7% for 1% more weight
    (finding 20). The corners that are still too hot get a larger radius by themselves now, and only they (finding 26).
-3. **Read a verified peak as good to about 1%.** The error band was tested on 128 places of several parts that got a fourth or fifth mesh (finding 15). So a part that meets its limit by
-   0.5% has met it as well as this method can tell, and no better. A real part should keep a margin for its loads and material anyway.
+3. **Read a verified peak as good to about 3%, and design with `margin: 5%`.** The error band of the meshes is good to about 1% (128 places, finding 15). How exactly the triangles follow the surface can add up to 3%
+   (findings 36 to 39). So a part that ends 1% below its limit may be 1% above it. The margin costs a few grams and ends that guessing (finding 40).
 
 **Architecture**
 
