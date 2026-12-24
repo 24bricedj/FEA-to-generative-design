@@ -154,7 +154,7 @@ b = t/n (through the thickness), and interpolate the exact displacements linearl
 
 **Check yourself.** For square cells and G/E = 1/2 the formula gives 1.88, 1.22 and 1.05 for 2, 4
 and 8 layers. The error falls with 1/n^2. On a plate with a hole the package measured 1.53, 1.13
-and 1.034, the same 1/n^2. The nested meshes read 1,189 MPa on the winner.
+and 1.034, the same 1/n^2. The nested meshes read 1,172 MPa at that spot of the winner.
 
 **Where.** `caldera/element.py`: `quadratic_stiffness`; `caldera/verify.py`: `WholePart`. Tests:
 `test_quadratic_tets_bend_exactly_and_linear_ones_do_not`, `test_a_thin_wall_in_bending`.

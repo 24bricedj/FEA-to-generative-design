@@ -4,68 +4,60 @@ Branch `caldera-package`. Updated 2026-12-24.
 
 ## In short
 
-`caldera run problem.yaml` turns a problem file into a closed, printable part and a report with a checked peak stress. Three parts were made this way, and each one meets all its limits:
+`caldera run problem.yaml` turns a problem file into a closed, printable part and a report with a checked peak stress. Three parts were made this way, and each one meets all its limits. All numbers here come from one version of the
+verifier (code `3b7c3d4` to `c6b773b`, 24 December), and all three parts were designed with a margin of 5% below their stress limits:
 
-| Part | Mass | Verified peak stress (limit) | Thinnest wall (minimum) | Holes | Time |
+| Part | Mass | Verified peak stress (limit) | Thinnest wall (minimum) | Holes | Time, next to other runs |
 |---|---|---|---|---|---|
-| Engine mount | 95.0 g from a block of 748 g | at most 280 (300) MPa | 1.68 (1.5) mm | 5, all from the CAD file | 16 minutes |
-| Suspension upright, placeholder loads | 409 g from 2,501 g | at most 111 (120) MPa. The hub moves 0.081 (0.15) mm | 3.05 (3) mm | 8 from the CAD file, 24 of the optimizer | 78 minutes |
-| GE bracket, new design | 265.3 g from 2,071 g | at most 676 (706) MPa. At the bolts at most 556 (600) MPa | 1.40 (1.27) mm | 6 of the design space, 3 of the optimizer | 51 minutes |
+| Engine mount | 98.1 g from a block of 748 g | at most 271 (300) MPa | 1.65 (1.5) mm | 5, all from the CAD file | 38 minutes |
+| Suspension upright, placeholder loads | 428 g from 2,501 g | at most 114 (120) MPa. The hub moves 0.077 (0.15) mm | 3.24 (3) mm | 8 from the CAD file, 22 of the optimizer | 116 minutes |
+| **GE bracket, final design** | **284.5 g** from 2,071 g | **at most 645 (706) MPa. At the bolts at most 523 (600) MPa** | **1.40 (1.27) mm** | 6 of the design space, 3 of the optimizer | 96 minutes |
 
-- **On your computer:** open `report.html` in `results/engine_mount`, `results/upright` and `results/ge_bracket`. The part itself is `part.stl` beside it.
-- **Tests:** all 457 fast and all 11 slow ones pass (24 December, on Windows). Run twice, the 254 g design gave exactly the same part.
+- **The GE bracket is final.** One run from the problem file, designed for 670 MPa and 570 at the bolts, judged by 706 and 600. The first part missed by 12% at a bolt. After one correction round it passes with 9% to spare, at the bolts with 12%.
+  Against GE's winner under the same check it has 17% less mass and about half the peak stress, and it is stiffer in all four load cases.
+- **The repaired 254 g design passes too, and it is 16 g lighter:** 268.4 g, at most 656 of 706 MPa, at the bolts 551 of 600. Which of the two you show is your choice (section 4).
+- **On your computer:** open `report.html` in `results/engine_mount`, `results/upright` and `results/ge_bracket`. The part itself is `part.stl` beside it. Results of older versions are in `results/earlier`.
+- **Tests:** all 466 fast and all 11 slow ones pass (24 December, on Windows).
 - **Nothing has been printed or loaded yet.** All of this is the result of a linear model.
 - **The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
   The README on this branch says so. `main` still shows the old number until this branch is merged.
-- **Open:** the pull request, and the old published STL (both in section 4).
-- **The numbers in this table are being made again** (24 December, until 6 pm at the latest). Four more flaws turned up when I looked into places whose stress kept rising (findings 36 to 39). All four are corrected and have tests.
-  **The largest effect: the GE design of 265.3 g is at its limit (at most 712 of 706 MPa), not 4% below it.** So it is not the final one. The plan now, with one frozen version of the verifier:
-  1. GE's winner is measured again: done, 1,229 MPa instead of 1,189 (table below).
-  2. One new GE bracket from scratch with a margin (since 11:33): designed for 670 MPa and 570 at the bolts, at least as stiff as the winner in every load case, judged by 706 and 600. If it passes, it is final.
-     **Its first finished part fails** (12:32): 281.1 g, at most 781 of 706 MPa (10.6% over), at the bolts at most 672 of 600 MPa (11.9% over). Stiffness is met: 59 to 86% of the winner's compliance. Thinnest wall 1.45 mm, 10 openings (6 + 4).
-     **After one correction round it passes and is final** (13:23): **284.5 g, at most 645 of 706 MPa, at the bolts at most 523 of 600 MPa.** Thinnest wall 1.40 mm (1.27 needed), narrowest gap 3.33 mm (2.54 needed),
-     9 openings (6 of the design space, 3 of the optimizer). Compliance 58, 79, 70 and 82% of the winner's, so it is stiffer in all four load cases.
-     The engine mount with the same margin passes as well (13:14): 98.1 g, at most 271 of 300 MPa, thinnest wall 1.65 mm (1.5 needed), 5 holes, all from the CAD file, 3 rounds.
-  3. The other parts once more with the same version, then the tables here and in the README, all tests, and the pull request. After that nothing new is started.
+- **My own "at most 676 MPa" from 23 December was too low as well.** It was for a new GE design of 265.3 g without a margin. Four more flaws turned up when I looked into places whose stress kept rising (findings 36 to 39). All four are
+  corrected and have tests. With them that design has at most 712 of 706 MPa, so the design with a margin replaces it.
+- **Left over:** section 5, "Future work". Your decisions: section 4.
 
-## The GE bracket, in the order you asked for
+## The GE bracket
 
-Limits: 706 MPa, and 600 MPa closer than 10 mm to a bolt (Phase 10's rule). Walls at least 1.27 mm.
+Limits: 706 MPa, and 600 MPa closer than 10 mm to a bolt (Phase 10's rule). Walls at least 1.27 mm. All four rows come from the same version of the verifier.
 
 | | Mass | Verified peak stress | Thinnest wall | Holes | State |
 |---|---|---|---|---|---|
-| 1. The 254 g design with a new surface | 261.2 g | no bound at one spot. The next highest place has 690 of 706 MPa. At the bolts 944 of 600 MPa | 1.29 mm | 8 (6 of the design space, 2 of the optimizer) | done, **misses its limits** |
-| **1b. The same, stronger where it is too hot** | **266.7 g** | **at most 688 of 706 MPa. At the bolts at most 568 of 600 MPa** | **1.31 mm** | **7** (6 of the design space, 1 of the optimizer) | done, **meets every limit** after one round of repairs (14 minutes) |
-| 2. A new design from `examples/ge_bracket.yaml`, round 1 | 264.7 g | at most 760 of 706 MPa. At the bolts at most 762 of 600 MPa | 1.40 mm | 10 (6 + 4) | missed its limits |
-| **2. The same run, round 2** | **265.3 g** | **at most 676 of 706 MPa. At the bolts at most 556 of 600 MPa** | **1.40 mm** | **9** (6 + 3) | done, **meets every limit** (one command, an hour in all) |
-| **3. GE's winner under the same study** | 344.7 g in SimJEB's model (GE's article says 327 g) | 1,229 MPa computed, at most 1,249 (torsion). At the bolts at most 741 of 600 MPa. 3 sharp inside corners are left out: no bound there | 1.17 mm | 6 | done **with the frozen verifier** (24 December, code `3b7c3d4`), misses our limits |
+| **1. The final design:** `examples/ge_bracket.yaml`, from scratch, designed for 670 and 570 MPa | **284.5 g** | **at most 645 of 706 MPa. At the bolts at most 523 of 600 MPa** | **1.40 mm** | **9** (6 of the design space, 3 of the optimizer) | **meets every limit**, two rounds |
+| 2. The 254 g design of Phase 10 with a new surface, stronger where it was too hot | 268.4 g | at most 656 of 706 MPa. At the bolts at most 551 of 600 MPa | 1.39 mm | 7 (6 + 1) | meets every limit after 2 rounds of repairs |
+| 3. The first new design, without a margin (23 December) | 265.3 g | at most 712 of 706 MPa (first reported as 676). At the bolts at most 564 of 600 MPa | 1.40 mm | 9 (6 + 3) | 0.8% over its limit, replaced by 1 |
+| 4. GE's winner | 344.7 g in SimJEB's model (GE's article says 327 g) | 1,229 MPa computed, at most 1,249 (torsion). At the bolts at most 741 of 600 MPa. 3 sharp inside corners are left out: no bound there | 1.17 mm | 6 | misses our limits |
 
-**So the new part is lighter and less stressed than the winner in the same model:** 23% less mass and 43% less peak stress (676 against 1,189 MPa). It is stiffer in three load cases and 3% softer in torsion. The winner's
-published 865 MPa comes from linear elements in a wall of 2.4 mm. With quadratic elements the very same mesh reads 1,077 MPa (finding 30). This does not mean that the winner would break: a linear model cannot say
-that, and under GE's axial test loads only one of the ten printed finalists failed. The README has the comparison, with what it does not say.
+**Against the winner, in the same model and by the same check,** the final design has 17% less mass (13% less than the 327 g in GE's article) and about half the peak stress: at most 645 against 1,229 MPa. It is stiffer in all
+four load cases: its compliance is 58, 79, 70 and 82% of the winner's (vertical, horizontal, 42°, torsion). The winner's published 865 MPa comes from linear elements in a wall of 2.4 mm. With quadratic elements the very same
+mesh reads 1,077 MPa (finding 30). This does not mean that the winner would break: a linear model cannot say that, and under GE's axial test loads only one of the ten printed finalists failed. The README has the comparison,
+with what it does not say.
 
-**The new design started from the problem file alone.** No density and no stress correction of Phase 10 went into it, only Phase 10's rule for the bolts and its constants for the optimizer. It is 1.4 g lighter than the
-repaired part and has more margin: stress 4% below its limit, walls 0.13 mm above theirs. The narrowest gap is 2.79 mm (2.54 needed). Round 1 was 27% over its limit at one bolt. The optimizer was told so, went on for
-55 steps and added 0.8 g. The part is `results/ge_bracket/part.stl` on your computer.
+**How it got there.** It started from the problem file alone. No density and no stress correction of Phase 10 went into it, only Phase 10's rule for the bolts and its constants for the optimizer. The first part had 281.1 g and
+missed by 12%: at most 781 of 706 MPa, and 672 of 600 at the bolts. The optimizer was told so, went on for 56 steps and added 3.5 g. The narrowest gap is 3.33 mm (2.54 needed). The part is `results/ge_bracket/part.stl` on your computer.
 
-**Why 261 g and not 254?** The design is the same, element by element. Phase 10 blurred the solid zones around bolts and pin and counted them as 48.1 g. Really solid
-they are 52.9 g. Bringing thin walls and narrow gaps up to their minimum adds the other 2.0 g.
+**Why is it heavier than the other two?** The optimizer ended in another layout. The margin alone does not explain it: the repaired 254 g design has nearly the same margin with 268.4 g. That design went through Phase 10's long chain
+of optimizations, and here it only got more material at its hot places. The new one comes from one command. In return it is the stiffer one, and it has more room at the bolts.
 
-**What did the repairs do?** 5.5 g of material went to 11 places: a larger radius at 10 of them, a thicker wall at 8. The window that nobody had meant is closed. The hottest place at a bolt went from 858 to 312 MPa on the
-whole-part model, and the hottest one now is another. The narrowest gap is 3.76 mm (2.54 needed). The part is `results/ge_254g/part.stl` on your computer, with its report next to it.
-Read back from that file like a part from somewhere else, it passes again: 266.7 g, at most 695 of 706 MPa, and 564 of 600 MPa at the bolts.
-
-**Why did the first one miss?** The spot without a bound is one of the old pinholes, now a window of 2.7 mm in a thin web. The places at the bolts are new: none of the 23 spots that Phase 10 checked is closer to them than 10 mm.
-GE's own bolt seats have a fillet of 2.5 mm right next to the rigid support, and the optimizer's coarse mesh read 592 MPa where the finished part has 858 to 944.
+**Why 268 g and not 254?** The design is the same, element by element. Phase 10 blurred the solid zones around bolts and pin and counted them as 48.1 g. Really solid they are 52.9 g. Bringing thin walls and narrow gaps up to
+their minimum adds 2.0 g, and the two rounds of repairs 7.2 g. They took its stress from 949 to 784 to 656 MPa. The part is `results/ge_254g/part.stl` on your computer.
 
 Your input files are unpacked. The mesh hash matches, and so do all other checksums. `ge_jk3_ckpt.npz` is in the manifest but not in the zip; nothing needs it.
 
 ## Changed since 23 December
 
-- A part that is a little too hot gets more material only at the hot places (finding 26). With that, the engine mount has 95.0 g as before, but at most 280 instead of 296 MPa, and the upright 409.1 g instead of 430.5 g.
-  For a part that is far over its limit, repairs are no substitute for the optimizer (finding 31).
+- A part that is a little too hot gets more material only at the hot places (finding 26). For a part that is far over its limit, repairs are no substitute for the optimizer (finding 31).
+- `margin: 5%` keeps the design 5% below every stress limit. The finished part is judged by the full limits (finding 40). All three examples use it.
 - `caldera run problem.yaml --design rho.npy` makes a verified part from a density that exists already.
-- `max_overhang` limits the undersides that need support when printing. The engine mount with half of them: 103.6 g, at most 282 of 300 MPa, five rounds.
+- `max_overhang` limits the undersides that need support when printing. The engine mount with half of them (1,494 of 1,500 mm²): 113.7 g, at most 265 of 300 MPa, three rounds.
 - `check` finds more mistakes before the long run (finding 33): one wrong bolt centre among several, a wrong radius (it lists the holes that are there), a mesh that is too fine for the memory. It also shows the force and moment that each load case adds up to.
 
 ## 1. What runs end to end
@@ -78,10 +70,9 @@ python -m caldera run examples/engine_mount.yaml
 A problem file and a STEP file go in. `results/engine_mount/` comes out: the part (`part.stl`), its stress and displacement for ParaView
 (`part.vtu`), the report (`report.html`) and the same numbers for other programs (`summary.json`).
 
-The engine mount (our own part, 3 load cases, limit 300 MPa) becomes a 95.0 g part from a 748 g block. Its verified peak stress is at most 280 MPa. It is
-closed and in one piece, has the 5 holes of the CAD file and no others, and no wall is thinner than 1.68 mm (1.5 asked). That took 16 minutes, in a
-fresh clone with its own Python environment. The second of its three rounds missed the limit by 4%. The third kept that layout and gave a larger radius to four hot places, for 0.3 g.
-(When the third round optimized again instead, the part had the same mass and 296 MPa.)
+The engine mount (our own part, 3 load cases, limit 300 MPa) becomes a 98.1 g part from a 748 g block. Its verified peak stress is at most 271 MPa. It is
+closed and in one piece, has the 5 holes of the CAD file and no others, and no wall is thinner than 1.65 mm (1.5 asked). That took 38 minutes next to other runs on the same
+computer. The first two of its three rounds missed the limit, by 3 and 6%. Each time the layout was kept and a few hot places got a larger radius or a thicker wall, 1.4 g in all.
 
 ```
 python -m caldera check   problem.yaml            # complete? possible at all? (seconds)
@@ -100,19 +91,19 @@ python -m caldera run     problem.yaml --design rho.npy   # a verified part from
 | Phase 7 fine bracket | c = 4.954 | 4.9540, with the phase scripts and with the package | none |
 | Solver vs OptiStruct on the GE winner | 0.00% x 3, 1.93% in torsion | better than 0.001% in all four | the 1.93% was an error in the torsion load (finding 3) |
 | GE part ref2 | 387 g, 481 MPa | not repeated | its density field is not on this machine. The 481 MPa came from a single 1 mm mesh |
-| GE part jk3 | 254 g, at most 682 MPa | the design: 254 g, and all eight peaks of its log. Its STL: **682 MPa is withdrawn**. As a sound part: 266.7 g, at most 688 MPa | the old method read too low in thin walls (finding 1), and the old mass left out half of the rims of the solid zones |
+| GE part jk3 | 254 g, at most 682 MPa | the design: 254 g, and all eight peaks of its log. Its STL: **682 MPa is withdrawn**. As a sound part: 268.4 g, at most 656 MPa | the old method read too low in thin walls (finding 1), and the old mass left out half of the rims of the solid zones |
 | Gradients vs finite differences | about 1e-6 | 1e-6 or better for every objective and limit | none |
 
 ## 3. Recommendations, most useful first
 
 **Method**
 
-1. **Quote 265.3 g and at most 676 MPa for the GE bracket, not 254 g.** The published STL has a pinhole and two sharp dents, so no peak stress can be stated for it, not even a high one. The new part passes
-   every check. Next to it you can quote the winner: 345 g and 1,189 MPa by the same check. Always say that both are results of a linear model, and that nothing of yours has been tested yet.
+1. **Quote 284.5 g and at most 645 MPa for the GE bracket, not 254 g.** The published STL has a pinhole and two sharp dents, so no peak stress can be stated for it, not even a high one. The new part passes
+   every check. Next to it you can quote the winner: 345 g and 1,229 MPa by the same check. Always say that both are results of a linear model, and that nothing of yours has been tested yet.
 2. **Ask for a sensible `min_gap`, not a large one.** Half of it is the smallest radius of every inside corner, and each of them costs weight. 8 instead of 5 mm lowered the peak of the upright by 7% for 1% more weight
    (finding 20). The corners that are still too hot get a larger radius by themselves now, and only they (finding 26).
 3. **Read a verified peak as good to about 3%, and design with `margin: 5%`.** The error band of the meshes is good to about 1% (128 places, finding 15). How exactly the triangles follow the surface can add up to 3%
-   (findings 36 to 39). So a part that ends 1% below its limit may be 1% above it. The margin costs a few grams and ends that guessing (finding 40).
+   (findings 36 to 39). So a part that ends 1% below its limit may be 1% above it. The margin ends that guessing (finding 40). The three parts are 3 to 7% heavier with it than without.
 
 **Architecture**
 
@@ -136,7 +127,9 @@ python -m caldera run     problem.yaml --design rho.npy   # a verified part from
 ## 4. Decisions for you
 
 1. **Merge the pull request** when you are happy with it. Until then `main` still shows the withdrawn 682 MPa.
-2. **Should the new GE part be published?** `phase8-ge-benchmark/ge_bracket_254g.stl` in the repository is the old one, with its flaws. I left the two new STLs out of git, because they follow the shape of GE's design space.
+2. **Which GE bracket do you show?** Both pass every limit under the same check. The new design is final, as you decided: 284.5 g, at most 645 of 706 MPa, made with one command. The repaired 254 g design has 268.4 g and
+   at most 656 MPa. It is 16 g lighter (22% less than the winner instead of 17%), but less stiff and closer to its limit at the bolts. I would show the new one as the result of the tool and name the lighter one next to it.
+3. **Should the new GE part be published?** `phase8-ge-benchmark/ge_bracket_254g.stl` in the repository is the old one, with its flaws. I left the two new STLs out of git, because they follow the shape of GE's design space.
    The old one does too, so this is a question for you: replace it, remove it, or leave it with its warning. I would leave it. It is part of the record of Phase 10, and the README says what is wrong with it.
 
 Decided on 23 December: GE's and SimJEB's files stay out of the repository. The smallest gap in the GE bracket stays twice the smallest wall (2.54 mm). The upright keeps its
@@ -154,7 +147,9 @@ None of this is needed for the parts above. The most useful things come first.
 5. **The same grams on every computer.** The same file gives a somewhat different part with another number of threads (finding 41).
 6. **The old published STL** `phase8-ge-benchmark/ge_bracket_254g.stl`: replace it, remove it, or leave it with its warning (section 4).
 7. **Supports for printing.** Undersides can be limited, but tips that start in mid-air are only counted.
-8. **SimJEB's other designs.** Their published stresses come from linear elements in thin walls and are probably too low, like the winner's (finding 30).
+8. **A memory estimate that includes the finest meshes.** Before a check, the program compares the memory it needs with what is free, and stops if that is too little. It counts only the mesh of the whole part. One sharp spot of the
+   254 g design took 26 GB for a few minutes, on a computer with 31 GB. Until then: close other programs before you check a part with a sharp inside corner.
+9. **SimJEB's other designs.** Their published stresses come from linear elements in thin walls and are probably too low, like the winner's (finding 30).
 
 ## Where it stands
 
@@ -165,25 +160,25 @@ None of this is needed for the parts above. The most useful things come first.
 | Filter, projection, stress measure, all gradients | done, tested against finite differences |
 | Optimizer: GCMMA with several limits, checkpoints | done, tested |
 | Problem file, early checks with clear messages | done, tested. `check` also reports a ball joint that carries nothing and walls of the CAD file that are thinner than `min_wall` |
-| Density to a clean, closed part with minimum walls and gaps | done, tested; a minute for the engine mount. A GE design from Phase 10 (jk1) comes out with 1.33 mm walls (1.27 needed), 2.97 mm gaps (2.54 needed), 1 body, 6 + 2 holes, 259.8 g |
+| Density to a clean, closed part with minimum walls and gaps | done, tested; a minute or two for the engine mount. A GE design from Phase 10 (jk1) comes out with 1.33 mm walls (1.27 needed), 2.97 mm gaps (2.54 needed), 1 body, 6 + 2 holes, 259.8 g |
 | Stress verifier on nested meshes | done, tested against exact solutions. A peak close to its limit gets up to five meshes, so the error band is narrow where it matters |
 | Pipeline, report, command line | done, tested on a small plate. When only the stress is missed, by less than 10%, or two rounds are left, the best layout is kept and gets more material where it is too hot |
-| Limit on overhangs for printing (`max_overhang`, `build_direction`) | done, tested, and shown on the engine mount: half the undersides for 9% more weight |
+| Limit on overhangs for printing (`max_overhang`, `build_direction`) | done, tested, and shown on the engine mount: half the undersides for 16% more weight |
 | A part from a density that exists already (`--design`) | done, tested, used for the 254 g GE bracket |
-| Example that is not GE (engine mount, STEP file) | done in a fresh clone, with the final code: 95.0 g, at most 280 of 300 MPa, 3 rounds, 16 minutes |
+| Example that is not GE (engine mount, STEP file) | done with the final code: 98.1 g, at most 271 of 300 MPa, 3 rounds. An earlier version also ran in a fresh clone with its own Python environment |
 | Guide to the problem file (`examples/README.md`) | done; every snippet in it is loaded by a test |
-| GE bracket from a problem file, compared with Phase 10 | done: 265.3 g, at most 676 of 706 MPa, 2 rounds, an hour. The set-up is compared in the table below |
+| GE bracket from a problem file, compared with Phase 10 | done, **final**: 284.5 g, at most 645 of 706 MPa, 2 rounds, 96 minutes next to other runs. The set-up is compared in the table below |
 | A CAD file made by someone else (GE's STEP: painted faces, several solids) | `check` and part making take it as it is, without Phase 8's meshing script. With the density of Phase 10 (jk1): 256.0 g, closed, one piece, walls at least 1.30 mm. 42 random variations of the engine mount came out sound as well |
 | 254 g part checked with the new verifier, compared with the force-loaded cuts | done: the two methods agree at the 23 old spots, and three flaws of the STL turned up (finding 1) |
-| 254 g part made again from its density | done: 266.7 g, at most 688 of 706 MPa (table at the top) |
+| 254 g part made again from its density | done: 268.4 g, at most 656 of 706 MPa (table at the top) |
 | GE's winner under the same nested study | done with the frozen verifier: 1,229 MPa, where SimJEB lists 865 at most (finding 30) |
 | Supports that turn like a ball joint | done, tested against the full system of equations, statics and beam theory |
-| Second demo (suspension upright, STEP file) | done with the final code: 409.1 g, at most 111 of 120 MPa, 0.081 of 0.15 mm at the hub, thinnest wall 3.05 of 3 mm, 5 rounds, 78 minutes |
+| Second demo (suspension upright, STEP file) | done with the final code: 428.4 g, at most 114 of 120 MPa, 0.077 of 0.15 mm at the hub, thinnest wall 3.24 of 3 mm, 4 rounds, 116 minutes |
 | Learning notes (`LEARNING.md`, `LEARNING_SOLUTIONS.md`) | done for everything built so far |
 | Install and run from a fresh clone | done: install, check and run, one command each |
 | README section | done |
 
-Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (457 tests, about 4 minutes, all pass).
+Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (466 tests, all pass; about 10 minutes next to other runs, 4 alone).
 The slow suite, `pytest -m slow`, runs the phase scripts' own checks and 2D reference cases, repeats Phase 7's fine
 bracket and compares the GE bracket with Phase 10. The GE tests need the licensed geometry and are skipped without it.
 
@@ -238,7 +233,7 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    the STL: a pinhole at (-60, -47, 26) and sharp dents at (-86, -29, 37) and (-125, -37, 18). Stress there
    passes 1200 MPa and keeps rising with refinement, because the surface has sharp inside edges (23 of
    them, 18.5 mm in all). So for this STL no peak stress can be stated. The cure was a new surface made from
-   the density: 266.7 g, at most 688 MPa (table at the top).
+   the density: 268.4 g, at most 656 MPa (table at the top).
    The 481 MPa of the 387 g part was read from a single 1 mm mesh and has not been rechecked either.
 2. **Such a number is an estimate, not a strict bound.** The error band assumes that the change from level
    to level shrinks. In 10 of the 52 old checks above 450 MPa it grows, including the two that set
@@ -344,6 +339,7 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
 34. **None of the three parts is close to buckling.** The package does not check that, so I did it once with a separate script (linear buckling with quadratic elements; for a slender column it gives 107.8 N where Euler's formula
    gives 107.9). The lowest buckling load is 68 times the load for the engine mount, 34 times for the upright and 18 times for the GE bracket, always in the worst load case. The script assembles its matrices on its own, so its
    compliance is also an independent check of the verifier: they agree within 0.1% for the engine mount, 0.3% for the upright and 1.7% for the GE bracket. The script's meshes were coarser, and coarser ones are always a little too stiff.
+   These were the parts of 23 December. The final ones are 3 to 7% heavier and have not been checked for buckling again.
 35. **The verifier's search for hot places was too short. Phase 10 had the same kind of gap.** It looked at every place that could beat the peak if finer meshes added as much there as at the worst place so far. But the hottest
    places of a finished part are easy ones: in the engine mount they rose by 11% at most, so the search ended after 9 places. In the last part of finding 31 a place at a bolt rose from 479 to 641 MPa, and it was on the list
    by luck: in round 1 of the GE bracket the same place had 612 of 600 MPa, and nobody looked. So I checked the finished parts again, down to places that would need a rise of 40 to 60%. Of 329 places in the engine mount, the upright and the 254 g design, 12 rose by more than 15% and 6 by more than 25%, the largest by 32%.
@@ -366,6 +362,8 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    1.6 mm had spots of 1.1 mm. The same engine mount, 95.1 g in both cases, went from at most 279 to at most 269 MPa, and no place rises any more.
    Drawn with triangles of 1.4 and of 1.1 mm the same design now gives 269.4 and 269.2 MPa (before all these corrections 276 and 294, finding 37).
 40. **A part that ends at its limit passes or fails by luck.** The GE design of 265.3 g had at most 676, then 706, then 712 of 706 MPa, each time after a correction of a few percent that had nothing to do with the design. So a design
-   can keep a margin now: with `margin: 5%` the optimizer and the repairs aim 5% below every stress limit, and only the finished part is judged by the full limits.
-41. **Another number of threads, another part.** Sums that run in parallel are rounded differently, and an optimizer amplifies the last digit. A small test plate came out at 5.9 g with 2 threads and 7.3 g with 3. With the same number of
-   threads the part is the same to the last digit. Every part is checked on its own, so the numbers in its report hold for it. But do not expect the same grams on another computer.
+   can keep a margin now: with `margin: 5%` the optimizer and the repairs aim 5% below every stress limit, and only the finished part is judged by the full limits. A margin does not replace the correction rounds. The first
+   GE part with it was still 12% over at a bolt, because the optimizer's coarse mesh reads such places too low. One round later it passed with 9% to spare.
+41. **Another number of threads, another part.** Sums that run in parallel are rounded differently, and an optimizer amplifies the last digit. A small test plate came out at 5.9 g with 2 threads and 7.3 g with 3. The engine mount
+   without a margin passed in its third round with 16 threads (95.0 g). With 8 it missed by 14, 8, 6 and 6% and passed in the fifth and last round (96.2 g, at most 299 of 300 MPa). That is why all examples have a margin now. With the
+   same number of threads the part is the same to the last digit. Every part is checked on its own, so the numbers in its report hold for it. But do not expect the same grams on another computer.

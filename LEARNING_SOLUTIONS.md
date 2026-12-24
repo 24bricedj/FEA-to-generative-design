@@ -203,7 +203,7 @@ k t/2 (2 + 1 - 2/n)/3 = k t/2 (1 - 2/(3n))
 **GE's winner.** With n = 2.4/0.92 = 2.6 layers a surface node reads `1 - 2/(3 x 2.6) = 0.75` of the stress, if the curvature is right. That makes
 865 MPa stand for 1,160 MPa. If the wall carries a given moment instead, its curvature is too small as well, by the factor of question 2:
 `1 + 2/2.6^2 + 3 x 0.37/2.6^2 = 1.45`. Then 865 MPa stands for 1,690 MPa. A real wall lies in between, and whatever part of its stress is plain
-tension is read correctly, which brings the answer down. The nested meshes end at 1,189 MPa. This is only an estimate for triangles in a row, but it
+tension is read correctly, which brings the answer down. The nested meshes end at 1,172 MPa at this spot. This is only an estimate for triangles in a row, but it
 shows from the published numbers alone that 865 MPa cannot be the last word.
 
 **What it does to the verifier.** The ball is held at the displacements of the whole part. If those bend too little by a third, the fine meshes in
