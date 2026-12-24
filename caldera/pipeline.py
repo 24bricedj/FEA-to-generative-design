@@ -547,7 +547,10 @@ def _printable(problem, part):
 def _key(model):
     """Which problem a saved round belongs to: the optimizer's, and what the later steps use."""
     p = model.problem
-    return hashlib.sha256(repr((fingerprint(model), p.manufacturing, p.stress, model.zones, __version__)).encode()).hexdigest()[:16]
+    what = (fingerprint(model), p.manufacturing, p.stress, model.zones, __version__)
+    if p.settings.part_mesh_size:                                                  # left out if it is not set, so older rounds are still found
+        what += (p.settings.part_mesh_size,)
+    return hashlib.sha256(repr(what).encode()).hexdigest()[:16]
 
 
 def _variant(design):

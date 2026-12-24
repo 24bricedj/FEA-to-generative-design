@@ -1,4 +1,5 @@
 """Problem file -> results folder: refusals, resuming, previews, and what one round learns from the last."""
+import hashlib
 import json
 from dataclasses import replace
 from types import SimpleNamespace
@@ -9,9 +10,9 @@ from test_design_field import design, hole
 from test_end_to_end import write_problem
 from test_optimize import model
 
-from caldera import pipeline
+from caldera import __version__, pipeline
 from caldera.geometry import load_geometry
-from caldera.optimize import optimize
+from caldera.optimize import fingerprint, optimize
 from caldera.part import PartError
 from caldera.pipeline import AIM, SPARE, Lessons, Try, better, correct, hot_spots, learn, next_try, printable, repair, run, stronger, taught
 from caldera.problem import ProblemError, load_problem
@@ -195,6 +196,16 @@ def test_an_interrupted_run_recognizes_its_later_rounds(designed, monkeypatch):
             mp.setattr(pipeline, "computed_stress", lambda *a: s[None]*(1 + size*noise.standard_normal(len(s))))
             keys.add(pipeline._key(taught(m, learn(m, d, checks, Lessons.none(m)))))
     assert len(keys) == 1
+
+
+def test_a_round_with_another_mesh_of_the_part_is_another_round(designed):
+    """But rounds stored before there was such a setting are still found."""
+    from caldera import pipeline
+    m, _ = designed
+    p, s = m.problem, m.problem.settings
+    key = lambda size: pipeline._key(replace(m, problem=replace(p, settings=replace(s, part_mesh_size=size))))
+    before = hashlib.sha256(repr((fingerprint(m), p.manufacturing, p.stress, m.zones, __version__)).encode()).hexdigest()[:16]
+    assert key(None) == before and len({key(None), key(1.0), key(1.5)}) == 3
 
 
 def test_a_bound_from_two_meshes_teaches_nothing(designed):

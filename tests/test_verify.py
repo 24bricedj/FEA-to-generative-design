@@ -80,7 +80,7 @@ def test_a_part_that_does_not_fit_into_memory_is_refused(monkeypatch):
     """A part of 4.1 million tets once took 48 GB on a computer with 32. Windows then moves memory to the disk and back for hours,
     and every other program stands still. Here 6000 tets, which need 0.072 GB, meet a computer with 0.05 GB to spare."""
     monkeypatch.setattr("caldera.verify.free_memory_gb", lambda: 0.05)
-    with pytest.raises(ProblemError, match="6000 elements.* 0.072 GB of memory, and only 0.05 GB"):
+    with pytest.raises(ProblemError, match="6000 elements.* 0.072 GB of memory, and only 0.05 GB.*part_mesh_size"):
         bar(*box_mesh((5, 5, 40), (5, 5, 40)))
 
 

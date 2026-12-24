@@ -77,6 +77,13 @@ def test_the_units_block_sets_what_bare_numbers_mean():
     assert p.manufacturing.min_wall == pytest.approx(1.27) and p.geometry.scale == 25.4
 
 
+def test_the_mesh_size_of_the_finished_part_is_a_length():
+    assert load_problem(GOOD).settings.part_mesh_size is None
+    assert np.isclose(load_problem({**GOOD, "settings": {"part_mesh_size": "0.05 in"}}).settings.part_mesh_size, 1.27)
+    with pytest.raises(ProblemError, match="settings.part_mesh_size"):
+        load_problem({**GOOD, "settings": {"part_mesh_size": -1}})
+
+
 def test_a_known_material_needs_only_its_name():
     p = load_problem(variant(material="7075-T6", constraints__max_stress=400))
     assert (p.material.E, p.material.yield_stress) == (71700, 503)

@@ -211,6 +211,7 @@ Rarely needed.
 | `beta_max` | 8 | how sharply solid and empty are told apart |
 | `penalty`, `relaxation`, `p_norm` | 3, 0.5, 8 | constants of the density and stress model |
 | `solver` | auto | `direct` or `multigrid` |
+| `part_mesh_size` | half of `mesh_size` | length of the finished part's elements in mm, never more than `min_wall`. A larger one saves memory: halving it takes 8 times as much |
 
 ## What comes out
 

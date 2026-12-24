@@ -137,7 +137,7 @@ placeholder loads until you set your own (1.6 g in a corner, 120 MPa, 0.15 mm at
 | Install and run from a fresh clone | done: install, check and run, one command each |
 | README section | done |
 
-Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (430 tests, about 4 minutes, all pass).
+Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (435 tests, about 4 minutes, all pass).
 The slow suite, `pytest -m slow`, runs the phase scripts' own checks and 2D reference cases, repeats Phase 7's fine
 bracket and compares the GE bracket with Phase 10. The GE tests need the licensed geometry and are skipped without it.
 
@@ -276,3 +276,6 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    a fillet, as CAD programs write them, came out bent: a test part lost 0.8% of its volume. Good triangles now stay as they are, and large ones are split first, without moving anything.
 28. **A finished part shows things that the density hides.** The 254 g design has a window of 2.7 mm in a thin web, where the elements are 2.3 mm. Nobody meant it: it is a dip of the density just below one half. The stress at
    its rim has no bound. Such a hole is now closed when its rim is too hot.
+29. **A part that comes with a fine mesh of its own needed 100 GB.** The finished part is meshed half as coarse as the design space. GE's winner has a mesh of 0.92 mm, so it would have got 8 million elements.
+   `settings.part_mesh_size` sets the size now. And where the geometry file is the part itself, every wall counted as the designer's: the search for the optimizer's thinnest wall
+   found none, went on up to 17 mm and did not end. Now it takes seconds and measures all walls.

@@ -197,6 +197,7 @@ class Settings:
     relaxation: float = 0.5
     p_norm: float = 8.0
     solver: str = "auto"               # auto, direct or multigrid
+    part_mesh_size: float = None       # mm, elements of the finished part; None: see part.part_size
 
 
 @dataclass
@@ -483,8 +484,8 @@ class _Reader:
             w = "settings." + k
             if k == "solver":
                 out.solver = _choice(v, ("auto", "direct", "multigrid"), w)
-            elif k == "filter_radius":
-                out.filter_radius = self.pos(v, "length", w)
+            elif k in ("filter_radius", "part_mesh_size"):
+                setattr(out, k, self.pos(v, "length", w))
             else:
                 try:
                     setattr(out, k, type(getattr(out, k))(_positive(float(v), w)))

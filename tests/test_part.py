@@ -12,7 +12,7 @@ from caldera.element import signed_volumes
 from caldera.loads import triangle_areas, triangle_normals
 from caldera.mesh import MeshError, boundary_faces, shells
 from caldera.model import build_model
-from caldera.part import (PartError, adopt, beside, check_surface, even_and_fill, even_out, fair, hollows, make_part, merge_close, read_stl, room,
+from caldera.part import (PartError, adopt, beside, check_surface, even_and_fill, even_out, fair, hollows, make_part, merge_close, part_size, read_stl, room,
                           split_long, thin_walls, without_flat, write_stl)
 from caldera.problem import load_problem
 from caldera.surface import Field, Repair, design_field
@@ -186,6 +186,19 @@ def test_a_part_with_good_triangles_is_judged_as_it_is(drilled, tmp_path):
     write_stl(tmp_path/"part.stl", p.vertices, p.triangles)
     q = adopt(m, *read_stl(tmp_path/"part.stl"))
     assert len(q.triangles) == len(p.triangles) and cKDTree(p.vertices).query(q.vertices)[0].max() < 1e-4
+
+
+def test_the_mesh_size_of_the_finished_part_can_be_chosen():
+    """GE's winner comes with a mesh of 0.9 mm. Half of that would make 8 million elements, which need 100 GB."""
+    m = plate()
+    size = lambda chosen, wall=None: part_size(replace(m, problem=replace(m.problem, settings=replace(m.problem.settings, part_mesh_size=chosen),
+                                                                          manufacturing=replace(m.problem.manufacturing, min_wall=wall))))
+    assert np.isclose(size(None), 0.5*m.mesh.size) and size(1.7) == 1.7
+    assert size(1.7, wall=1.2) == 1.2 and size(None, wall=0.4) == 0.4                      # a wall has to be as thick as one element is long
+    coarse = replace(m, problem=replace(m.problem, settings=replace(m.problem.settings, part_mesh_size=2.0)))
+    X, T = box_mesh((10, 1, 6), (40, 4, 24))
+    n = [len(adopt(q, X, boundary_faces(T)[0]).tets) for q in (m, coarse)]
+    assert 5 < n[0]/n[1] < 11                                                              # 1 against 2 mm: about 8 times as many
 
 
 def test_which_triangles_are_fit_for_the_verifier(drilled):
@@ -443,6 +456,18 @@ def test_without_a_minimum_the_search_for_thin_walls_stays_small(monkeypatch):
     assert c["thinnest_wall"] is None and c["narrowest_gap"] is None and len(seen) <= 2          # at most one look for walls and one for gaps
     seen.clear()
     assert np.isclose(check_surface(X, F)["thinnest_wall"], 3, atol=0.05) and max(seen) <= 4.0   # a tenth of the part
+    seen.clear()
+    X, F = solid(mf.CrossSection([[(0, 0), (20, 0), (10, 17.3)]]).extrude(300), 2.0)             # short ways at its edges, but no wall
+    assert check_surface(X, F)["thinnest_wall"] is None and 10 < max(seen) < 20    # 8 triangles, not a tenth of the part, 30 mm
+
+
+def test_every_wall_counts_if_the_part_is_its_own_geometry():
+    """GE's winner is judged in a problem file that has the winner itself as its geometry. So every wall was in that file, and the
+    report had no thinnest wall."""
+    m = plate(manufacturing={"min_wall": 2})
+    X, T = box_mesh((10, 1, 6), (40, 4, 24))
+    q = adopt(m, X, boundary_faces(T)[0])
+    assert q.own.mean() > 0.99 and np.isclose(q.checks["thinnest_wall"], 4.0, atol=0.05)
 
 
 def test_the_radius_of_a_hollow_is_measured():

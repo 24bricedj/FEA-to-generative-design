@@ -53,6 +53,13 @@ class Part:
     own: np.ndarray = None             # which triangles lie on the surface of the design space: nothing can be added there
 
 
+def part_size(model):
+    """Edge length in mm of the finished part's triangles and elements: settings.part_mesh_size, or half an
+    element of the design mesh. But never longer than the thinnest wall is thick."""
+    p = model.problem
+    return min(p.settings.part_mesh_size or 0.5*model.mesh.size, p.manufacturing.min_wall or np.inf)
+
+
 def make_part(model, design, h=None, size=None):
     """Optimized density -> finished part.
 
@@ -61,10 +68,10 @@ def make_part(model, design, h=None, size=None):
     h : float, optional
         Grid step of the clean solid, see surface.cell_size.
     size : float, optional
-        Edge length of the triangles in mm. Default: half an element, or the thinnest wall.
+        Edge length of the triangles in mm. Default: see part_size.
     """
     t = model.problem.manufacturing.min_wall
-    size = size or min(0.5*model.mesh.size, t or np.inf)
+    size = size or part_size(model)
     nodes, faces, regions = outer_surface(model, size)
     shape = design_field(replace(model, regions=regions), design, h, spare=SPARE*size, skin=(nodes, faces))
     mark, names = mark_regions(faces, regions)
@@ -101,7 +108,7 @@ def adopt(model, X, F, size=None, tol=0.3):
 
     Supports and loads are found by place: a triangle belongs to a region if it lies within
     `tol` mm of it and faces the same way, unless the surface next to the region is nearer."""
-    size = size or min(0.5*model.mesh.size, model.problem.manufacturing.min_wall or np.inf)
+    size = size or part_size(model)
     nodes, faces, regions = outer_surface(model, size)
     as_it_is = fair(X, F, size)
     if not as_it_is:
@@ -133,7 +140,8 @@ def _finish(model, X, F, ref, names, space, size, notes, shape=None, as_it_is=Fa
             notes.append(f"nothing is left of region {name!r} on the finished part")
         found[name] = Region(name, mine, np.unique(mine), r.patch)
     own = (ref > 1) | beside(X, F, nodes, faces, 0.1*(t or size))
-    checks = check_surface(X, F, t, own=own, min_gap=wanted_gap(model.problem))
+    itself = shape is None and own.mean() > 0.99                                   # a ready-made part, and the geometry file holds that same part
+    checks = check_surface(X, F, t, own=None if itself else own, min_gap=wanted_gap(model.problem))
     checks.update(cad_holes=genus(faces), regions=left)
     if checks["thinnest_cad_wall"] and t and checks["thinnest_cad_wall"] < 0.95*t:
         notes.append(f"the geometry file itself has a wall of {checks['thinnest_cad_wall']:.2f} mm, thinner than min_wall = {t:g} mm. "
@@ -171,7 +179,7 @@ def thin_cad_wall(model):
     t = model.problem.manufacturing.min_wall
     if not t:
         return None
-    X, F, _ = outer_surface(model, min(0.5*model.mesh.size, t))
+    X, F, _ = outer_surface(model, part_size(model))
     i, _, thick = thin_walls(X, F, 0.95*t)
     return (float(thick.min()), X[F[i[thick.argmin()]]].mean(axis=0)) if len(i) else None
 
@@ -450,7 +458,7 @@ def check_surface(X, F, min_wall=None, own=None, min_gap=None):
       holes           openings that go all the way through
       degenerate      triangles without area
       thinnest_wall   mm, and where (see thin_walls), or None if nothing is a wall, or none is thinner than LOOK minimums
-                      (without a minimum: than a tenth of the part)
+                      (without a minimum: than a tenth of the part, or 8 triangles)
       thin_share      share of the surface that belongs to walls below min_wall
       narrowest_gap   mm, and where: the tightest place in the air, such as a pinhole (see room), or None in the same way
       thin_places, narrow_places   points in walls below min_wall, and in gaps below min_gap
@@ -503,8 +511,9 @@ def _narrowest(X, F, own, way, start, air=False):
     """The thinnest wall (or gap) that the optimizer made, its place, the thinnest one in the
     geometry file, and all places below `start`. Looks for thicker and thicker ones until there
     is one, or until all are known to be thicker than LOOK times `start` (without `start`: than a tenth of
-    the part). The work grows with the cube of `limit`."""
-    cad, limit, most = None, start or 1.05*way.min(), LOOK*start if start else 0.1*np.ptp(X, axis=0).max()
+    the part, or 8 triangles). The work grows with the cube of `limit`."""
+    edge = np.median(np.linalg.norm(X[F[:, 1]] - X[F[:, 0]], axis=1))
+    cad, limit, most = None, start or 1.05*way.min(), LOOK*start if start else min(0.1*np.ptp(X, axis=0).max(), 8*edge)
     while limit <= most:
         a, b, t = thin_walls(X, F, limit, way, air)
         mine = own[a] & own[b]
