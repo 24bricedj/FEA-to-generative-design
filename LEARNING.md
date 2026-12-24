@@ -13,7 +13,7 @@ module says which function comes from which phase.
 |---|---|---|
 | 1 | A force and a moment on any set of nodes | it explains the 1.93% torsion mismatch of Phase 8 |
 | 2 | Several constraints at once | it is the step from Phase 9's bisection to a general optimizer |
-| 3 | Checked steps | it explains why the design no longer jumps over the stress limit |
+| 3 | Checked steps (GCMMA) | it explains why the design no longer jumps over the stress limit |
 | 4 | A limit on a displacement | it is the adjoint method in its simplest form |
 | 5 | Which rigid motions are still free | |
 | 6 | Why linear tets are too stiff in a thin wall | it is the reason the verifier of Phases 8 and 10 can read low |
