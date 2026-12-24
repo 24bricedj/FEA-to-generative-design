@@ -162,6 +162,23 @@ def write_blocks(path, *shapes):
     return volume
 
 
+def test_a_web_thinner_than_the_roundness_of_the_mesh_is_meshed_finer(tmp_path):
+    """An off-centre bore leaves 0.05 mm at one side of a round bar. With few flat sides around, the two surfaces cross each
+    other there, and Gmsh gives up. A finer mesh works."""
+    import contextlib, io
+    import gmsh
+    gmsh.initialize()
+    gmsh.option.setNumber("General.Terminal", 0)
+    occ = gmsh.model.occ
+    occ.cut([(3, occ.addCylinder(0, 0, 0, 0, 0, 10, 10))], [(3, occ.addCylinder(6.95*np.cos(0.3), 6.95*np.sin(0.3), 0, 0, 0, 10, 3))])
+    occ.synchronize()
+    with contextlib.redirect_stdout(io.StringIO()):
+        gmsh.write(str(tmp_path/"bar.step"))
+    gmsh.finalize()
+    m = load_geometry(Geometry(tmp_path/"bar.step", 4.0), {})
+    assert np.isclose(m.volumes.sum(), np.pi*(100 - 9)*10, rtol=0.03) and len(m.tets) < 40000
+
+
 @pytest.mark.parametrize("shapes, bodies", [
     ([(20, 10, 5, 9.4, False, 0)], 1), ([(21.2, 8.2, 4.5, 5, False, 0)], 1), ([(20, 10, 3, 5, False, 0)], 1),
     ([(20, 10, 5, 5, True, 0)], 2),                                                                     # and a cavity

@@ -69,7 +69,7 @@ python -m caldera verify  part.stl problem.yaml   # judge a part that was made e
 **Architecture**
 
 1. **Run the fast tests on every push**, on Windows and Linux (GitHub Actions). They need no licensed data. The first run on Linux failed a test that
-   Windows had passed by luck (finding 18), and the first fresh install lacked a package.
+   Windows had passed by luck (finding 19), and the first fresh install lacked a package.
 2. **New work only in `caldera/`.** The phase folders stay as the history of the project. They hold several copies of the same functions.
 3. **Install from `requirements-lock.txt` for every number you publish.** A different NumPy changed the last digits, the design followed another path, and
    the third round of the engine mount missed its limit by 1.2% instead of passing.
@@ -119,7 +119,7 @@ python -m caldera verify  part.stl problem.yaml   # judge a part that was made e
 | Install and run from a fresh clone | done: install, check and run, one command each |
 | README section | done |
 
-Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (372 tests, 3 minutes, all pass).
+Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (375 tests, 3 minutes, all pass).
 The slow suite, `pytest -m slow`, runs the phase scripts' own checks and 2D reference cases, repeats Phase 7's fine
 bracket and compares the GE bracket with Phase 10. The GE tests need the licensed geometry and are skipped without it.
 
@@ -225,6 +225,10 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
 17. **Gmsh cannot be trusted with the outside of a blind hole.** Its `setOutwardOrientation` turned the bottom of 16 out of 40 random blind holes the
    wrong way round. A run on such a part broke off with "Not manifold", and only after the whole optimization. The package now works the
    orientation out itself, from neighbouring faces and enclosed volumes. The engine mount has only through holes, so nothing had shown it before.
-18. **How round MMG makes a hole depends on the order of the triangles.** 40 orders of the same surface gave corners 0.0015 to 0.0036 mm off the
+18. **Random CAD parts find what two examples do not.** 55 random blocks with bosses, blind, angled and crossing holes, slots and fillets went through
+   the pipeline as solid parts. 49 came back as they were drawn. One broke a search that found a single thin place, one lost a 1.2 mm web between two bores,
+   and one could not be meshed, because a wall of 0.1 mm was thinner than the triangles are round. These three are fixed and have tests.
+   The other three have walls thinner than 0.2 mm in the drawing, and there a web is still cut open. `check` names such walls before anything is optimized.
+19. **How round MMG makes a hole depends on the order of the triangles.** 40 orders of the same surface gave corners 0.0015 to 0.0036 mm off the
    exact cylinder of 5 mm radius. A test allowed 0.002, passed on Windows and failed on Linux. Its limit now follows from the 48 flat sides
    the surface starts with. For stress and printing the difference is nothing.

@@ -19,6 +19,8 @@ from dataclasses import dataclass, field, fields, replace
 
 import numpy as np
 from scipy import ndimage
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 from .mesh import boundary_faces
@@ -350,13 +352,23 @@ def trim(phi, h, origin, t, stuck, envelope, zone):
     nearest places on the wall's middle surface. Where it is less than t, the point goes. The
     cut runs straight through the wall and leaves a blunt end of width t. Only wedges are cut,
     where the two sides are at least 15 degrees apart: a thin plate in the geometry file is the
-    designer's business. Solid zones stay whole."""
+    designer's business. So is a web between two bores. It is thinnest in its middle, and cutting it
+    would open a hole that nobody drew, whereas the thickness of an edge goes down to nothing.
+    Solid zones stay whole."""
     wedge = stuck[stuck.wedge]
+    if len(wedge):                                           # groups of neighbours, and how thin each group gets
+        i, j = cKDTree(wedge.middle).query_pairs(3*h, output_type="ndarray").T
+        _, group = connected_components(coo_matrix((np.ones(len(i)), (i, j)), shape=(len(wedge), len(wedge))), directed=False)
+        least = np.full(group.max() + 1, np.inf)
+        np.minimum.at(least, group, wedge.thickness)
+        wedge = wedge[least[group] < 0.5*t]
     if not len(wedge):
         return phi
     near = widen(mark(wedge.middle, origin, h, phi.shape), t/h + 2)
     walls = find_walls(np.maximum(phi, envelope), h, origin, 2*t, widen(near, t/h))
-    d, i = cKDTree(walls.middle).query(origin + h*np.argwhere(near), k=min(12, len(walls)), workers=-1)
+    if not len(walls):
+        return phi
+    d, i = cKDTree(walls.middle).query(origin + h*np.argwhere(near), k=np.arange(1, min(12, len(walls)) + 1), workers=-1)
     share = 1/(d + 0.5*h)
     missing = t - 0.15*h - (share*walls.thickness[i]).sum(axis=1)/share.sum(axis=1)       # thicken leaves up to 0.05 h undone
     missing[d[:, 0] > t/2 + 4*h] = -t                        # too far from any thin wall to be part of one

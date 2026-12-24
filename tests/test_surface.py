@@ -322,6 +322,33 @@ def test_trimming_leaves_a_wall_that_is_only_just_thick_enough():
     assert len(stuck) and (new[middle & (x > full + 0.5)] < 0).all() and (new[middle & (x < full - 0.7)] > 0).all()
 
 
+def test_a_web_between_two_bores_of_the_design_space_is_not_cut_open():
+    """A pocket with a round bottom ends 1.2 mm above a cross bore. Its web is thinner than asked for and its sides lean, but it is
+    no edge: it is thinnest in its middle. Cutting it would join the two and open a hole that nobody drew."""
+    h, t = 0.25, 1.5
+    (x, y, z), lo = grid((14, 14, 14), h)
+    space = np.maximum(3 - np.hypot(y, z + 4), 3 - np.sqrt(x**2 + y**2 + (z - 3.2)**2))
+    phi = np.full(x.shape, -4.0)
+    _, stuck = clean(phi, h, lo, t, 2*t, space)
+    assert stuck.wedge.any() and 1.1 < stuck.thickness.min() < 1.3
+    assert trim(phi, h, lo, t, stuck, space, np.full(x.shape, 4.0)) is phi
+
+
+def test_one_thin_place_is_enough_to_trim(monkeypatch):
+    """A search for one neighbour returns a flat array, and the code broke on it."""
+    from caldera import surface
+    h, t, a = 0.25, 2.0, np.radians(25)
+    x, y, z = np.meshgrid(np.arange(-12, 36)*h, np.arange(8)*h, np.arange(-8, 20)*h, indexing="ij")
+    lo, wedge = np.array([-12*h, 0, -8*h]), np.maximum(-z, z*np.cos(a) - x*np.sin(a))
+    phi = np.full(x.shape, -4.0)
+    _, stuck = clean(phi, h, lo, t, 2*t, wedge)
+    thinnest = stuck.thickness.argmin()
+    find = surface.find_walls
+    monkeypatch.setattr(surface, "find_walls", lambda *a, **k: (lambda w: w[[w.thickness.argmin()]])(find(*a, **k)))
+    new = trim(phi, h, lo, t, stuck[[thinnest]], wedge, np.full(x.shape, 4.0))
+    assert Field(new, lo, h)(stuck.middle[[thinnest]])[0] > 0 and (new[x > 7] < 0).all()
+
+
 def test_a_thin_plate_of_the_design_space_is_not_cut():
     (x, y, z), lo = grid((10, 10, 4))
     phi, plate = np.full(x.shape, -4.0), np.abs(z) - 0.5

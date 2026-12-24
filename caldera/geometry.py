@@ -246,14 +246,31 @@ def _open_cad(geometry):
 
 def mesh_cad(geometry, regions, coarsen=1.0):
     """Mesh a CAD file with Gmsh. Coloured faces become groups named like "#ff0000"; several
-    solids that touch are joined into one conforming mesh, and each becomes a tet group."""
+    solids that touch are joined into one conforming mesh, and each becomes a tet group.
+
+    Where two round surfaces almost touch, coarse triangles on them can cross each other, and Gmsh gives up.
+    Then it gets another try with finer ones. Each try opens the file again: after an error Gmsh makes no more meshes."""
+    for finer in (1, 2, 4):
+        try:
+            return _mesh_cad(geometry, regions, coarsen, finer)
+        except _Crossed as err:
+            problem = err.__cause__
+    raise MeshError(f"Gmsh could not mesh {Path(geometry.file).name} at {geometry.mesh_size*coarsen:g} mm: {problem}. Look for two surfaces that "
+                    "touch or almost touch, such as a bore that just reaches the outside") from problem
+
+
+class _Crossed(Exception):
+    """Gmsh found triangles that cross each other."""
+
+
+def _mesh_cad(geometry, regions, coarsen, finer):
     from .regions import select
     h = geometry.mesh_size*coarsen
     with _open_cad(geometry) as (gmsh, colours):
         model, set_ = gmsh.model, gmsh.option.setNumber
         set_("Mesh.MeshSizeMax", h)
-        set_("Mesh.MeshSizeMin", min([h/3] + [r.size*coarsen for r in geometry.refine]))
-        set_("Mesh.MeshSizeFromCurvature", 12)             # keep small holes round
+        set_("Mesh.MeshSizeMin", min([h/3] + [r.size*coarsen for r in geometry.refine])/finer)
+        set_("Mesh.MeshSizeFromCurvature", 12*finer)       # keep small holes round
         model.mesh.generate(2)
 
         X, row = _nodes(gmsh)
@@ -287,7 +304,7 @@ def mesh_cad(geometry, regions, coarsen=1.0):
         try:
             model.mesh.generate(3)
         except Exception as err:
-            raise MeshError(f"Gmsh could not mesh {Path(geometry.file).name} at {h:g} mm: {err}") from err
+            raise _Crossed from err
 
         X, row = _nodes(gmsh)
         tets, solid = [], {}
