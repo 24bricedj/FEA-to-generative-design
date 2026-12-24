@@ -548,7 +548,7 @@ and it has no inside any more that a mesher could fill. The third common neighbo
 
 ## 21. Which places may be left out?
 
-**1.** `(1 - 5/221)^30 = 0.50`. So the old rule was right about as often as a coin. (The 221 places are not a fair sample, but the order of magnitude is what counts.)
+**1.** `(1 - 6/329)^30 = 0.58`. So the old rule was hardly better than a coin. (The 329 places are not a fair sample, but the order of magnitude is what counts.)
 
 **2.** Everything below `0.92/1.11 = 83%` of the limit, or below `0.92/1.4 = 66%`. In the engine mount that is the difference between 9 places and about 80. Most of them take two or three small meshes each,
 so the longer search costs minutes, and only a part that meets its limits gets it.

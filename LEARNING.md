@@ -452,7 +452,7 @@ to hold the peak. For that it has to guess how much finer meshes would add there
 of a finished part are easy ones. In the engine mount they rose by 11% at most, so the search ended after 9 places. One that was left out would have risen from 238 to 279 MPa, past the peak of 274.
 
 **Derive.**
-1. Of 221 places in two finished parts, 5 rose by more than 25%. A search leaves out 30 places that would beat the peak with such a rise. How likely is it that none of them does?
+1. Of 329 places in three finished parts, 6 rose by more than 25%. A search leaves out 30 places that would beat the peak with such a rise. How likely is it that none of them does?
 2. The peak has 92% of the limit. Which readings may be left out if the stress can be 1.11 times the reading? And with 1.4 times?
 3. A round cavity in a pulled bar has about twice the stress of the bar beside it, however small it is. The elements of the whole part are larger than the cavity and hardly see it. Up to which peak
    elsewhere does a rule with 1.4 find it? Which other information would you use, so that no factor is needed?

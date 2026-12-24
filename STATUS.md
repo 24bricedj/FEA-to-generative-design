@@ -18,8 +18,9 @@ Branch `caldera-package`. Updated 2026-12-24.
 - **The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
   The README on this branch says so. `main` still shows the old number until this branch is merged.
 - **Open:** the pull request, and the old published STL (both in section 4).
-- **Being checked again (24 December, 05:30).** My verifier left out places that read low on the coarse mesh and can still be hot (finding 35). That is corrected. With the longer search the engine mount
-  has **at most 280 instead of 275 MPa**, and the upright stays at 111. The two GE parts are being checked now. Until that is done, please do not quote their stress. Then all parts are made once more from scratch with the final code.
+- **Checked again on 24 December.** My verifier left out places that read low on the coarse mesh and can still be hot (finding 35). That is corrected. With the longer search the engine mount has
+  **at most 280 MPa, not 275**. The upright (111 MPa) and the 254 g design (688 MPa) keep their numbers. The new GE design has not been checked with the longer search yet.
+- **Running now, by itself, until about 10:00:** all parts once more from scratch with the final code, the new GE design first.
 
 ## The GE bracket, in the order you asked for
 
@@ -325,6 +326,7 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    compliance is also an independent check of the verifier: they agree within 0.1% for the engine mount, 0.3% for the upright and 1.7% for the GE bracket. The script's meshes were coarser, and coarser ones are always a little too stiff.
 35. **The verifier's search for hot places was too short. Phase 10 had the same kind of gap.** It looked at every place that could beat the peak if finer meshes added as much there as at the worst place so far. But the hottest
    places of a finished part are easy ones: in the engine mount they rose by 11% at most, so the search ended after 9 places. In the last part of finding 31 a place at a bolt rose from 479 to 641 MPa, and it was on the list
-   by luck. So I checked the finished parts again, down to places that would need a rise of 50 to 60%. Of 221 places in the engine mount and the upright, 5 rose by more than 25%, and one of them has a bound of 279 MPa where I had
-   reported a peak of at most 275. Now a part that meets its limits gets a longer search: every place is checked that could beat the peak with 1.4 times its reading, 60 to 80 places instead of 10. The report says how large the rise would have to be at the hottest
-   place left out. A test has a bar with a tiny cavity: the old rule reported 144 MPa for it, and finer meshes find more than 230.
+   by luck. So I checked the finished parts again, down to places that would need a rise of 40 to 60%. Of 329 places in the engine mount, the upright and the 254 g design, 12 rose by more than 15% and 6 by more than 25%, the largest by 32%.
+   One place in the engine mount has a bound of 279 MPa where I had reported a peak of at most 275. The other two parts keep their numbers. Now a part that meets its limits gets a longer search: every place is checked that could beat
+   the peak with 1.4 times its reading, 60 to 80 places instead of 10. The report says how large the rise would have to be at the hottest place left out. A test has a bar with a tiny cavity: the old rule reported 144 MPa for it, and
+   finer meshes find more than 230.
