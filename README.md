@@ -52,7 +52,7 @@ The broader thesis is unchanged — build every layer from first principles to u
  
 ## The `caldera` package: from a problem file to a checked part
 
-The phases below are research scripts, each written for one part. The `caldera/` package turns them into one tool. A text file describes the job: the space the part may use, where it is held, the loads, the material and the goal. One command returns a closed, printable solid and a report whose peak stress was checked on finer and finer meshes.
+The phases below are research scripts, each written for one part. The `caldera/` package turns them into one tool. A text file describes the job: the space the part may use, where it is held, the loads, the material and the goal. One command returns the finished part as a closed solid, and a report whose peak stress was checked on finer and finer meshes.
 
 ```bash
 pip install -e .                                 # Python 3.11 or newer
@@ -64,7 +64,7 @@ caldera verify  part.stl problem.yaml            # judge a part that was made el
 
 ![Engine mount: the part inside its design space, and its highest stress in any load case](images/caldera_engine_mount.png)
 
-*The first example, made with the third command. A CAD block of 748 g becomes a mount of **95.9 g** (7075-T6, three load cases of 15 to 30 kN, limit 300 MPa). Verified peak stress: at most **275 MPa**. Thinnest wall 1.76 mm (1.5 asked), no gap below 9 mm (3 asked), closed, in one piece, with the 5 holes of the CAD file and no others. Three rounds, 18 minutes on a laptop. Grey: closer than 4 mm to a bolt or the pin, where stress is not read.*
+*The first example, made with the third command. A CAD block of 748 g becomes a mount of **95.9 g** (7075-T6, three load cases of 18 to 30 kN, limit 300 MPa). Verified peak stress: at most **275 MPa**. Thinnest wall 1.76 mm (1.5 asked), no gap below 9 mm (3 asked), closed, in one piece, with the 5 holes of the CAD file and no others. Three rounds, 18 minutes on a laptop. Grey: closer than 4 mm to a bolt or the pin, where stress is not read.*
 
 **What `run` does**
 
