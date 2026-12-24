@@ -149,6 +149,7 @@ within a given mass. Limits can be combined freely:
 objective: mass
 constraints:
   max_stress: 300                        # von Mises, anywhere outside the zones left out below
+  margin: 5%                             # the design stays this far below every stress limit, the finished part is judged by the full limits
   max_displacement:
     - {region: hub, limit: 0.15, case: cornering, direction: y}       # case and direction are optional
   max_compliance: {lift: 5000}           # N mm, per load case or one number for all
@@ -158,6 +159,9 @@ manufacturing: {build_direction: z}      # max_overhang needs it
 ```
 
 A displacement limit applies to the mean displacement of the region.
+
+Without a `margin` a part ends right at its stress limit, where a difference of 1% between two meshes decides if it
+passes. 5% is a good choice for a part that will be made.
 
 ### keep and void
 

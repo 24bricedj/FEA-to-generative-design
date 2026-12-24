@@ -17,6 +17,7 @@ did this by hand, for one part.)
 """
 import hashlib
 import json
+import re
 import time
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
@@ -63,10 +64,14 @@ class Result:
 
 
 class Log:
-    """Prints lines and keeps them in a file, with the time since the start."""
+    """Prints lines and keeps them in a file, with the time since the start. If the last run in that file was
+    interrupted, this one goes on where it stopped, and so does the time."""
 
     def __init__(self, path, show=print):
-        self.show, self.start = show, time.time()
+        path = Path(path)
+        lines = re.findall(r"^ *([\d.]+) s  (.*)$", path.read_text(encoding="utf-8"), re.M) if path.exists() else []
+        ended = not lines or "Results in" in lines[-1][1] or lines[-1][1].startswith("stopped: ")
+        self.show, self.start = show, time.time() - (0 if ended else float(lines[-1][0]))
         self.file = open(path, "a", encoding="utf-8")
         self.file.write(f"\n===== {datetime.now():%Y-%m-%d %H:%M}, caldera {__version__}\n")
 
@@ -257,10 +262,15 @@ def stronger(model, tries):
     return d, " and ".join(did)
 
 
+def aim(model):
+    """The share of a stress limit that a repaired place should end up at."""
+    return min(AIM, 1 - model.problem.constraints.margin)
+
+
 def repair(model, part, checked, before=()):
     """More material where a finished part is too hot: a surface.Repair, or None if no place is.
 
-    Too hot is a checked place whose bound lies above AIM times its limit, or that has no bound, and any
+    Too hot is a checked place whose bound lies above `aim` times its limit, or that has no bound, and any
     other place where the whole part's own solution does, with what refining typically adds (see learn).
 
     What helps depends on the place. In a hollow it is a larger radius. Measured on an engine mount, the
@@ -285,14 +295,14 @@ def repair(model, part, checked, before=()):
     at a free edge the thickness behind the spot is not what counts.
 
     before : the repairs that this part has already had."""
-    size, hot = model.mesh.size, telling(checked.checks)
+    size, hot, goal = model.mesh.size, telling(checked.checks), aim(model)
     adds = refining_adds(hot)
-    spots = [(k.x, max(k.upper/k.limit, AIM)) for k in checked.checks if k.limit and (k.upper > AIM*k.limit or k.growing and k.upper > 0.6*checked.peak)]
-    spots += [(x, adds*share) for x, _, share in hot_spots(part.nodes, checked, size, least=AIM/adds)]
+    spots = [(k.x, max(k.upper/k.limit, goal)) for k in checked.checks if k.limit and (k.upper > goal*k.limit or k.growing and k.upper > 0.6*checked.peak)]
+    spots += [(x, adds*share) for x, _, share in hot_spots(part.nodes, checked, size, least=goal/adds)]
     if not spots:
         return None
     spots = sorted(spots, key=lambda s: -s[1])
-    P, need = np.array([x for x, _ in spots], float), np.array([share for _, share in spots])/AIM
+    P, need = np.array([x for x, _ in spots], float), np.array([share for _, share in spots])/goal
     X, F = part.vertices, part.triangles
     tree = cKDTree(X[F].mean(axis=1))
     near = [tree.query_ball_point(x, 0.5*size) or [tree.query(x)[1]] for x in P]
@@ -317,10 +327,13 @@ def repair(model, part, checked, before=()):
 
 
 def taught(model, lessons):
-    """The model as the optimizer should see it, with the lessons applied. The problem's own
-    limits stay what they are: the finished part is judged by those."""
+    """The model as the optimizer should see it: with the margin, and with the lessons applied. The problem's
+    own limits stay what they are: the finished part is judged by those.
+
+    The limits near joints are in model.weight, relative to max_stress, so the margin covers them too."""
     c = model.problem.constraints
-    tight = replace(c, max_compliance={k: v*lessons.compliance.get(k, 1.0) for k, v in c.max_compliance.items()},
+    tight = replace(c, max_stress=c.max_stress and c.max_stress*(1 - c.margin), margin=0.0,
+                    max_compliance={k: v*lessons.compliance.get(k, 1.0) for k, v in c.max_compliance.items()},
                     max_displacement=[replace(d, limit=d.limit*lessons.displacement.get(j, 1.0)) for j, d in enumerate(c.max_displacement)],
                     max_volume=c.max_volume and c.max_volume*lessons.volume, volume_fraction=c.volume_fraction and c.volume_fraction*lessons.volume,
                     max_overhang=c.max_overhang and c.max_overhang*lessons.overhang)
@@ -439,6 +452,11 @@ def _begin(problem, coarsen, say):
     if thin:
         notes.append(f"the geometry file has a wall of {thin[0]:.2f} mm near {np.round(thin[1], 1).tolist()}, thinner than min_wall = "
                      f"{problem.manufacturing.min_wall:g} mm. The optimizer cannot thicken it, only a change of that file can")
+    c = problem.constraints
+    if c.margin:
+        limits = [(c.max_stress, "")] + [(j.max_stress, f" near {j.region}") for j in problem.stress.joints]
+        notes.append(f"margin of {100*c.margin:g}%: the design aims at " + " and ".join(f"{top*(1 - c.margin):.4g} of {top:.4g} MPa{where}" for top, where in limits)
+                     + ". The finished part is judged by the full limits")
     large = coarsen == 1 and too_large_to_check(model)
     if large:
         notes.append(large)
@@ -450,10 +468,11 @@ def _begin(problem, coarsen, say):
 def too_large_to_check(model):
     """A note if the finished part will probably not fit into this computer's memory when its stress is checked, else None.
     The verifier refuses such a part, but only after the optimization, hours later. How much of the design space will be
-    left is a guess (13 to 16% in the three examples), and so is the number of elements, to about 30%."""
+    left is a guess (13 to 16% in the three examples), and so is the number of elements, to about 30%: with triangles
+    small enough for every hollow (part.FLAT), a mean element had 0.039 to 0.057 size^3 in those examples."""
     c, V, size, have = model.problem.constraints, model.V.sum(), part_size(model), installed_memory_gb()
     share = min([v for v in (c.volume_fraction, c.max_volume and c.max_volume/V) if v] or [0.15])
-    million = lambda s: share*V/(0.085*s**3)/1e6
+    million = lambda s: share*V/(0.05*s**3)/1e6
     need = GB_PER_MILLION*million(size)
     if need < 0.75*have:
         return None

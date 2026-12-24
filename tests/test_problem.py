@@ -111,6 +111,9 @@ def test_a_known_material_needs_only_its_name():
     (dict(objective="compliance"), "objective 'compliance' needs.*max_mass"),
     (dict(constraints__volume_fraction=1.4), "volume_fraction.*between 0 and 1"),
     (dict(constraints__max_stress=950), "max_stress.*950.*yield.*903"),
+    (dict(constraints__margin=5), "margin.*between 0 and 0.5.*5%"),
+    (dict(constraints__margin="5 MPa"), "margin.*'5 MPa'.*5%"),
+    (dict(constraints={"max_mass": 300, "margin": 0.05}), "margin.*max_stress"),
     (dict(units={"length": "furlong"}), "units.length.*'furlong'"),
     (dict(geometry__file="part.sldprt"), "sldprt.*STEP"),
 ])
@@ -139,6 +142,12 @@ def test_displacement_and_combined_limits():
     assert c.max_compliance == {"up": 2000}
     d = c.max_displacement[0]
     assert (d.region, d.case, d.limit) == ("pin", "up", pytest.approx(0.508)) and np.allclose(d.direction, [0, 1, 0])
+
+
+def test_a_margin_is_a_share_of_the_stress_limits():
+    assert load_problem(variant()).constraints.margin == 0
+    for text in (0.05, "5%", "5 %"):
+        assert load_problem(variant(constraints__margin=text)).constraints.margin == pytest.approx(0.05)
 
 
 def test_a_limit_on_overhangs_needs_a_build_direction():

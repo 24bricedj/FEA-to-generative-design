@@ -1,6 +1,7 @@
 """Problem file -> results folder: refusals, resuming, previews, and what one round learns from the last."""
 import hashlib
 import json
+import time
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -15,7 +16,7 @@ from caldera.geometry import load_geometry
 from caldera.optimize import fingerprint, optimize
 from caldera.part import PartError
 from caldera.pipeline import AIM, SPARE, Lessons, Try, better, correct, hot_spots, learn, next_try, printable, repair, run, stronger, taught
-from caldera.problem import ProblemError, load_problem
+from caldera.problem import Constraints, ProblemError, load_problem
 from caldera.surface import Field, reinforce
 from caldera.verify import Check
 
@@ -185,6 +186,22 @@ def test_corners_nobody_checked_are_learned_from_the_whole_part(designed):
     assert np.isclose(k[0, np.linalg.norm(P - corner, axis=1).argmin()], 1.2*1.1/SPARE)
 
 
+def test_the_time_of_an_interrupted_run_goes_on(tmp_path):
+    """The report gives the computing time. After an interruption it was only that since the last start."""
+    def start(last):
+        say = pipeline.Log(tmp_path/"log.txt", quiet)
+        so_far = time.time() - say.start
+        say.start -= 100
+        say(last)
+        say.file.close()
+        return so_far
+    assert start("round 1: optimizing") < 1                                     # and here the computer was switched off
+    assert 99 < start("whole part: 251508 quadratic tets") < 101
+    assert 199 < start("95 g, every limit is met. Results in results/mount") < 201
+    assert start("stopped: the design is not connected") < 1                     # the run before had come to its end
+    assert start("round 1: optimizing") < 1
+
+
 def test_an_interrupted_run_recognizes_its_later_rounds(designed, monkeypatch):
     """The lessons are computed again when a run goes on, and the last digits of a solution depend
     on how many processors share the work. The later rounds must still be found."""
@@ -249,7 +266,14 @@ def bracket():
 
 
 CORNER, LEG = [6.59, 10, 6.59], [26, 9, 6.0]             # in the hollow, and on the flat side of a leg
-COARSE = SimpleNamespace(mesh=SimpleNamespace(size=2.5), problem=SimpleNamespace(manufacturing=SimpleNamespace(min_wall=None, min_gap=None)))
+
+def coarse(margin=0.0):
+    """All that `repair` wants to know of a model."""
+    return SimpleNamespace(mesh=SimpleNamespace(size=2.5), problem=SimpleNamespace(
+        constraints=Constraints(max_stress=14.0, margin=margin), manufacturing=SimpleNamespace(min_wall=None, min_gap=None)))
+
+
+COARSE = coarse()
 
 
 def verified(part, checks, stress=0.0, limit=14.0, met=False):
@@ -476,6 +500,34 @@ def test_a_correction_is_remembered_and_never_shrinks(designed):
     first = learn(m, d, [check(hot, 1.3*s.max())], Lessons.none(m))
     again = learn(m, d, [check(hot, 1.1*s.max())], first)
     assert np.isclose(again.kappa[0, s.argmax()], 1.3/SPARE) and again.kappa.max() <= first.kappa.max() + 1e-12
+
+
+def test_the_optimizer_keeps_a_margin_and_the_part_is_judged_without_it(designed):
+    """Without a margin the parts ended within 1% of their limit, and the next small correction of the verifier threw them over it."""
+    m, d = designed
+    limit = m.problem.constraints.max_stress
+    safe = replace(m, problem=replace(m.problem, constraints=replace(m.problem.constraints, margin=0.05)))
+    checks = [check(LEG, 1.2*limit)]
+    for lessons in Lessons.none(m), learn(m, d, checks, Lessons.none(m)):                         # in the first round and in all others
+        assert taught(m, lessons).problem.constraints.max_stress == limit
+        assert np.isclose(taught(safe, lessons).problem.constraints.max_stress, 0.95*limit)
+    assert np.array_equal(learn(safe, d, checks, Lessons.none(m)).known, learn(m, d, checks, Lessons.none(m)).known, equal_nan=True)
+    assert safe.problem.constraints.max_stress == limit                           # what the finished part is judged by
+
+
+def test_the_margin_is_named_in_the_log_and_in_the_report(tmp_path):
+    """Notes are in both. Without this one nobody can tell why a part ends 5% below its limit."""
+    said = []
+    _, notes = pipeline.check(write_problem(tmp_path, constraints={"max_stress": 40, "margin": "5%"}), log=said.append)
+    assert any("margin of 5%" in n and "38 of 40 MPa" in n and "judged by the full" in n for n in notes) and "margin of 5%" in " ".join(said)
+
+
+def test_repairs_go_down_to_the_margin():
+    m, safe, part = COARSE, coarse(margin=0.05), bracket()
+    v = verified(part, [check(LEG, 0.96*14)])
+    assert repair(m, part, v) is None and len(repair(safe, part, v).places) == 1            # 96% of the limit is above 95%, not above 97%
+    v = verified(part, [check(LEG, 1.05*14)])
+    assert np.isclose(repair(safe, part, v).added[0]/repair(m, part, v).added[0], (1.05/0.95 - 1)/(1.05/AIM - 1), rtol=1e-3)
 
 
 def test_other_limits_are_tightened_by_what_was_missed(designed):

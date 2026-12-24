@@ -152,6 +152,7 @@ class DisplacementLimit:
 @dataclass
 class Constraints:
     max_stress: float = None
+    margin: float = 0.0                # share of max_stress, and of the limits near joints, that the design does not use
     max_volume: float = None           # mm^3 (max_mass is converted with the density)
     volume_fraction: float = None      # of the whole design space
     max_compliance: dict = field(default_factory=dict)       # load case -> N mm
@@ -436,13 +437,23 @@ class _Reader:
     def constraints(self, material):
         """The limits. A largest mass becomes a volume here, because with one material they are the same limit."""
         c = _table(self.raw.get("constraints") or {}, "constraints", (),
-                   ("max_stress", "max_mass", "max_volume", "volume_fraction", "max_compliance", "max_displacement", "max_overhang"))
+                   ("max_stress", "margin", "max_mass", "max_volume", "volume_fraction", "max_compliance", "max_displacement", "max_overhang"))
         out, w = Constraints(), "constraints."
         if "max_stress" in c:
             out.max_stress = self.pos(c["max_stress"], "stress", w + "max_stress")
             if material.yield_stress and out.max_stress > material.yield_stress:
                 raise ProblemError(f"constraints.max_stress = {out.max_stress:g} MPa is above the material's yield stress "
                                    f"of {material.yield_stress:g} MPa. The analysis is linear, so it means nothing up there")
+        if "margin" in c:
+            try:
+                text = str(c["margin"]).strip()
+                out.margin = float(text[:-1])/100 if text.endswith("%") else float(text)
+            except ValueError:
+                raise ProblemError(f"constraints.margin: cannot read {c['margin']!r}. It is a share, such as 0.05 or 5%") from None
+            if not 0 <= out.margin < 0.5:
+                raise ProblemError(f"constraints.margin must be between 0 and 0.5, got {out.margin:g}. It is a share, such as 0.05 or 5%")
+            if out.margin and not out.max_stress:
+                raise ProblemError("constraints.margin is a share of the stress limits, so it needs max_stress")
         if "max_mass" in c:
             out.max_volume = self.pos(c["max_mass"], "mass", w + "max_mass")/material.density
         if "max_volume" in c:
