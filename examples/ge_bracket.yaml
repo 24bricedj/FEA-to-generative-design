@@ -1,4 +1,5 @@
-# The GE jet engine bracket, as in Phase 10b (ge_joint.py).
+# The GE jet engine bracket, as in Phase 10b (ge_joint.py), with two additions: the design keeps a
+# margin below the stress limits, and the part must be as stiff as the winner of GE's challenge.
 #
 # The geometry is licensed for non-commercial use, so it is not in this repository. Get the
 # original bracket from SimJEB, then make the design space with Phase 8's mesh_ge.py and
@@ -24,7 +25,10 @@ load_cases:                               # equal: every pin node takes the same
   torsion: [{region: pin, moment: [0, 0, 5000 lbf*in], spread: equal}]
 
 objective: mass
-constraints: {max_stress: 706}
+constraints:
+  max_stress: 706
+  margin: 5%                              # the design aims at 670 MPa, and at 570 near the bolts. The finished part is judged by 706 and 600
+  max_compliance: {vertical: 40700, horizontal: 23100, diagonal: 20200, torsion: 9900}       # N mm: what the winner has (ge_winner.py), rounded down
 stress:
   exclude: 3
   joints: [{region: bolts, within: 10, max_stress: 600}]      # rule A2: a lower limit near the bolts
