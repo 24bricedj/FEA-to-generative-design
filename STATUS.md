@@ -2,10 +2,23 @@
 
 Branch `caldera-package`. Updated 2026-12-23.
 
-**In short:** one command now goes from a problem file to a finished part, its verified peak
-stress and a report. So far that is proven on a small test plate (80 seconds, 3 rounds, 13.98 MPa
-verified against a limit of 14). Next come the engine mount example and then the GE bracket
-through the same command.
+## Right now
+
+**What works.** One command goes from a problem file to a finished part, its verified peak stress and a report.
+The engine mount (our own part, STEP file, 3 load cases, limit 300 MPa) becomes a 95.9 g part from a
+748 g block. Its verified peak stress is at most 275 MPa, it is closed and in one piece, has the 5 holes of the CAD file and no others, and no
+wall is thinner than 1.76 mm (1.5 asked). That took 18 minutes, in a fresh clone with its own Python environment.
+
+**Running.** The complete test suite. Its last complete run is older than the newest changes (the limit on overhangs, and last rounds that only
+add material). The tests of the changed files pass.
+
+**Next.**
+1. The suspension upright (STEP file) through the same command, with a picture.
+2. The engine mount once more with a limit on overhangs.
+3. The GE bracket through the same command, from its problem file. This is a new design. The chain of Phase 10 runs
+   (joint600, jk1, jk3) is not being repeated.
+4. The nested study on the GE winner, so that the two can be compared at all.
+5. The 254 g part with a new surface from its density field, once its input files are here.
 
 **The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest
 computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
@@ -27,18 +40,23 @@ python -m caldera verify  part.stl problem.yaml   # judge a part that was made e
 | Filter, projection, stress measure, all gradients | done, tested against finite differences |
 | Optimizer: GCMMA with several limits, checkpoints | done, tested |
 | Problem file, early checks with clear messages | done, tested |
-| Density to a clean, closed part with minimum walls and gaps | done, tested. A GE design from Phase 10 (jk1) comes out with 1.33 mm walls (1.27 needed), 2.97 mm gaps (2.54 needed), 1 body, 6 + 2 holes, 259.8 g |
-| Stress verifier on nested meshes | done, tested against exact solutions |
-| Pipeline, report, command line | done, tested on a small plate |
-| Example that is not GE (engine mount, STEP file) | problem file written, preview runs, full run next |
-| GE bracket from a problem file, compared with Phase 10 | to do |
+| Density to a clean, closed part with minimum walls and gaps | done, tested; a minute for the engine mount. A GE design from Phase 10 (jk1) comes out with 1.33 mm walls (1.27 needed), 2.97 mm gaps (2.54 needed), 1 body, 6 + 2 holes, 259.8 g |
+| Stress verifier on nested meshes | done, tested against exact solutions. A peak close to its limit gets up to five meshes, so the error band is narrow where it matters |
+| Pipeline, report, command line | done, tested on a small plate. After three optimized designs that miss a limit, the best one keeps its layout and gets thicker |
+| Limit on overhangs for printing (`max_overhang`, `build_direction`) | done, tested; a full run with it is still to do |
+| Example that is not GE (engine mount, STEP file) | done in a fresh clone: 95.9 g, at most 275 of 300 MPa, 3 rounds, 18 minutes |
+| Guide to the problem file (`examples/README.md`) | done; every snippet in it is loaded by a test |
+| GE bracket from a problem file, compared with Phase 10 | set-up done, see the table below. Full run to do |
 | 254 g part checked with the new verifier, compared with the force-loaded cuts | done: the two methods agree at the 23 old spots, and three flaws of the STL turned up (finding 1) |
 | 254 g part cleaned up from its density field | waits for `ge_254g_inputs.zip` and `ge_254g_field.zip` |
 | Second demo (suspension upright, STEP file) | geometry and problem file written, checked, not optimized yet |
 | Learning notes (`LEARNING.md`, `LEARNING_SOLUTIONS.md`) | done for everything built so far |
-| README section, install from a fresh clone | to do |
+| Install and run from a fresh clone | done: install, check and run, one command each |
+| README section | done |
 
-Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (277 tests, 2 minutes).
+Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (345 tests, 2 to 3 minutes).
+The slow suite, `pytest -m slow`, runs the phase scripts' own checks and 2D reference cases, repeats Phase 7's fine
+bracket and compares the GE bracket with Phase 10. The GE tests need the licensed geometry and are skipped without it.
 
 ## Baseline: the phase scripts before anything was changed
 
@@ -57,6 +75,21 @@ Run on copies of the phase folders, 2026-12-22.
 at h = 2 and h = 1. The failing elements have gradients about 1000 times smaller than the
 largest, so their single-element differences are round-off. The gradient itself is right:
 `tests/test_stress.py` checks it along a random direction to 1e-6.
+
+## The same checks through the package
+
+| Check | Phase scripts | Package |
+|---|---|---|
+| Phase 7 fine bracket, 263,931 tets | c = 4.9540 | c = 4.9540 after 43 updates (`tests/test_phase7.py`) |
+| Displacements of the GE winner against OptiStruct | 0.00% x 3, 1.93% torsion | better than 0.001% in all four cases (finding 3) |
+| Phase 10's jk1 design, with Phase 10's inputs | p-norm 1592.170, peaks 706.3, 701.6, 657.3, 678.5 MPa, 252.99 g | the same: p-norm to 3e-8, its gradient to 4e-7 (`tests/test_ge.py`) |
+| The same design with the package's own set-up | | p-norm +0.4%, peaks 680, 687, 656, 651 MPa, 257.9 g. Every difference is explained (findings 3, 12, 13) |
+| Gradients against finite differences | 1e-6 | 1e-6 or better for every objective and limit, overhangs included |
+
+Not repeated: the 387 g part (ref2), because its density field is not on this machine, and the 254 g part (jk3), whose
+field is still to come. The package is 3D only, so the 2D examples stay in their phase folders and are run there
+(`tests/test_phase_scripts.py`): L-bracket 0.311, MBB beam 202.77 with OC. With MMA it is 202.41 with NumPy 2.3.5 and 202.24
+with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the last digits decide where it stops.
 
 ## Findings so far
 
@@ -84,7 +117,7 @@ largest, so their single-element differences are round-off. The gradient itself 
 3. **The 1.93% torsion mismatch was a load error, and it is solved.** `rbe3_moment_z` assumes the
    loaded nodes are balanced around the axis. The winner's pin nodes are not, so the formula adds
    a stray moment (1.7% of the torque, about y). With the full inertia matrix of the node
-   group (`caldera.loads.spread_load`) the displacement field matches OptiStruct to 0.0000%.
+   group (`caldera.loads.spread_load`) the displacement field matches OptiStruct to better than 0.001%.
    The winner's torsion peak on the 1 mm mesh becomes 855 MPa instead of 847.
 4. **The linear solver was the bottleneck.** On the 392k-tet GE mesh a direct solver (PARDISO)
    factorizes in 1.1 s and solves four load cases in 0.6 s with residuals near 1e-11.
@@ -104,3 +137,19 @@ largest, so their single-element differences are round-off. The gradient itself 
    merged now. TetGen also runs in a process of its own with a time limit.
 9. **Gmsh 5 changes the default file format** to 4.2, which meshio cannot read. The package
    pins Gmsh below 5 and explains the problem if someone brings such a file.
+10. **Curved surface patches had kinks between them, and kinks raise the stress.** The verifier bends the
+   triangles of the part into smooth patches. Neighbours shared their edge, but not their tangent plane:
+   at creases they met at 1 to 2 degrees. Every such inside kink is a weak singularity, about 1% more
+   stress per halving of the mesh, for ever. The patches now share tangent planes along their edges (Walton and Meek, 1996).
+11. **A solid ring as thick as the zone where stress is not read is a trap.** Its whole surface lies at the edge of
+   that zone, and rounding decides for each node whether it counts. All of it counts now.
+12. **Phase 8's GE mesh holds two of the four bolts on one wall too many.** The match by colour also picked up an inner
+   wall 8 mm from the axis (864 nodes). The package holds only what lies on the outside. It changes the
+   peaks by 0.5% at most.
+13. **Phase 10 filtered its solid zones too.** So their rims were half-dense, and the mass of a design came out about 5 g
+   low on 253. In the package a solid zone is really solid.
+14. **Optimizing once more is a gamble when a part misses its limit by 1%.** The next design moves material and makes new corners:
+   the engine mount went from 1.2% over its limit to 4.3% over. The same layout with thicker members is predictable:
+   3% more material lowered the peak by 8%, 6% by 16%. So the last two rounds only add material.
+15. **Three meshes are not always enough.** Once the true value was 1.5% above the upper bound from three meshes. Near the
+   limit the verifier now goes on to a fourth and fifth mesh before it says "met".

@@ -50,6 +50,56 @@ The broader thesis is unchanged — build every layer from first principles to u
  
 ---
  
+## The `caldera` package: from a problem file to a checked part
+
+The phases below are research scripts, each written for one part. The `caldera/` package turns them into one tool. A text file describes the job: the space the part may use, where it is held, the loads, the material and the goal. One command returns a closed, printable solid and a report whose peak stress was checked on finer and finer meshes.
+
+```bash
+pip install -e .                                 # Python 3.11 or newer
+caldera check   examples/engine_mount.yaml       # complete? possible at all? (seconds)
+caldera preview examples/engine_mount.yaml       # a coarse design in a minute or two, not verified
+caldera run     examples/engine_mount.yaml       # the real thing: results/engine_mount/report.html, part.stl
+caldera verify  part.stl problem.yaml            # judge a part that was made elsewhere
+```
+
+![Engine mount: the part inside its design space, and its highest stress in any load case](images/caldera_engine_mount.png)
+
+*The first example, made with the third command. A CAD block of 748 g becomes a mount of **95.9 g** (7075-T6, three load cases of 15 to 30 kN, limit 300 MPa). Verified peak stress: at most **275 MPa**. Thinnest wall 1.76 mm (1.5 asked), no gap below 9 mm (3 asked), closed, in one piece, with the 5 holes of the CAD file and no others. Three rounds, 18 minutes on a laptop. Grey: closer than 4 mm to a bolt or the pin, where stress is not read.*
+
+**What `run` does**
+
+1. **Check** the input. Wrong units, empty regions, a part that can still move, impossible limits and sharp inside corners are reported within seconds, in plain words.
+2. **Optimize** the density (SIMP, PDE filter, projection). Every step is checked against the real stress before it is accepted (GCMMA), and one direct factorization serves all load cases.
+3. **Make the part.** The density becomes one closed solid. Its interfaces come from the CAD file, walls and gaps are brought up to their minimum, and both are measured again on the finished triangles.
+4. **Verify** the finished part, not the density: quadratic elements for the whole part, then nested meshes around every place that could hold the peak.
+5. **Learn.** If the part misses a limit, the optimizer is told how much its own numbers were off, and goes on from its last design. If that is still not enough after three designs, the best one keeps its layout and gets a little thicker.
+
+**What goes into the file.** Lengths in mm, forces in N and stresses in MPa, or any number with its own unit:
+
+```yaml
+geometry: {file: engine_mount.step, mesh_size: 2.5}     # a CAD file or a mesh
+material: 7075-T6
+regions:                                                # surfaces, found by their shape
+  bolts: {cylinder: {axis: y, radius: 4.5}}
+  pin: {cylinder: {axis: z, radius: 6}}
+supports: [{region: bolts, fix: xyz}]
+load_cases:
+  lift: [{region: pin, force: [0, 30 kN, 0], spread: bearing}]
+objective: mass                                         # or compliance
+constraints: {max_stress: 300}                          # also mass, compliance, displacement, overhangs, in any combination
+manufacturing: {min_wall: 1.5, min_gap: 3}
+```
+
+[examples/README.md](examples/README.md) explains every entry. To use your own part, put its STEP file there.
+
+**How far the numbers can be trusted.** The peak stress is an estimate with a safety factor (grid convergence index), not a proof, and it holds for the model: linear, static, perfectly rigid supports, the same material everywhere. Given Phase 10's inputs, the package returns Phase 10's numbers for the GE bracket (p-norm to 3e-8, gradient to 4e-7), and it matches OptiStruct's displacement field of the winning bracket to better than 0.001% in all four load cases.
+
+**What it does not do yet:** fatigue, contact, large deformations, heat, and support structures for printing (undersides that need them can be limited, but tips that start in mid-air are only counted).
+
+The math that is new in the package is in [LEARNING.md](LEARNING.md), with exercises. The state of the work and everything that is not proven yet is in [STATUS.md](STATUS.md).
+
+---
+
 ## Phase 1: 1D Bar FEA
  
 A complete linear finite element solver for the 1D bar, built entirely from first principles.
