@@ -3,6 +3,7 @@ import numpy as np
 import pytest
 from scipy import ndimage
 from scipy.optimize import brentq
+from scipy.spatial import cKDTree
 
 from caldera.part import hollows
 from caldera.surface import (DesignField, Field, Repair, clean, close_gaps, contour, distance, find_walls, near_change, reinforce, run_on, smooth_where,
@@ -33,6 +34,22 @@ def inner(P, limit=4.5):
 def volume(phi, h=H):
     """Volume of the material, with the cut grid cells counted in part."""
     return np.clip(0.5 - phi/h, 0, 1).sum()*h**3
+
+
+def bend(f, X, within):
+    """By how many degrees the surface f = 0 turns inward near the points X, at most, within so many mm. A fillet of radius r turns by within/r."""
+    slope = lambda P, e=0.02: np.stack([f(P + d) - f(P - d) for d in e*np.eye(3)], axis=1)/(2*e)
+    P = np.concatenate([X + np.random.default_rng(k).normal(0, 0.3*f.h, X.shape) for k in range(12)])
+    for _ in range(6):                                                              # onto the surface
+        g = slope(P)
+        P = P - (f(P)/(g*g).sum(axis=1))[:, None]*g
+    n, tree, most = slope(P), cKDTree(P), 0.0
+    n /= np.linalg.norm(n, axis=1)[:, None]
+    for i in range(0, len(P), 5):
+        k = np.array(tree.query_ball_point(P[i], within))
+        inward = np.einsum("ij,ij->i", P[k] - P[i], n[k] - n[i]) < 0
+        most = max(most, (np.degrees(np.arccos(np.clip(n[k] @ n[i], -1, 1)))*inward).max())
+    return most
 
 
 def test_distance_repairs_a_distorted_field():
@@ -423,6 +440,17 @@ def test_a_thin_plate_of_the_design_space_is_not_cut():
     phi, plate = np.full(x.shape, -4.0), np.abs(z) - 0.5
     new, stuck = clean(phi, H, lo, 2.0, 4.0, plate)
     assert len(stuck) and trim(phi, H, lo, 2.0, stuck, plate, np.full(x.shape, 4.0)) is phi
+
+
+@pytest.mark.parametrize("shift", [0.0, 0.09])
+def test_a_filled_valley_is_as_round_as_asked_for(shift):
+    """The closing works on a grid, so its fillets are a little bumpy, and they begin with a kink. A fillet of 1.1 mm had places of 0.7 mm."""
+    (x, y, z), lo = grid((9, 9, 4))
+    valley = np.clip(np.minimum(x + y - shift, y - x - shift)*np.sqrt(0.5), -2.2, 2.2)                # two walls at right angles
+    closed = close_gaps(valley, H, 1.1)
+    f = Field(smooth_where(closed, np.abs(closed - valley) > 0.05*H), lo, H)
+    X = contour(f.values, H, lo)[0]
+    assert bend(f, X[(np.abs(X[:, 0]) < 2.5) & (np.abs(X[:, 2]) < 0.7)], within=0.33) < 1.3*np.degrees(0.33/1.1)
 
 
 def test_smoothing_removes_a_step_and_leaves_a_thin_rod_alone():

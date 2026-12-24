@@ -13,13 +13,13 @@ Branch `caldera-package`. Updated 2026-12-24.
 | GE bracket, new design | 265.3 g from 2,071 g | at most 676 (706) MPa. At the bolts at most 556 (600) MPa | 1.40 (1.27) mm | 6 of the design space, 3 of the optimizer | 51 minutes |
 
 - **On your computer:** open `report.html` in `results/engine_mount`, `results/upright` and `results/ge_bracket`. The part itself is `part.stl` beside it.
-- **Tests:** all 454 fast and all 11 slow ones pass (24 December, on Windows). Run twice, the 254 g design gave exactly the same part.
+- **Tests:** all 457 fast and all 11 slow ones pass (24 December, on Windows). Run twice, the 254 g design gave exactly the same part.
 - **Nothing has been printed or loaded yet.** All of this is the result of a linear model.
 - **The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
   The README on this branch says so. `main` still shows the old number until this branch is merged.
 - **Open:** the pull request, and the old published STL (both in section 4).
-- **The numbers in this table are being made again** (24 December, by itself, until the afternoon). Three more flaws turned up when I looked into a place whose stress kept rising (findings 36 to 38): tiny dents in the
-  surface that the verifier works on, stress that depended on the size of the surface triangles, and repairs that could leave a sharp point. All three are corrected and have tests. **The largest effect: the new GE
+- **The numbers in this table are being made again** (24 December, by itself, until the afternoon). Four more flaws turned up when I looked into places whose stress kept rising (findings 36 to 39): tiny dents in the
+  surface that the verifier works on, stress that depended on the size of the surface triangles, repairs that could leave a sharp point, and sharp seams at the solid layers. All four are corrected and have tests. **The largest effect: the new GE
   design is at its limit of 706 MPa, not 4% below it.** The hottest place has 697 to 705 MPa, where I had reported 640 and "at most 676". It gets another round now. The engine mount and the 254 g design hold.
 
 ## The GE bracket, in the order you asked for
@@ -164,7 +164,7 @@ placeholder loads until you set your own (1.6 g in a corner, 120 MPa, 0.15 mm at
 | Install and run from a fresh clone | done: install, check and run, one command each |
 | README section | done |
 
-Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (449 tests, about 4 minutes, all pass).
+Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (457 tests, about 4 minutes, all pass).
 The slow suite, `pytest -m slow`, runs the phase scripts' own checks and 2D reference cases, repeats Phase 7's fine
 bracket and compares the GE bracket with Phase 10. The GE tests need the licensed geometry and are skipped without it.
 
@@ -341,3 +341,7 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
 38. **A repair could leave a sharp point.** Where the filling of a hollow gets thinner on the way out through a slot, its two sides met in a point. In a small test plate the stress went from 14 to 36 MPa there. A wall that moves
    outward also made the hollow beside it sharper. Now every hollow near a repair gets the usual smallest radius again. (My first idea was a filling whose radius shrinks with the distance. It left no points either, but it added
    only half as much material, and the engine mount went from 276 to between 280 and 313 MPa. So the old way stayed.)
+39. **Where a solid layer comes out of the surface, a sharp crease could stay.** The optimizer's surface and the solid layer around a bolt or a pin can meet at a shallow angle. The ball that rounds all hollows then finds
+   0.02 mm to fill there, less than it takes notice of, so the crease stayed. At one on the engine mount the stress was still rising after five meshes (170, 171, 174, 176, 180 MPa). It was not the hottest place, but a place
+   without a bound counts as a miss. Now the seam is smoothed like every other change of the surface. That smoothing also got a little stronger (1.5 grid steps, not 1), because the fillets were bumpy: one that should have
+   1.6 mm had spots of 1.1 mm. The same engine mount, 95.1 g in both cases, went from at most 279 to at most 269 MPa, and no place rises any more.

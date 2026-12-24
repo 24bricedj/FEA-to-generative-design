@@ -67,8 +67,10 @@ def test_a_round_that_breaks_off_does_not_cost_the_ones_before_it(tmp_path, monk
     monkeypatch.setattr("caldera.pipeline.optimize", plate_with_a_hole)
     monkeypatch.setattr("caldera.pipeline.make_part", second_fails)
     r = run(write_problem(tmp_path, constraints={"max_stress": 10.8}), tmp_path/"out", rounds=3, log=quiet)
-    assert [t["round"] for t in r.rounds][:2] == [1, 3] and r.rounds[-1]["kept"] and not r.rounds[0]["ok"] and r.ok
-    assert r.part.mass > r.rounds[0]["mass"] and any("round 2 broke off: the design is not connected" in n for n in r.notes)
+    first, *later = r.rounds
+    assert first["round"] == 1 and later[0]["round"] == 3 and not first["ok"] and all(t["kept"] for t in later)
+    assert r.checked.peak < 0.95*first["peak"]             # test_a_design_that_exists_already... asks for repairs that end up below the limit
+    assert r.part.mass > first["mass"] and any("round 2 broke off: the design is not connected" in n for n in r.notes)
     assert (tmp_path/"out"/"part.stl").exists()
 
 

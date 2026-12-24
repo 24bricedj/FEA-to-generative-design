@@ -1,6 +1,8 @@
 """From an optimized density to one clean solid."""
 import numpy as np
+from scipy.optimize import brentq
 from test_optimize import model
+from test_surface import bend
 
 from caldera.optimize import Design
 from caldera.surface import design_field
@@ -44,6 +46,18 @@ def test_solid_zones_keep_their_exact_shape():
     x = np.linspace(0, 6, 241)
     line = f.field(np.stack([x, 0*x + 2, 0*x + 12], axis=1))
     assert (line[x < 2.9] < 0).all() and np.isclose(x[np.argmax(line > 0)], 3.0, atol=0.05)
+
+
+def test_a_solid_zone_joins_the_surface_without_a_crease():
+    """The end face of a zone at x = 3 and a surface that leaves it at 20 degrees. The ball that rounds all hollows fills only 0.015 mm there,
+    less than the closing notices (a tenth of a grid step). So the crease stayed as it was, and at such a one the stress kept rising."""
+    def leaning(x, y, z):
+        return 0.5 + (3 + np.tan(np.radians(20))*(z - 12) - x)/8
+    f = design_field(plate(), design(plate(), leaning), h=0.25).field
+    z = np.linspace(4, 20, 100)
+    edge = [brentq(lambda s: f([[s, 2, t]])[0], 2, 8) for t in z]
+    assert np.isclose(edge[0], 3, atol=0.05) and edge[-1] > 5                                    # the zone below, the surface above
+    assert bend(f, np.c_[edge, 0*z + 2, z], within=0.25) < 12
 
 
 def test_the_surface_runs_straight_out_through_the_wall_of_the_design_space():

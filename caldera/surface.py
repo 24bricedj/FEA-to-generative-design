@@ -425,10 +425,13 @@ def smooth(f, cells):
     return 2*f - blur(f)
 
 
-def smooth_where(phi, changed, cells=1.0):
-    """Smooth the field, but only around the marked grid points, fading out over a few steps."""
+def smooth_where(phi, changed, cells=1.5):
+    """Smooth the field, but only around the marked grid points, fading out over a few steps.
+
+    A fillet from close_gaps is a little bumpy, because the grid cuts off the bottom of the valley that the ball rolls
+    in. With 1 cell its sharpest places kept 2/3 of the radius asked for, with 1.5 cells 5/6 or more."""
     share = np.clip(2*ndimage.gaussian_filter(ndimage.binary_dilation(changed, iterations=3).astype(np.float32), 1.5), 0, 1)
-    return locally(lambda f: smooth(f, cells), phi, share > 0.01, 6)*share + phi*(1 - share)
+    return locally(lambda f: smooth(f, cells), phi, share > 0.01, int(np.ceil(6*cells)))*share + phi*(1 - share)
 
 
 # ---------------------------------------------------------------- the whole chain
@@ -553,7 +556,8 @@ def design_field(model, design, h=None, spare=0.0, skin=None):
         notes.append(f"the surface was drawn at a density of {np.clip(level, 0.25, 0.75):.2f} instead of about 0.5, because much of "
                      "the design is half-dense. The part may differ from what was optimized; trust the verified numbers")
     level = float(np.clip(level, 0.25, 0.75))
-    phi = np.minimum(distance(level - rho, h, band), zone)
+    first = distance(level - rho, h, band)            # smooth everywhere: whatever changes from here on may leave a kink
+    phi = np.minimum(first, zone)
     del rho, free
     volumes = {"design": float(design.info["volume"])}
 
@@ -561,7 +565,6 @@ def design_field(model, design, h=None, spare=0.0, skin=None):
         volumes[name] = float((inside & (phi < 0)).sum()/inside.sum()*model.V.sum())
 
     count("surface")
-    first = phi
     gap += spare                                      # the triangles also cut the corners inside a gap
     phi = close_gaps(phi, h, gap/2)
     count("gaps closed")
@@ -588,7 +591,8 @@ def design_field(model, design, h=None, spare=0.0, skin=None):
             at = np.round(stuck.middle[stuck.thickness.argmin()], 1).tolist()
             notes.append(f"the design space itself is only {stuck.thickness.min():.2f} mm thick near {at}, less than min_wall = "
                          f"{t:g} mm. Only a change of the geometry file can fix that")
-    # where one of these steps begins or ends it leaves a small kink, and a kink is a notch
+    # Where one of these steps begins or ends it leaves a small kink, and a kink is a notch. So is the seam where a solid
+    # zone comes out of the surface. If they meet at less than 25 degrees, close_gaps finds nothing worth filling there
     phi = np.minimum(smooth_where(phi, np.abs(phi - first) > 0.05*h), zone)
     return DesignField(Field(phi, lo, h), inside, level, wall, gap, envelope, notes, volumes, ends=spare)
 
