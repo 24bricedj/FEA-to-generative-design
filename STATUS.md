@@ -38,7 +38,7 @@ Your input files are unpacked. The mesh hash matches, and so do all other checks
 - The engine mount with a limit on overhangs: 103.6 g instead of 95.0 g, at most 282 of 300 MPa, and 1,488 instead of 2,864 mm^2 of undersides that need support. It took all five rounds.
 - A part that is a little too hot now gets more material only at the hot places (finding 26). Both examples were repeated with that. The engine mount has 95.0 g as before, but at most 275 instead of 296 MPa. The upright has 409.1 g instead of 430.5 g, and at most 111 of 120 MPa.
 - `caldera run problem.yaml --design rho.npy` makes a verified part from a density that exists already.
-- A wrong radius or centre in a problem file is now answered with the holes that are there. And one wrong centre among several stops the run: before, the other bolts were held and nothing was said about the missing one.
+- A wrong radius or centre in a problem file is now answered with the holes that are there. And one wrong centre among several stops the run: before, the other bolts were held and nothing was said about the missing one. `check` also lists every hole of a region now, and the force and moment that each load case adds up to.
 
 **Tested after that:** whether a repair directly after round 1 does as well as optimizing again. It does not (finding 31), so the rule stays as it was.
 
@@ -151,7 +151,7 @@ placeholder loads until you set your own (1.6 g in a corner, 120 MPa, 0.15 mm at
 | Install and run from a fresh clone | done: install, check and run, one command each |
 | README section | done |
 
-Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (440 tests, about 4 minutes, all pass).
+Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (445 tests, about 4 minutes, all pass).
 The slow suite, `pytest -m slow`, runs the phase scripts' own checks and 2D reference cases, repeats Phase 7's fine
 bracket and compares the GE bracket with Phase 10. The GE tests need the licensed geometry and are skipped without it.
 

@@ -33,7 +33,7 @@ from .optimize import fingerprint, given, optimize
 from .overhang import STEEP, hanging, islands, least_support
 from .part import LOOK, PartError, adopt, hollows, make_part, read_stl, straight_through, thin_cad_wall, wanted_gap, write_stl
 from .problem import ProblemError, load_problem
-from .regions import RegionError
+from .regions import RegionError, as_written
 from .solver import SolveError
 from .surface import Repair
 from .verify import verify
@@ -424,7 +424,13 @@ def _begin(problem, coarsen, say):
     supports, X = {s.region: "ball joint" if s.joint == "ball" else "support" for s in problem.supports}, model.nodes
     for name, r in model.regions.items():
         used = ([supports[name]] if name in supports else []) + [f"load in {c}" for c, ls in problem.load_cases.items() if name in {l.region for l in ls}]
-        say(f"  {name}: {len(r.faces)} triangles, {r.area(X):.4g} mm^2, around {np.round(X[r.nodes].mean(axis=0), 1).tolist()}: " + (", ".join(used) or "not used"))
+        at = [as_written(np.round(p, 1)) for p in r.pieces(X)]
+        where = f"{r.area(X):.4g} mm^2 around {at[0]}" if len(at) == 1 else (
+            f"{len(at)} surfaces, {r.area(X):.4g} mm^2 in all, at {', '.join(at[:-1][:7])}{' ...' if len(at) > 8 else ''} and {at[-1]}")
+        say(f"  {name}: {where}: " + (", ".join(used) or "not used"))
+    for name, F in zip(model.cases, model.F.T.reshape(len(model.cases), -1, 3)):
+        total = lambda f, unit: "[" + ", ".join(f"{round(v/unit, 2) + 0.0:.6g}" for v in f.sum(axis=0)) + "]"
+        say(f"  {name}: force {total(F, 1)} N, moment about the origin {total(np.cross(X, F), 1000)} N m")
     solid = check_targets(model)
     say(f"{len(model.tets)} elements of about {model.mesh.size:.2g} mm, {len(model.cases)} load cases. Completely solid: "
         f"{solid.volume*problem.material.density:.4g} g, of which {100*model.V[model.keep].sum()/solid.volume:.0f}% must stay; peak stress "

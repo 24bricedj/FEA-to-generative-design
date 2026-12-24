@@ -14,6 +14,8 @@ Here nothing about the part is known in advance, and any shape of patch works.
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 from .loads import fit_cylinder, triangle_areas, triangle_normals
@@ -55,6 +57,17 @@ class Region:
 
     def area(self, X):
         return float(triangle_areas(X, self.faces).sum()) if len(self.faces) else 0.0
+
+    def pieces(self, X):
+        """The middle of each connected piece of the surface: one for every bolt hole, for example. Shape (pieces, 3)."""
+        node = np.unique(self.faces, return_inverse=True)[1].reshape(-1, 3)
+        links = coo_matrix((np.ones(2*len(node)), (node[:, [0, 1]].ravel(), node[:, [1, 2]].ravel())), shape=(node.max() + 1,)*2)
+        count, label = connected_components(links, directed=False)
+        A = triangle_areas(X, self.faces)
+        total = np.bincount(label[node[:, 0]], A, count)
+        middle = X[self.faces].mean(axis=1)*A[:, None]
+        at = np.stack([np.bincount(label[node[:, 0]], middle[:, i], count) for i in range(3)], axis=1)/total[:, None]
+        return at[np.lexsort(np.round(at, 1).T[::-1])]
 
 
 # ------------------------------------------------------------ distance to a patch
@@ -173,8 +186,6 @@ def find_cylinders(X, faces, axis, max_bend=50.0):
     to the next, so: keep those, join neighbours that meet at less than `max_bend` degrees,
     and fit a cylinder to each connected patch. 50 degrees accepts a hole meshed with as
     few as 8 facets (45 degrees each) and rejects a hexagon (60)."""
-    from scipy.sparse import coo_matrix
-    from scipy.sparse.csgraph import connected_components
     n = triangle_normals(X, faces)
     side = np.where(np.abs(n @ axis) < 0.35)[0]
     f = faces[side]

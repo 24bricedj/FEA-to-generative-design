@@ -18,8 +18,9 @@ caldera preview examples/engine_mount.yaml     # a coarse design, not verified
 caldera run     examples/engine_mount.yaml     # results/engine_mount/ with report.html, part.stl, part.vtu, summary.json
 ```
 
-Always start with `check`. It lists the regions it found with their size and position, so a load on the
-wrong hole shows up before an hour of computing. A run that was interrupted goes on where it stopped when
+Always start with `check`. It lists the regions it found with their size and position, one for every hole, so a load on
+the wrong one shows up before an hour of computing. For each load case it says what the loads add up to: compare that with your own
+free-body diagram. (For the braking case of the upright it is the force of the road on the tyre: 2200 N to the rear and 1500 N up.) A run that was interrupted goes on where it stopped when
 the same command is given again.
 
 ## Using your own part
