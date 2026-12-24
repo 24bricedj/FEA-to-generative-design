@@ -65,7 +65,7 @@ caldera run     problem.yaml --design rho.npy    # make a verified part from a d
 
 ![Engine mount: the part inside its design space, and its highest stress in any load case](images/caldera_engine_mount.png)
 
-*The first example, made with the third command. A CAD block of 748 g becomes a mount of **95.0 g** (7075-T6, three load cases of 18 to 30 kN, limit 300 MPa). Verified peak stress: at most **275 MPa**. Thinnest wall 1.68 mm (1.5 asked), no gap below 9 mm (3 asked), closed, in one piece, with the 5 holes of the CAD file and no others. Three rounds, 16 minutes on a laptop. Grey: closer than 4 mm to a bolt or the pin, where stress is not read.*
+*The first example, made with the third command. A CAD block of 748 g becomes a mount of **95.0 g** (7075-T6, three load cases of 18 to 30 kN, limit 300 MPa). Verified peak stress: at most **280 MPa**. Thinnest wall 1.68 mm (1.5 asked), no gap below 9 mm (3 asked), closed, in one piece, with the 5 holes of the CAD file and no others. Three rounds, 16 minutes on a laptop. Grey: closer than 4 mm to a bolt or the pin, where stress is not read.*
 
 <img src="images/caldera_upright.png" width="650" alt="Suspension upright: the part inside its design space, and its highest stress in any load case">
 

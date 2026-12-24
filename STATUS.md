@@ -8,7 +8,7 @@ Branch `caldera-package`. Updated 2026-12-24.
 
 | Part | Mass | Verified peak stress (limit) | Thinnest wall (minimum) | Holes | Time |
 |---|---|---|---|---|---|
-| Engine mount | 95.0 g from a block of 748 g | at most 275 (300) MPa | 1.68 (1.5) mm | 5, all from the CAD file | 16 minutes |
+| Engine mount | 95.0 g from a block of 748 g | at most 280 (300) MPa | 1.68 (1.5) mm | 5, all from the CAD file | 16 minutes |
 | Suspension upright, placeholder loads | 409 g from 2,501 g | at most 111 (120) MPa. The hub moves 0.081 (0.15) mm | 3.05 (3) mm | 8 from the CAD file, 24 of the optimizer | 78 minutes |
 | GE bracket, new design | 265.3 g from 2,071 g | at most 676 (706) MPa. At the bolts at most 556 (600) MPa | 1.40 (1.27) mm | 6 of the design space, 3 of the optimizer | 51 minutes |
 
@@ -55,7 +55,7 @@ Your input files are unpacked. The mesh hash matches, and so do all other checks
 
 ## Changed since 23 December
 
-- A part that is a little too hot gets more material only at the hot places (finding 26). With that, the engine mount has 95.0 g as before, but at most 275 instead of 296 MPa, and the upright 409.1 g instead of 430.5 g.
+- A part that is a little too hot gets more material only at the hot places (finding 26). With that, the engine mount has 95.0 g as before, but at most 280 instead of 296 MPa, and the upright 409.1 g instead of 430.5 g.
   For a part that is far over its limit, repairs are no substitute for the optimizer (finding 31).
 - `caldera run problem.yaml --design rho.npy` makes a verified part from a density that exists already.
 - `max_overhang` limits the undersides that need support when printing. The engine mount with half of them: 103.6 g, at most 282 of 300 MPa, five rounds.
@@ -71,7 +71,7 @@ python -m caldera run examples/engine_mount.yaml
 A problem file and a STEP file go in. `results/engine_mount/` comes out: the part (`part.stl`), its stress and displacement for ParaView
 (`part.vtu`), the report (`report.html`) and the same numbers for other programs (`summary.json`).
 
-The engine mount (our own part, 3 load cases, limit 300 MPa) becomes a 95.0 g part from a 748 g block. Its verified peak stress is at most 275 MPa. It is
+The engine mount (our own part, 3 load cases, limit 300 MPa) becomes a 95.0 g part from a 748 g block. Its verified peak stress is at most 280 MPa. It is
 closed and in one piece, has the 5 holes of the CAD file and no others, and no wall is thinner than 1.68 mm (1.5 asked). That took 16 minutes, in a
 fresh clone with its own Python environment. The second of its three rounds missed the limit by 4%. The third kept that layout and gave a larger radius to four hot places, for 0.3 g.
 (When the third round optimized again instead, the part had the same mass and 296 MPa.)
@@ -150,7 +150,7 @@ placeholder loads until you set your own (1.6 g in a corner, 120 MPa, 0.15 mm at
 | Pipeline, report, command line | done, tested on a small plate. When only the stress is missed, by less than 10%, or two rounds are left, the best layout is kept and gets more material where it is too hot |
 | Limit on overhangs for printing (`max_overhang`, `build_direction`) | done, tested, and shown on the engine mount: half the undersides for 9% more weight |
 | A part from a density that exists already (`--design`) | done, tested, used for the 254 g GE bracket |
-| Example that is not GE (engine mount, STEP file) | done in a fresh clone, with the final code: 95.0 g, at most 275 of 300 MPa, 3 rounds, 16 minutes |
+| Example that is not GE (engine mount, STEP file) | done in a fresh clone, with the final code: 95.0 g, at most 280 of 300 MPa, 3 rounds, 16 minutes |
 | Guide to the problem file (`examples/README.md`) | done; every snippet in it is loaded by a test |
 | GE bracket from a problem file, compared with Phase 10 | done: 265.3 g, at most 676 of 706 MPa, 2 rounds, an hour. The set-up is compared in the table below |
 | A CAD file made by someone else (GE's STEP: painted faces, several solids) | `check` and part making take it as it is, without Phase 8's meshing script. With the density of Phase 10 (jk1): 256.0 g, closed, one piece, walls at least 1.30 mm. 42 random variations of the engine mount came out sound as well |
