@@ -37,14 +37,15 @@ from scipy.spatial import cKDTree
 from .curved import Curved, inside_corners, split_faces
 from .element import add_midpoints, fix_orientation, iso_D_3d, mises, precompute_3d_fast, quadratic_corner_stress, signed_volumes
 from .loads import free_motions, hang
-from .mesh import boundary_faces
+from .mesh import boundary_faces, typical_size
 from .model import average_displacement, may_read, near, supports_and_loads
 from .overhang import hanging
 from .problem import ProblemError
 from .regions import Region
-from .solver import NestedSolver, have_pardiso, make_solver, settle
+from .solver import NestedSolver, free_memory_gb, have_pardiso, make_solver, settle
 
 RADIUS, GAP, APART = 4.5, 1.0, 4.5      # in elements: ball, zone next to the cut that is not read, spacing
+GB_PER_MILLION = 12                     # memory the whole part takes, measured with 0.2 to 1 million tets
 CLOSER = 2.5, 1.6                       # smaller balls, for the places that need a fourth and a fifth mesh
 FS, P_MIN, P_MAX = 1.25, 0.5, 1.0       # Roache's safety factor; the range the rate is clipped to
 
@@ -176,9 +177,14 @@ class WholePart:
             if len(regions[name].faces) == 0:
                 raise ProblemError(f"nothing is left of region {name!r} on this part, but it is needed as a "
                                    + ("support" if name in supports else "load surface"))
+        need, free = GB_PER_MILLION*len(T)/1e6, free_memory_gb()
+        if need > free:                                                    # it would run for hours, and nothing else would
+            raise ProblemError(f"the finished part has {len(T)} elements. To check its stress takes about {need:.2g} GB of memory, and only "
+                               f"{free:.2g} GB are free. Close other programs and give the same command again (it goes on where it stopped), or "
+                               "use a larger mesh_size or min_wall: elements of the finished part are half as long as mesh_size, but not longer than min_wall")
         KE, self.V, edof, T = precompute_3d_fast(X, T, m.E, m.nu)
         self.X, self.T, self.centre, n = X, T, X[T].mean(axis=1), len(X)
-        self.size = size or float((np.median(self.V)*6*np.sqrt(2))**(1/3))
+        self.size = size or typical_size(self.V)
         X2, T2, self.ends = add_midpoints(X, T)
         on2 = {}
         for k, r in regions.items():

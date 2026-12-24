@@ -44,6 +44,16 @@ def test_projection_matches_phase10():
         assert np.allclose(new.backward(rt, rt), old.backward(rt, rt), rtol=1e-14)
 
 
+def test_inverse_undoes_the_projection():
+    x = np.linspace(0, 1, 101)
+    for beta in (1, 4, 8, 64):
+        p = Projection(beta)
+        y = p.forward(x)
+        back = p.inverse(y)
+        assert back[0] == 0 and back[-1] == 1 and np.allclose(p.forward(back), y, rtol=1e-12, atol=1e-12)
+        assert np.allclose(back, x, atol=1e-9) or beta == 64                  # there, everything above 0.8 is solid to 15 digits
+
+
 def test_max_slope_is_the_steepest_slope_there_is():
     rt = np.linspace(0, 1, 100001)
     for beta in (1.0, 8.0, 16.0):

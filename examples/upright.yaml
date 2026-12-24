@@ -51,4 +51,4 @@ constraints:
   max_stress: 120
   max_displacement: [{region: hub, limit: 0.15}]
 stress: {exclude: 5}
-manufacturing: {min_wall: 3, min_gap: 5}
+manufacturing: {min_wall: 3, min_gap: 8}     # 8 mm gaps mean a radius of at least 4 mm in every inside corner

@@ -4,12 +4,17 @@ Branch `caldera-package`. Updated 2026-12-23.
 
 ## Right now
 
-**Running.** The suspension upright (STEP file) through the whole pipeline: 157,056 elements, 3 load cases, at most 120 MPa and
-0.15 mm at the hub. A first run stopped because the optimizer had left the steering link unconnected. The model was wrong in two
-places (finding 16), and both are fixed. A coarse preview gave a connected part of 428 g from a 2.5 kg block.
+**New: the first finished upright.** 435 g from a 2.5 kg block, on ball joints. Verified peak stress at most 114.5 of 120 MPa, the hub moves 0.068 of
+0.15 mm, thinnest wall 3.2 mm, one closed piece. It took five rounds: three designs, then twice a little thicker.
+
+**What its rounds showed is fixed since:** the optimizer needs a third fewer solutions for the coarse upright, a sharper projection no longer throws the design back, the last rounds
+also round the inside corners, and tiny triangles at the cut no longer stop a run (findings 20 to 24). So the numbers of both examples will change once more.
+
+**Rigid or turning joints, on the same finished upright:** with rigid joints the peak reads 108 instead of 114 MPa, and the hub moves 26 to 35% less. So rigid joints
+would have hidden 5% of the stress and up to a third of the movement.
 
 **Next.**
-1. The finished upright once more with rigidly held joints, to see how much that hides.
+1. The upright and the engine mount again with these improvements, for the numbers in the README.
 2. The nested study on the GE winner, so that the two can be compared at all.
 3. The GE bracket through the same command, from its problem file. This is a new design. The chain of Phase 10 runs
    (joint600, jk1, jk3) is not being repeated.
@@ -59,8 +64,8 @@ python -m caldera verify  part.stl problem.yaml   # judge a part that was made e
 
 1. **Make the 254 g part again from its density field before its number is used anywhere.** The published STL has a pinhole and two sharp dents.
    No peak stress can be stated for it, not even a high one.
-2. **Give inside corners their own smallest radius**, apart from `min_gap`. Raising `min_gap` from 3 to 6 mm lowered the first peak of the engine mount
-   by 5% for 0.1 g, but it also closes gaps that could stay open.
+2. **Ask for a generous `min_gap`.** Half of it is the smallest radius of every inside corner. 8 instead of 5 mm lowered the peak of the upright by 7% for 1% more weight
+   (finding 20). It also closes gaps that could stay open, so a limit on the radius alone would be better still.
 3. **Test the error band of the verifier on more parts.** Once the value from five meshes was 1.5% above the upper bound from three. Such cases should be
    counted over many places before the band is called safe.
 4. **Add material earlier when time matters more than the last gram.** A part that misses its limit by 5% can be thickened at once. That saves about
@@ -114,12 +119,12 @@ python -m caldera verify  part.stl problem.yaml   # judge a part that was made e
 | 254 g part checked with the new verifier, compared with the force-loaded cuts | done: the two methods agree at the 23 old spots, and three flaws of the STL turned up (finding 1) |
 | 254 g part cleaned up from its density field | waits for `ge_254g_inputs.zip` and `ge_254g_field.zip` |
 | Supports that turn like a ball joint | done, tested against the full system of equations, statics and beam theory |
-| Second demo (suspension upright, STEP file) | geometry and problem file written, checked, running |
+| Second demo (suspension upright, STEP file) | first version done: 435 g, at most 114.5 of 120 MPa. To be repeated with today's improvements |
 | Learning notes (`LEARNING.md`, `LEARNING_SOLUTIONS.md`) | done for everything built so far |
 | Install and run from a fresh clone | done: install, check and run, one command each |
 | README section | done |
 
-Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (375 tests, 3 minutes, all pass).
+Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (394 tests, 3 minutes, all pass).
 The slow suite, `pytest -m slow`, runs the phase scripts' own checks and 2D reference cases, repeats Phase 7's fine
 bracket and compares the GE bracket with Phase 10. The GE tests need the licensed geometry and are skipped without it.
 
@@ -232,3 +237,17 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
 19. **How round MMG makes a hole depends on the order of the triangles.** 40 orders of the same surface gave corners 0.0015 to 0.0036 mm off the
    exact cylinder of 5 mm radius. A test allowed 0.002, passed on Windows and failed on Linux. Its limit now follows from the 48 flat sides
    the surface starts with. For stress and printing the difference is nothing.
+20. **Rounder inside corners are cheaper than thicker members.** The third design of the upright missed its limit: 134 MPa at 403 g. With 4 mm radius instead of 2.5 mm in
+   its inside corners the same design had 124 MPa at 408 g, with 5 mm 118 MPa at 415 g. Thicker members alone gave 132 MPa at 419 g and 114 MPa at 435 g. The last
+   rounds now do both.
+21. **A sharper projection threw the design back.** Each time beta doubled, half-dense regions lost most of their material at once. The coarse upright went from 690 to 489 g in one step
+   and was 16 times over its stress limit afterwards. The design now keeps its density when beta doubles, and the same step costs 11% (`LEARNING.md`, section 19).
+22. **The optimizer forgot what it had just learned.** Where the stress limit curves strongly, a step has to be repeated with more curvature. Every new step started again
+   from nothing: 5.4 solutions per step on the coarse upright. It now starts from half of the last curvature and needs 3.0. Together with finding 21 the coarse examples come out at the
+   same weight as before, within 1%, with 15% (engine mount) and 38% (upright) fewer solutions.
+23. **A few tiny elements decided for the whole part.** A random CAD part with a wall of 0.1 mm got many small elements there, and the median element set the
+   triangles of the whole finished part: 4.1 million elements, 48 GB of memory. Now the size counts below which a quarter of the volume lies (437,000 elements, 5 GB). In an ordinary mesh that is
+   the median element within 5%. A part that does not fit into memory is refused before it is solved. The verifier needs about 12 GB per million elements.
+24. **The seam between the optimizer's surface and the CAD surface had two more traps.** One is a triangle without height, whose middle corner lies on its longest side: TetGen fails on it or never
+   returns. The other is two corners 0.00001 to 0.02 mm apart on a sharp edge: 48,000 tiny elements grew around them in a part that needs 20,000. Of 120 random plates 4 could not be finished
+   because of this. Both are repaired now after the triangles have been made even, and all 120 pass at the first attempt.

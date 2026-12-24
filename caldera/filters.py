@@ -103,6 +103,13 @@ class Projection:
         denom = np.tanh(b*n) + np.tanh(b*(1 - n))
         return b*(1 - np.tanh(b*(rt - n))**2)/denom
 
+    def inverse(self, rb):
+        """The rho_t that gives this rho_b."""
+        b, n = self.beta, self.eta
+        t = rb*(np.tanh(b*n) + np.tanh(b*(1 - n))) - np.tanh(b*n)
+        rt = n + np.arctanh(np.clip(t, -1 + 1e-15, 1 - 1e-15))/b
+        return np.where(rb >= 1, 1.0, np.where(rb <= 0, 0.0, np.clip(rt, 0, 1)))
+
     def curvature(self, rt):
         """d^2 rho_b / d rho_t^2."""
         t = np.tanh(self.beta*(rt - self.eta))

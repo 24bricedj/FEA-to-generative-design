@@ -11,7 +11,8 @@ from caldera.element import signed_volumes
 from caldera.loads import triangle_areas
 from caldera.mesh import MeshError, boundary_faces, shells
 from caldera.model import build_model
-from caldera.part import PartError, adopt, beside, check_surface, even_out, make_part, merge_close, read_stl, room, write_stl
+from caldera.part import (PartError, adopt, beside, check_surface, even_and_fill, even_out, make_part, merge_close, read_stl, room, without_flat,
+                          write_stl)
 from caldera.problem import load_problem
 from caldera.surface import Field, design_field
 from caldera.geometry import load_geometry
@@ -77,6 +78,73 @@ def test_corners_that_almost_coincide_are_merged():
     X3, F3, ref3 = merge_close(X2, F2, ref, 1e-5)
     assert closed(F3) and len(F3) == len(F) == len(ref3) and len(X3) == len(X2) - 1 - (len(X) - len(np.unique(F)))
     assert np.isclose(shells(X3, F3)[1].sum(), 1000) and triangle_areas(X3, F3).min() > 1
+
+
+@pytest.mark.parametrize("apart", [1e-8, 1.5e-5, 8e-4, 0.02])
+def test_a_tiny_jog_in_a_sharp_edge_disappears(apart):
+    """Two corners 1.5e-5 mm apart on a sharp edge, with a step sideways between them. MMG took both for corners of the shape and kept
+    them, and TetGen put 48,000 tiny elements around them, in a part that needs 20,000."""
+    X, T = box_mesh((10, 10, 10), (10, 10, 10))
+    F, _ = boundary_faces(T)
+    a, b = (int(np.linalg.norm(X - [0, 0, z], axis=1).argmin()) for z in (4, 5))
+    two = [t for t in range(len(F)) if {a, b} <= set(F[t])]
+    X = np.vstack([X, X[a] + apart*np.array([1.0, 0, 1])])
+    F = np.vstack([np.delete(F, two, axis=0), *[np.where(F[two] == q, len(X) - 1, F[two]) for q in (a, b)]])
+    assert closed(F)
+    P, tets = even_and_fill(X, F, np.where(X[F][:, :, 0].max(axis=1) < 1e-3, 1, 2), 1.0)[3:5]
+    v = signed_volumes(P, tets)
+    assert np.isclose(v.sum(), 1000, rtol=1e-4) and np.quantile(v, 0.02) > 1e-3
+
+
+def test_merging_never_folds_the_surface():
+    """Three corners close to each other. If v moves onto u first, the triangle v b1 a turns over, because a is in the way:
+
+            b1                      The order has to be a different one: first a onto u, then v.
+          b2
+               a
+             u     v
+    """
+    ring = [(-4, 5), (-5, 4), (-5, -5), (5, -5), (5, 5)]
+    X = np.array([(0, 0, 0), (0.9, 0, 0), (0.45, 0.1, 0), *((x, y, 0) for x, y in ring), (0, 0, -5)], float)
+    u, v, a, b1, b2, e, d, c, below = range(9)
+    top = [(u, v, a), (v, b1, a), (a, b1, b2), (a, b2, u), (u, b2, e), (e, v, u), (e, d, v), (d, c, v), (c, b1, v)]
+    F = np.array(top + [(below, q, p) for p, q in ((b1, b2), (b2, e), (e, d), (d, c), (c, b1))])
+    assert closed(F) and (np.cross(X[F[:9, 1]] - X[F[:9, 0]], X[F[:9, 2]] - X[F[:9, 0]])[:, 2] > 0).all()
+    X2, F2, _ = merge_close(X, F, np.ones(len(F), int), 1.0, fold=False)
+    flat = (X2[F2][:, :, 2] == 0).all(axis=1)
+    normal = np.cross(X2[F2[:, 1]] - X2[F2[:, 0]], X2[F2[:, 2]] - X2[F2[:, 0]])[flat]
+    assert closed(F2) and flat.sum() == 5 and (normal[:, 2] > 0).all()
+
+
+def with_a_flat_triangle(shift):
+    """A block whose surface has a triangle without height: its third corner lies on its longest side, up to `shift` mm."""
+    X, T = box_mesh((3, 3, 3), (10, 10, 10))
+    F, _ = boundary_faces(T)
+    u, v = F[7, :2]
+    m = len(X)
+    X = np.vstack([X, 0.3*X[u] + 0.7*X[v] + shift*np.array([1.0, 1, 1])])
+    one, flat = np.vstack([np.where(F[7] == a, m, F[7]) for a in (u, v)]), [[u, v, m]]
+    return X, np.vstack([np.delete(F, 7, axis=0), one, flat]), np.r_[np.ones(len(F) - 1, int), 2, 2, 1]
+
+
+@pytest.mark.parametrize("shift, size", [(0.0, 2.0), (1e-9, 0.5), (1e-5, 0.5)])
+def test_a_triangle_without_height_is_taken_out(shift, size):
+    """The boolean cut leaves such triangles where the optimizer's surface runs along a line of the CAD surface. If all three
+    sides are borders between two regions, MMG has to keep it, however fine the triangles, and TetGen cannot fill the surface."""
+    X, F, ref = with_a_flat_triangle(shift)
+    assert closed(F) and triangle_areas(X, F).min() < 1e-4
+    X2, F2, ref2 = without_flat(X, F, ref, 1e-3*size)
+    assert closed(F2) and len(F2) == len(F) == len(ref2) and np.array_equal(X2, X) and triangle_areas(X2, F2).min() > 0.1
+    assert np.isclose(shells(X2, F2)[1].sum(), 1000)
+    area = lambda F, ref: triangle_areas(X, F)[ref == 2].sum()
+    assert np.isclose(area(F2, ref2), area(F, ref), rtol=1e-4)             # the region has not grown or shrunk
+    P, tets = even_and_fill(X, F, ref, size)[3:5]
+    assert np.isclose(signed_volumes(P, tets).sum(), 1000)
+
+
+def test_a_thin_triangle_that_has_a_height_stays():
+    X, F, ref = with_a_flat_triangle(1e-2)
+    assert np.array_equal(without_flat(X, F, ref, 1e-3)[1], F)
 
 
 def test_merging_never_pinches_the_surface():
@@ -172,6 +240,13 @@ def test_a_wall_that_comes_out_too_thin_is_mended(web, monkeypatch):
     assert first["thinnest_wall"] < 1.9 and len(first["thin_places"]) > 10
     assert 2.0 <= mended["thinnest_wall"] < 2.2 and not mended["thin_places"] and mended["holes"] == 2
     assert mended["volume"] < 1.01*first["volume"]                     # only the web has grown
+
+
+def test_wider_gaps_can_be_closed_than_the_file_asks_for():
+    """That rounds the inside corners: their radius is at least half of the width that is closed. A hole of 6 mm disappears with it."""
+    m = plate(manufacturing={"min_wall": 2.0, "min_gap": 1.0})
+    d = design(m, lambda x, y, z: hole(x, y, z, 3, (20, 12)))
+    assert [make_part(m, d, h=0.3, gap=g).checks["holes"] for g in (None, 8.0)] == [1, 0]
 
 
 def test_a_failed_attempt_at_mending_does_not_cost_the_part(web, monkeypatch):

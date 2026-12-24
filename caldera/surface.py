@@ -472,7 +472,7 @@ def _groups(selector):
     return _groups(a) if kind == "all_of" else {a} if kind == "group" else set()
 
 
-def design_field(model, design, h=None, spare=0.0, skin=None):
+def design_field(model, design, h=None, spare=0.0, skin=None, gap=None):
     """Turn an optimized density into one clean solid.
 
     Parameters
@@ -483,9 +483,12 @@ def design_field(model, design, h=None, spare=0.0, skin=None):
         mm added to min_wall and min_gap, for what the triangles of the finished part cut off.
     skin : (nodes, triangles), optional
         The surface of the design space, if there is a better one than that of the mesh.
+    gap : float, optional
+        Close holes and gaps narrower than this, instead of min_gap. Inside corners get at
+        least half of it as their radius.
     """
     mesh, man, notes = model.mesh, model.problem.manufacturing, []
-    t, gap = man.min_wall, man.min_gap or (2*man.min_wall if man.min_wall else mesh.size)
+    t, gap = man.min_wall, gap or man.min_gap or (2*man.min_wall if man.min_wall else mesh.size)
     h = h or cell_size(mesh, t)
     if t and h > 0.4*t:
         notes.append(f"the part is large compared with min_wall = {t:g} mm: walls are found on a grid of {h:.2g} mm, so "

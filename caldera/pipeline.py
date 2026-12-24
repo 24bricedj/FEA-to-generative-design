@@ -6,7 +6,7 @@ The whole way in one call: problem file -> results folder.
     part        that design as one clean, closed solid
     verify      its true peak stress and stiffness
     learn       where a limit is missed, tell the optimizer by how much, and go again
-    thicken     if that is still not enough, keep the best layout and make its members a little thicker
+    thicken     if that is still not enough, keep the best layout, make its members a little thicker and its corners rounder
     report      the STL, and everything that can be said about it
 
 The optimizer needs hundreds of solutions, so its elements are 1 to 3 mm. They read stress too
@@ -40,6 +40,7 @@ from .verify import verify
 KNOWN = (ProblemError, MeshError, RegionError, PartError, SolveError)       # errors that explain themselves
 COARSER = 1.6             # preview: element sizes times this, so a quarter of the elements
 SPARE = 0.99              # aim this far below a limit that was missed, once more with every round, or the last one misses it by a hair
+ROUNDER = 1.6             # in the last rounds, gaps this much wider than min_gap are closed: larger radii in inside corners, lower peaks
 AIM = 0.97                # and this far when a part is only made thicker: the same design, made and verified twice, differs by 2 to 3%
 
 
@@ -202,8 +203,9 @@ def next_try(model, tries):
 
 
 def thicker(model, tries):
-    """The best layout so far with more material everywhere: (design, share that was added), or None if
-    more material is no cure for what it missed, or the limit on material leaves no room.
+    """The best layout so far with more material everywhere and rounder inside corners: (design, share that
+    was added, gaps to close), or None if more material is no cure for what it missed, or the limit on
+    material leaves no room.
 
     Another optimization moves material and makes new corners, and whether those hold is a gamble: an
     engine mount went from 1% over its limit to 4% over. The same layout with thicker members is
@@ -212,7 +214,11 @@ def thicker(model, tries):
 
     In a member with the cross-section A, stress goes with 1/A in tension and with 1/A^1.5 to 1/A^2 in
     bending. The exponent used here is a careful one: 3% more material lowered that engine mount's peak by
-    8% and 6% by 16%, but 3.5% once lowered it by only 4.5% (see LEARNING.md, section 17)."""
+    8% and 6% by 16%, but 3.5% once lowered it by only 4.5% (see LEARNING.md, section 17).
+
+    A peak in an inside corner depends more on the radius there. In the suspension upright, 4 mm instead of
+    2.5 mm lowered the peak by 7% for 1% more weight, and 4% more weight in thickness by only 2%. So both
+    are done together."""
     best, c = tries[0], model.problem.constraints
     for t in tries:
         best = t if better(best.row, t.row) else best
@@ -227,7 +233,8 @@ def thicker(model, tries):
     if share < 1e-3:
         return None
     volume = own + share*free
-    return replace(d, info={**d.info, "volume": volume, "mass": volume*model.problem.material.density}, history=[]), share
+    d = replace(d, info={**d.info, "volume": volume, "mass": volume*model.problem.material.density}, history=[])
+    return d, share, ROUNDER*(wanted_gap(model.problem) or model.mesh.size)
 
 
 def taught(model, lessons):
@@ -300,7 +307,7 @@ def run(source, out=None, preview=False, rounds=4, log=print):
         A coarse answer in a fraction of the time. Nothing about it is verified.
     rounds : int
         How many corrections may follow when the verifier finds a limit missed. The last two of them do not
-        optimize again, they only make the best part thicker (see correct).
+        optimize again, they only make the best part thicker and its inside corners rounder (see thicker).
 
     A run that was interrupted goes on where it stopped when it is started again.
     """
@@ -353,7 +360,7 @@ def _run(problem, out, preview, rounds, say):
         m = taught(model, lessons)
         key, file = _key(m), out/"work"/f"result{k}.npz"
         if more:
-            key += f" thicker {more[0].info['volume']:.6g} " + hashlib.sha256(more[0].nodal.tobytes()).hexdigest()[:8]
+            key += f" thicker {more[0].info['volume']:.6g} rounder {more[2]:.4g} " + hashlib.sha256(more[0].nodal.tobytes()).hexdigest()[:8]
         design, part, checked = store.load(file, key) or (None, None, None)
         if part is not None:
             say(f"round {k + 1}: " + ("already done" if checked or preview else "the part is there, only its verification is missing")
@@ -361,13 +368,14 @@ def _run(problem, out, preview, rounds, say):
         else:
             if more:
                 design = more[0]
-                say(f"round {k + 1}: keeping the best layout so far, with {100*more[1]:.1f}% more material in it")
+                say(f"round {k + 1}: keeping the best layout so far, with {100*more[1]:.1f}% more material in it, and at least "
+                    f"{more[2]/2:.2g} mm radius in its inside corners")
             else:
                 say(f"round {k + 1}: optimizing" + (" again, with what the last part taught" if k else ""))
                 design = optimize(m, start=start, beta_start=problem.settings.beta_max if k else 1.0, checkpoint=out/"work"/f"optimize{k}.npz",
                                   quick=preview, log=say)
                 say(f"{design.reason}. Making the part")
-            part = make_part(model, design)
+            part = make_part(model, design, gap=more and more[2])
             say(f"part: {part.mass:.4g} g (design {design.info['mass']:.4g} g), {len(part.triangles)} triangles")
             store.save(file, key, (design, part, None))
         if checked is None and not preview:

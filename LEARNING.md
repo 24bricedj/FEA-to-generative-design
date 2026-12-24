@@ -28,6 +28,9 @@ module says which function comes from which phase.
 | 15 | Learning from the finished part | it decides how many rounds a design needs |
 | 16 | Overhangs of a density field | it is how a property of a surface becomes a constraint before there is a surface |
 | 17 | How much thicker? | |
+| 18 | Ball joints | it is where statics by hand and finite elements meet |
+| 19 | A sharper projection without a jump | it is short, and it shows what the optimizer's variable really means |
+| 20 | One needle, 48,000 elements | |
 
 ---
 
@@ -84,12 +87,14 @@ curvature to that approximation and takes the step again.
    approximation elsewhere by `raa d`, with
    `d = sum (U - L)(x_new - x)^2 / ((U - x_new)(x_new - L) R)`.
 3. How large raa must be for the approximation to reach the real value.
+4. Every repeated step costs one more solve. Which `raa` should the next step start with: Svanberg's small
+   starting value, all of what this step ended with, or something in between? What does each choice cost?
 
 **Hint.** For 2, write `a = U - x`, `b = x - L`, `e = x_new - x` and bring
 `a^2/(a - e) + b^2/(b + e) - a - b` over one denominator. Almost everything cancels.
 
 **Where.** `caldera/mma.py`: `GCMMA.step`. Tests: `test_gcmma_only_ever_improves_a_feasible_design`,
-`test_plain_mma_breaks_the_limit_on_the_same_problem`.
+`test_plain_mma_breaks_the_limit_on_the_same_problem`, `test_gcmma_remembers_how_strongly_the_limit_curves`.
 
 ## 4. A limit on a displacement
 
@@ -341,7 +346,7 @@ what would a printer say? `islands` counts such places. How would you find them 
 ## 17. How much thicker?
 
 **What it does.** When three optimized designs have missed a limit, the best one keeps its layout and gets more material everywhere (`thicker`).
-How much follows from how far the limit was missed.
+How much follows from how far the limit was missed. The same step also makes every inside corner rounder: the smallest radius becomes 1.6 times as large.
 
 **Derive.**
 1. How does the stress of a bar in tension change with its cross-section A? Now take a beam in bending whose cross-section grows but keeps its shape.
@@ -350,13 +355,19 @@ How much follows from how far the limit was missed.
 3. The part grows by moving its whole surface outward by the same distance d. Show that its volume V grows by about S d (S: the area of its surface),
    and that a wall thinner than 2V/S gains more than the average.
 4. The code uses the exponent 1.25 and aims 3% below the limit. How much material does it add when the limit was missed by 1.2%?
+5. Inglis (1913): next to an elliptical hole with the half-length a across the pull and the radius r at its ends, the stress is `1 + 2 sqrt(a/r)` times as high as far
+   away. What does that give for a round hole? How much does the peak fall if only r grows by the factor 1.6, for a = r and for a much larger than r?
+6. An inside corner of 90 degrees gets a fillet of radius R. How much material is that per mm of its length? Going from 2.5 to 4 mm, how many grams
+   of aluminium do 300 mm of such corners cost?
 
 **Hint.** For 1, use `sigma = M c/I`. If every length of a cross-section grows by a factor q, how do A, c and I grow?
 
 **Think about.** In the engine mount 3% more material lowered the peak by 8% and 6% by 16%, but in another try 3.5% lowered it by only 4.5%. Which exponents
 are these? What do they say about how well a verified peak can be repeated, and would you use a larger exponent?
+In the hottest corner of the upright, 4 instead of 2.5 mm lowered the stress from 134 to 114 MPa. How deep is the notch it acts like (5)? And why did the peak of the whole part
+only fall to 124 MPa?
 
-**Where.** `caldera/pipeline.py`: `thicker`, `correct`. The surface encloses the volume of the design (`design_field` in `caldera/surface.py`), so asking for more
+**Where.** `caldera/pipeline.py`: `thicker`, `correct`. A radius is asked for as a gap that has to be closed, twice as wide (`gap` in `make_part`, section 10). The surface encloses the volume of the design (`design_field` in `caldera/surface.py`), so asking for more
 volume moves it outward. Test: `test_the_last_rounds_make_the_best_part_thicker`.
 
 ## 18. Ball joints
@@ -384,3 +395,37 @@ steering link. Which two things were wrong with the model? Which of them could y
 
 **Where.** `caldera/solver.py`: `settle`, `OnJoints`. `caldera/loads.py`: `hang`, `free_motions`. Tests: `test_the_solution_fits_the_full_system_of_equations`,
 `test_joint_forces_follow_from_statics_whatever_the_design`, `test_a_joint_that_carries_nothing_is_pointed_out`.
+
+## 19. A sharper projection without a jump
+
+**What it does.** The projection gets sharper in steps: beta = 1, 2, 4, 8. The phases kept the design variable rho when beta doubled. But the same rho
+then stands for less material wherever it is below 1/2. The coarse design of the upright lost 30% of its mass in one step, and its peak stress rose to 16 times
+the limit. `optimize` now keeps what rho *stands for*: it takes the rho that gives the same density with the new beta.
+
+**Derive.**
+1. The inverse of the tanh projection: rho_t as a function of rho_b.
+2. rho = 0.35 everywhere, and beta goes from 4 to 8. By how much does the density drop, and by how much the stiffness (penalty 3)? Which rho would have kept both?
+3. The projection acts on the filtered density, but the code corrects the design variable. Where is that exact? What happens at the surface of a member,
+   where rho jumps from 0 to 1? Does the surface move?
+
+**Hint.** For 3: which value is the same for every beta when eta = 1/2?
+
+**Where.** `caldera/filters.py`: `Projection.inverse`. `caldera/optimize.py`: `optimize`. Tests: `test_inverse_undoes_the_projection`,
+`test_a_sharper_projection_does_not_throw_the_design`.
+
+## 20. One needle, 48,000 elements
+
+**What it does.** Before TetGen fills the finished surface, `merge_close` and `without_flat` take out triangles that are far narrower than the others. One such triangle, 0.5 mm long and
+0.000015 mm wide, once got 48,000 elements in a part that needs 20,000. And because the typical element size of a mesh was its median, it fell from 1 mm to 0.0001 mm.
+
+**Derive.**
+1. Two long sides of a triangle meet at a small angle theta. At the distance s from that corner the triangle is `theta s` wide. An element next to it has to be about as small as
+   that width, or it gets a bad shape. How many elements lie along the triangle, from s0 to its full length L? Put in the numbers above.
+2. A mesh of N elements of 1 mm gets M more of 0.0001 mm. For which M does the median element jump to the small size? By how much does the size change below which a quarter of the
+   *volume* lies?
+3. Two corners may be merged if they have exactly two neighbours in common. Draw a thin three-sided tube, merge two corners across it, and see what goes wrong when there are three.
+
+**Hint.** For 1: a stretch ds holds ds/(theta s) elements.
+
+**Where.** `caldera/part.py`: `merge_close`, `without_flat`, `even_and_fill`. `caldera/mesh.py`: `typical_size`. Tests: `test_a_tiny_jog_in_a_sharp_edge_disappears`,
+`test_merging_never_folds_the_surface`, `test_a_triangle_without_height_is_taken_out`.

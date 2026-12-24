@@ -243,8 +243,13 @@ class GCMMA(MMAMulti):
     which leaves the value and slope at x alone and raises f~ elsewhere by raa d(x_new),
     where d = sum (U - L)(x_new - x)^2 / ((U - x_new)(x_new - L) R). The closed form for
     x_new does not change. An accepted step from a feasible design is feasible and lighter.
+
+    A limit that curves strongly here also does so one step further. So the next step starts with
+    half of the curvature this one needed, and usually has to be repeated once instead of three times.
     """
     MAX_TRIES = 10
+    KEPT = 0.5
+    raa = 0.0
 
     def step(self, x, f0, df0, f, df, values, locked=None):
         """One checked step.
@@ -261,6 +266,7 @@ class GCMMA(MMAMulti):
         self.asymptotes(x)
         L, U, R = self.L, self.U, self.xmax - self.xmin
         raa = np.maximum(0.1*np.abs(g).mean(axis=1)*R, 1e-12)         # Svanberg's starting value
+        raa = np.maximum(raa, self.KEPT*self.raa)
         up, down = np.maximum(g, 0), np.maximum(-g, 0)
         for self.tries in range(1, self.MAX_TRIES + 1):
             p = (U - x)**2*(1.001*up + 0.001*down + raa[:, None]/R)
@@ -276,5 +282,6 @@ class GCMMA(MMAMulti):
             d = np.sum((U - L)*(xn - x)**2/((U - xn)*(xn - L)*R))
             need = np.where(short > 0, 1.1*(raa + short/max(d, 1e-300)), raa)
             raa = np.minimum(need, 10*raa)
+        self.raa = raa
         self.remember(x)
         return xn

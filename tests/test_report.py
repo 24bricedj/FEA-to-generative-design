@@ -60,3 +60,21 @@ def test_the_report_lists_what_the_ball_joints_carry():
     found = _joints(SimpleNamespace(checked=SimpleNamespace(forces={"link": {"braking": [0.0, -1234.6, 0.0], "bump": [0.0, 5.0, 0.0]}})))
     assert "ball joint" in found and "link" in found and "braking" in found and "-1,235" in found
     assert _joints(SimpleNamespace(checked=SimpleNamespace(forces={}))) == "" and _joints(SimpleNamespace(checked=None)) == ""
+
+
+def test_an_upper_bound_is_never_rounded_down():
+    """A bound of 114.5 MPa was shown as "at most 114 MPa"."""
+    from caldera.report import num
+    assert [num(v, up=True) for v in (114.02, 114.0, 9.991, 0.06751, 1234.5)] == ["115", "114", "10.00", "0.0676", "1,235"]
+    assert num(114.02) == "114"
+
+
+def test_the_pictures_show_the_part_upright():
+    """Loads are mostly vertical. An upright whose wheel loads act along z was shown lying on its side, because it is flat."""
+    from caldera.report import _upward
+    size, F = np.array([169, 50, 212.0]), np.zeros((4, 3, 2))
+    way = lambda build=None: _upward(SimpleNamespace(model=SimpleNamespace(F=F.reshape(12, 2)), problem=SimpleNamespace(
+        manufacturing=SimpleNamespace(build_direction=build))), size).tolist()
+    assert way() == [0, 1, 0]                                               # no force at all: it lies flat
+    F[0, 2, 0], F[1, 0, 0], F[2, 2, 1] = 500, 600, -300
+    assert way() == [0, 0, 1] and way(np.array([1.0, 0, 0])) == [1, 0, 0]

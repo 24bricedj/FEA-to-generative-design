@@ -51,7 +51,7 @@ class Part:
     notes: list = field(default_factory=list)
 
 
-def make_part(model, design, h=None, size=None):
+def make_part(model, design, h=None, size=None, gap=None):
     """Optimized density -> finished part.
 
     Parameters
@@ -60,11 +60,13 @@ def make_part(model, design, h=None, size=None):
         Grid step of the clean solid, see surface.cell_size.
     size : float, optional
         Edge length of the triangles in mm. Default: half an element, or the thinnest wall.
+    gap : float, optional
+        Close wider gaps than min_gap asks for, which rounds the inside corners (surface.design_field).
     """
     t = model.problem.manufacturing.min_wall
     size = size or min(0.5*model.mesh.size, t or np.inf)
     nodes, faces, regions = outer_surface(model, size)
-    shape = design_field(replace(model, regions=regions), design, h, spare=SPARE*size, skin=(nodes, faces))
+    shape = design_field(replace(model, regions=regions), design, h, spare=SPARE*size, skin=(nodes, faces), gap=gap)
     mark, names = mark_regions(faces, regions)
     best, least, more = None, np.inf, 0.0
     for turn in range(TURNS):
@@ -251,23 +253,34 @@ def one_piece(X, F, ref, names, notes):
     return X[used], inv.reshape(-1, 3), ref[pick]
 
 
-def merge_close(X, F, ref, tol):
+def merge_close(X, F, ref, tol, fold=True):
     """Merge corners of a closed surface that are closer than `tol`, with the triangles between them.
 
     Where the optimizer's surface meets the design space, the boolean cut now and then puts two
     corners 1e-7 mm apart. The sliver between them can face anywhere, so MMG takes its sides for
-    sharp edges and leaves them alone, and TetGen then fails on them or never returns. Only such
-    accidents should be merged: with 1e-3 instead of 1e-5 triangle sizes, neighbours of the GE
-    part began to fold over.
+    sharp edges and leaves them alone, and TetGen then fails on them, never returns, or packs tens
+    of thousands of tiny elements around them. Such accidents have to be merged in any case.
+
+    Corners that are farther apart belong to triangles that mean something. With fold=False two of
+    them are only merged if no triangle around them turns by more than 60 degrees. (Without that, neighbours
+    of the GE part folded over at a tolerance of 1e-3 triangle sizes.) The corner that stays is the one
+    on more borders between regions, so these keep their place.
 
     Two corners may only be merged if they have no more than two neighbours in common, the third
     corners of the two triangles between them (link condition). Otherwise the surface would touch
     itself afterwards."""
     F, merged = F.copy(), True
+
+    def folds(old, new):
+        n, m = (np.cross(X[f[:, 1]] - X[f[:, 0]], X[f[:, 2]] - X[f[:, 0]]) for f in (old, new))
+        return ((n*m).sum(axis=1) <= 0.5*np.linalg.norm(n, axis=1)*np.linalg.norm(m, axis=1)).any()
+
     while merged:
         e = F[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
-        e = np.unique(np.sort(e[np.linalg.norm(X[e[:, 0]] - X[e[:, 1]], axis=1) < tol], axis=1), axis=0)
-        around = {p: set() for p in np.unique(e).tolist()}                      # corner -> its triangles
+        length = np.linalg.norm(X[e[:, 0]] - X[e[:, 1]], axis=1)
+        e = np.sort(e[length < tol], axis=1)
+        e = e[np.lexsort((e[:, 1], e[:, 0], length[length < tol]))]                 # the shortest first
+        around = {p: set() for p in np.unique(e).tolist()}                          # corner -> its triangles
         for t in np.flatnonzero(np.isin(F, e).any(axis=1)).tolist():
             for p in F[t].tolist():
                 if p in around:
@@ -275,17 +288,68 @@ def merge_close(X, F, ref, tol):
         gone, busy, merged = [], set(), False
         for u, v in e.tolist():
             a, b = (set(F[list(around[p])].ravel().tolist()) for p in (u, v))
-            if busy & (a | b) or len(a & b) != 4:                               # u, v and the two third corners
+            if busy & (a | b) or len(a & b) != 4:                                   # u, v and the two third corners
                 continue
             both = around[u] & around[v]
-            rest = list(around[v] - both)
-            F[rest] = np.where(F[rest] == v, u, F[rest])
-            gone += both
-            busy |= a | b                                                       # its surroundings have to wait for the next pass
-            merged = True
+            borders = lambda p: len(np.unique(ref[list(around[p])]))
+            for stays, goes in ((u, v), (v, u)) if borders(u) >= borders(v) else ((v, u), (u, v)):
+                rest = list(around[goes] - both)
+                new = np.where(F[rest] == goes, stays, F[rest])
+                if fold or not folds(F[rest], new):
+                    F[rest] = new
+                    gone += both
+                    busy |= a | b                                                   # its surroundings have to wait for the next pass
+                    merged = True
+                    break
         F, ref = np.delete(F, gone, axis=0), np.delete(ref, gone)
     used, inv = np.unique(F, return_inverse=True)
     return X[used], inv.reshape(-1, 3), ref
+
+
+def without_flat(X, F, ref, tol):
+    r"""Take out triangles without height: those with a corner b less than `tol` away from their longest side, from a to c.
+
+              d                    d
+            /   \                / | \            The neighbour beyond that side is split at b instead. No corner
+          /       \      ->     /  |  \           moves and no area changes hands, because the flat triangle has none.
+         a --- b --- c         a -- b -- c
+
+    The boolean cut leaves them where the optimizer's surface runs along a line of the CAD surface. MMG removes most of them,
+    but not where all three sides are borders between two regions, and TetGen fails on them or never returns."""
+    F, ref, n = F.copy(), ref.copy(), len(X)
+    for _ in range(20):                                                         # several in a row have to wait for each other
+        p = X[F]
+        side = np.linalg.norm(p[:, [1, 2, 0]] - p, axis=2)
+        normal = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+        low = np.linalg.norm(normal, axis=1) < tol*side.max(axis=1)
+        if not low.any():
+            break
+        code = (F[:, [0, 1, 2]]*n + F[:, [1, 2, 0]]).ravel()                    # every side with its direction, as one number
+        order = np.argsort(code)
+        code, busy = code[order], set()
+
+        def owner(i, j):
+            """The triangle that has the side from i to j."""
+            k = np.searchsorted(code, i*n + j)
+            return order[k]//3 if k < len(code) and code[k] == i*n + j else None
+
+        for t in np.flatnonzero(low).tolist():
+            k = side[t].argmax()
+            a, c, b = np.roll(F[t], -k).tolist()
+            other = owner(c, a)
+            if other is None or low[other] or busy & {t, other} or min(np.linalg.norm(X[b] - X[a]), np.linalg.norm(X[b] - X[c])) < tol:
+                continue
+            d = (set(F[other].tolist()) - {a, c}).pop()
+            if d == b or owner(b, d) is not None or owner(d, b) is not None:
+                continue
+            new = np.array([(b, a, d), (c, b, d)])
+            facing = np.cross(X[new[:, 1]] - X[new[:, 0]], X[new[:, 2]] - X[new[:, 0]]) @ normal[other]
+            if (facing > 0).all():                                              # neither of the two may be turned over
+                F[[t, other]], ref[t] = new, ref[other]
+                busy |= {t, other}
+        if not busy:
+            break
+    return X, F, ref
 
 
 def even_out(X, F, ref, size, tol):
@@ -306,10 +370,15 @@ def even_out(X, F, ref, size, tol):
 def even_and_fill(X, F, ref, size):
     """even_out, then fill the result with tets. Now and then moving the corners of triangles by
     a few hundredths of a millimetre makes the surface cross itself where it is strongly
-    curved. TetGen notices, and a finer surface cures it."""
-    X, F, ref = merge_close(X, F, ref, 1e-5*size)
+    curved. TetGen notices, and a finer surface cures it.
+
+    MMG makes no edges below 0.3 triangle sizes, but it leaves short ones between corners that it has to keep, such as the two
+    ends of a tiny jog in a sharp edge. The needles there would get tens of thousands of tiny elements, so they are merged."""
+    X, F, ref = without_flat(*merge_close(X, F, ref, 1e-5*size), 1e-5*size)
     for finer in (1.0, 0.8, 0.64, 0.5):
-        X2, F2, ref2 = even_out(X, F, ref, finer*size, tol=FLAT*finer*size)
+        off = FLAT*finer*size                                                      # how far the surface may move
+        X2, F2, ref2 = even_out(X, F, ref, finer*size, tol=off)
+        X2, F2, ref2 = without_flat(*merge_close(X2, F2, ref2, off, fold=False), 1e-3*size)
         try:
             return X2, F2, ref2, *fill_surface(X2, F2, size, ref2)
         except MeshError as err:

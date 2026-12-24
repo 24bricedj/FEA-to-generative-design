@@ -88,12 +88,14 @@ def esc(x):
     return html.escape(str(x))
 
 
-def num(x, digits=3):
-    """A number with about `digits` figures, but never in 1e+03 style."""
+def num(x, digits=3, up=False):
+    """A number with about `digits` figures, but never in 1e+03 style. `up` is for upper bounds, which must not be rounded down."""
     if x is None or not np.isfinite(x):
         return "-"
-    decimals = max(0, digits - 1 - int(np.floor(np.log10(abs(x))))) if x else 0
-    return f"{x:,.{min(decimals, 6)}f}"
+    decimals = min(max(0, digits - 1 - int(np.floor(np.log10(abs(x))))), 6) if x else 0
+    if up:
+        x = np.ceil(x*10**decimals - 1e-6)/10**decimals
+    return f"{x:,.{decimals}f}"
 
 
 def mark(kind):
@@ -172,6 +174,17 @@ def pictures(r):
         return [], f"{type(err).__name__}: {err}"
 
 
+def _upward(r, size):
+    """Which way is up in the pictures. That is the direction of printing, if there is one. Else it is the axis with the largest
+    forces, because weight, wheel loads and lifts are vertical as a rule. Without any force the part lies flat."""
+    build = r.problem.manufacturing.build_direction
+    if build is not None:
+        return np.asarray(build, float)
+    F = np.asarray(r.model.F)
+    force = np.abs(F.reshape(-1, 3, F.shape[1]).sum(axis=0)).sum(axis=1)                # along x, y and z, all load cases together
+    return np.eye(3)[force.argmax() if force.max() > 0 else size.argmin()]
+
+
 def _draw(r):
     import pyvista as pv
     from matplotlib.colors import LinearSegmentedColormap
@@ -180,8 +193,7 @@ def _draw(r):
     space = solid(r.model.nodes, boundary_faces(r.model.tets)[0])
     outline = space.extract_feature_edges(30, boundary_edges=False, non_manifold_edges=False, manifold_edges=False)
     size = np.ptp(r.model.nodes, axis=0)
-    build = r.problem.manufacturing.build_direction
-    up = np.asarray(build) if build is not None else np.eye(3)[size.argmin()]           # lying flat, unless a direction was given
+    up = _upward(r, size)
     side = np.eye(3)[np.where(np.abs(up) < 0.9, size, 0).argmax()]
     side -= (side @ up)*up
     front = np.cross(up, side/np.linalg.norm(side))
@@ -262,7 +274,7 @@ def _tiles(r):
     limit, sy = p.constraints.max_stress, p.material.yield_stress
     if v:
         what = f"limit {num(limit)} MPa" if limit else f"{num(sy/v.peak)} times below yield ({num(sy)} MPa)" if sy else "no limit was set"
-        tiles.append(("Peak stress, verified", f"≤ {num(v.peak)} MPa" if v.bounded else "not bounded", what))
+        tiles.append(("Peak stress, verified", f"≤ {num(v.peak, up=True)} MPa" if v.bounded else "not bounded", what))
         tiles += [(f"Movement of {d.region}", f"{num(max(u.values())*(1 + v.stiffness_error))} mm", f"limit {num(d.limit)} mm")
                   for d, u in zip(p.constraints.max_displacement, v.displacement)]
     elif r.design.info["peak"]:
@@ -353,7 +365,7 @@ def _stress(r):
         return ""
     shown = [k for k in v.checks if k.upper > 0.5*v.peak] or v.checks
     row = lambda k: (", ".join(f"{q:.1f}" for q in k.x), k.case + (f" (near {k.zone})" if k.zone else ""), " → ".join(num(q) for q in k.levels), num(k.estimate),
-                     num(k.upper), num(k.limit) if k.limit else "-", "still growing" if k.growing else "settles" if len(k.levels) > 2 else "ruled out early")
+                     num(k.upper, up=True), num(k.limit) if k.limit else "-", "still growing" if k.growing else "settles" if len(k.levels) > 2 else "ruled out early")
     head = ["Place (mm)", "Load case", "MPa on finer and finer meshes", "Extrapolated", "At most", "Limit", "Trend"]
     more = f"<details><summary>All {len(v.checks)} readings</summary>{table(head, map(row, v.checks), (3, 4, 5))}</details>" if len(v.checks) > 12 else ""
     return (f"<section><h2>How sure is the stress?</h2><p>One mesh reads peaks too low. So the whole part was solved with {len(r.part.tets):,} quadratic elements of about "

@@ -167,3 +167,18 @@ def test_gcmma_reaches_svanbergs_published_beam():
         x = opt.step(x, 0.0624*scale*x.sum(), 0.0624*scale*np.ones(5), g(x), (-3*a/(scale*x)**4*scale)[None],
                      lambda z: (0.0624*scale*z.sum(), g(z)))
     assert np.isclose(0.0624*scale*x.sum(), 1.340, atol=5e-4)
+
+
+def test_gcmma_remembers_how_strongly_the_limit_curves():
+    """The design slides along a curved limit, an ellipsoid in 40 dimensions, in short steps. Every step needs about as much added curvature
+    as the last one. Starting again from nothing took 3.3 solves per step, and in a real run each of them costs seconds."""
+    w, c, steps, tries = 1 + 0.5*np.sin(np.arange(40)), 0.5, 60, 0
+    g = lambda z: np.array([(w*(z - c)**2).sum() - 1])
+    x = c + 0.99*np.where(np.arange(40) % 2, 1, -1)/np.sqrt(40*w)
+    opt = GCMMA(40, xmin=0.0, move=0.01)
+    for _ in range(steps):
+        x = opt.step(x, x.sum(), np.ones(40), g(x), 2*(w*(x - c))[None], lambda z: (z.sum(), g(z)))
+        assert g(x)[0] < 1e-6
+        tries += opt.tries
+    assert np.isclose(x.sum(), 40*c - np.sqrt((1/w).sum()), atol=1e-6)          # the lowest point of the ellipsoid
+    assert tries <= 2*steps

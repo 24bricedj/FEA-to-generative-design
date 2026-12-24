@@ -11,7 +11,7 @@ from scipy.sparse.csgraph import minimum_spanning_tree
 
 from .element import all_gradients
 from .filters import Projection
-from .mesh import boundary_faces
+from .mesh import boundary_faces, typical_size
 
 STEEP = 45.0            # degrees from the plate: the usual rule for laser melting
 LAYERS = 0.1            # mm: what lies this close to the lowest point rests on the plate
@@ -111,7 +111,7 @@ class Undersides:
         self.tets, self.up, self.cos, self.soft = tets, np.asarray(up, float), np.cos(np.radians(steep)), soft
         V, self.G = all_gradients(nodes, tets)
         self.V, self.proj = np.abs(V), Projection(4.0)
-        self.flat = 0.01/np.median(self.V*6*np.sqrt(2))**(1/3)      # slopes far below 1/element count as none
+        self.flat = 0.01/typical_size(self.V)      # slopes far below 1/element count as none
         F = boundary_faces(tets)[0]
         normal = 0.5*np.cross(nodes[F[:, 1]] - nodes[F[:, 0]], nodes[F[:, 2]] - nodes[F[:, 0]])
         area, height = np.linalg.norm(normal, axis=1), nodes @ self.up

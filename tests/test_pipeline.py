@@ -9,7 +9,7 @@ from test_end_to_end import write_problem
 from test_optimize import model
 
 from caldera.optimize import optimize
-from caldera.pipeline import AIM, SPARE, Lessons, Try, better, correct, hot_spots, learn, next_try, printable, run, taught, thicker
+from caldera.pipeline import AIM, ROUNDER, SPARE, Lessons, Try, better, correct, hot_spots, learn, next_try, printable, run, taught, thicker
 from caldera.problem import ProblemError
 from caldera.verify import Check
 
@@ -143,18 +143,19 @@ def test_the_last_rounds_make_the_best_part_thicker(designed):
     m, d = designed
     other = replace(d, nodal=1.01*d.nodal)
     free = lambda q: q.info["volume"] - m.V[m.keep].sum()
-    new, share = thicker(m, [tried(d, 16.3), tried(other, 14.1), tried(d, 15.0)])
+    new, share, gap = thicker(m, [tried(d, 16.3), tried(other, 14.1), tried(d, 15.0)])
+    assert np.isclose(gap, ROUNDER*m.mesh.size)                           # and rounder inside corners (this problem asks for no gap)
     assert np.array_equal(new.nodal, other.nodal) and new.history == [] and np.isclose(free(new), (1 + share)*free(other))
     assert np.isclose(share, (14.1/14/AIM - 1)/1.25) and np.isclose(new.info["mass"]/new.info["volume"], d.info["mass"]/d.info["volume"])
     # that was not enough, so the next one starts from the thickest variant of the same layout, even if the first was luckier
-    again, share = thicker(m, [tried(other, 14.1), tried(new, 14.3)])
+    again, share, _ = thicker(m, [tried(other, 14.1), tried(new, 14.3)])
     assert np.isclose(free(again), (1 + share)*free(new)) and np.isclose(share, (14.3/14/AIM - 1)/1.25)
 
 
 def test_thicker_means_thicker_even_if_only_a_bound_is_missing(designed):
     """The peak is below the limit, but at one place it is not bounded: that counts as missed too."""
     m, d = designed
-    new, share = thicker(m, [tried(d, 13.0)])
+    new, share, _ = thicker(m, [tried(d, 13.0)])
     assert share > 0.02 and new.info["volume"] > d.info["volume"]
 
 
@@ -162,7 +163,7 @@ def test_a_thicker_part_stays_within_the_material_that_is_allowed(designed):
     m, d = designed
     most = 1.01*d.info["volume"]
     m = replace(m, problem=replace(m.problem, constraints=replace(m.problem.constraints, max_volume=most)))
-    new, share = thicker(m, [tried(d, 16.0)])
+    new, share, _ = thicker(m, [tried(d, 16.0)])
     assert np.isclose(new.info["volume"], most) and 0 < share < 0.1
     assert thicker(m, [tried(new, 16.0)]) is None                         # nothing left to add
 

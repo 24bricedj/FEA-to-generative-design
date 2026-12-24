@@ -26,6 +26,7 @@ from .responses import Responses
 
 FEASIBLE = 0.02         # a constraint within 2% of its limit counts as met (Phase 10's rule)
 GRAY = 0.35             # more half-dense material than this deserves a warning
+MEMORY = "x1", "x2", "L", "U", "lam", "raa"                # what MMA carries from one step to the next
 
 
 @dataclass
@@ -41,11 +42,16 @@ class Design:
     nodal: np.ndarray = None                         # filtered density at the nodes: smooth, 0.5 on the surface
 
 
+def filter_radius(model):
+    """In mm. Without a value of its own: about three elements, so that a member is wide enough for its stress to be seen."""
+    return model.problem.settings.filter_radius or 3*model.mesh.size
+
+
 def fingerprint(model):
     """A short code for the problem being solved, so that an old checkpoint is never mixed
     up with a new problem. Iteration limits and tolerances may change between runs."""
     p, s = model.problem, model.problem.settings
-    text = repr((p.objective, p.constraints, p.material, s.penalty, s.relaxation, s.p_norm, s.beta_max, s.filter_radius))
+    text = repr((p.objective, p.constraints, p.material, s.penalty, s.relaxation, s.p_norm, s.beta_max, filter_radius(model)))
     h = hashlib.sha256(text.encode())
     for a in (model.nodes, model.tets, model.F, model.fixed, model.means, model.keep, model.weight, model.measured, model.kappa):
         h.update(b"" if a is None else np.ascontiguousarray(a).tobytes())
@@ -77,7 +83,7 @@ def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, lo
         Preview: shorter stages and a looser tolerance.
     """
     s, t0 = model.problem.settings, time.time()
-    radius = s.filter_radius or 3*model.mesh.size
+    radius = filter_radius(model)
     chain = DesignChain(PDEFilter(model.nodes, model.tets, radius), model.keep, beta=beta_start)
     responses = Responses(model, chain)
     first, each, last, tol = (12, 6, 15, 3*s.tolerance) if quick else (40, 25, 30, s.tolerance)
@@ -96,8 +102,8 @@ def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, lo
             chain.proj.beta = float(state["beta"])
             responses.correction = state["correction"] if state["correction"].size else None
             mma = new_mma()
-            for k in ("x1", "x2", "L", "U", "lam"):
-                if state[k].size:
+            for k in MEMORY:
+                if k in state and state[k].size:
                     setattr(mma, k, state[k])
             log(f"continuing from iteration {len(history)} ({Path(checkpoint).name})")
         else:
@@ -125,14 +131,19 @@ def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, lo
 
         met = e.f[worst] <= FEASIBLE
         recent = [h["objective"] for h in history[-10:]]
-        steady = in_stage >= 10 and np.ptp(recent) < 0.1*s.tolerance*recent[-1]
+        moved = np.ptp(recent)/recent[-1]
+        steady = in_stage >= 10 and moved < 0.1*s.tolerance
+        still = lambda limit: change < limit and moved < limit/3     # one step alone proves nothing: GCMMA may have cut it short
         if chain.proj.beta >= s.beta_max:
-            if in_stage >= last and met and (change < tol or steady):
-                converged, reason = True, "the design stopped changing" if change < tol else "the objective stopped improving"
+            if in_stage >= last and met and (still(tol) or steady):
+                converged, reason = True, "the design stopped changing" if still(tol) else "the objective stopped improving"
                 break
-        elif in_stage >= (first if chain.proj.beta == 1 else each) or (in_stage >= 10 and met and (change < 2*tol or steady)):
+        elif in_stage >= (first if chain.proj.beta == 1 else each) or (in_stage >= 10 and met and (still(2*tol) or steady)):
+            # A sharper projection takes material away wherever rho is below 1/2. So keep what rho stands for, not the number.
+            meant = chain.proj.forward(rho)
             chain.proj.beta = min(2*chain.proj.beta, s.beta_max)
             mma, in_stage = new_mma(), 0
+            rho = chain.lock(np.maximum(chain.proj.inverse(meant), mma.xmin))
             log(f"-> beta = {chain.proj.beta:g}")
         if checkpoint and (len(history) % 5 == 0 or len(history) == s.max_iterations):
             _save(checkpoint, key, rho, history, in_stage, chain, responses, mma)
@@ -164,5 +175,5 @@ def _save(path, key, rho, history, in_stage, chain, responses, mma):
     c = responses.correction
     np.savez(tmp, key=key, rho=rho, history=json.dumps(history), in_stage=in_stage, beta=chain.proj.beta,
              correction=none if c is None else c,
-             **{k: none if getattr(mma, k, None) is None else getattr(mma, k) for k in ("x1", "x2", "L", "U", "lam")})
+             **{k: none if getattr(mma, k, None) is None else getattr(mma, k) for k in MEMORY})
     os.replace(tmp, path)

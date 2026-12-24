@@ -68,11 +68,11 @@ caldera verify  part.stl problem.yaml            # judge a part that was made el
 
 **What `run` does**
 
-1. **Check** the input. Wrong units, empty regions, a part that can still move, impossible limits and sharp inside corners are reported within seconds, in plain words.
+1. **Check** the input. Wrong units, empty regions, a part that can still move, a joint that carries nothing, impossible limits, sharp inside corners and walls that are too thin in the CAD file are reported within seconds, in plain words.
 2. **Optimize** the density (SIMP, PDE filter, projection). Every step is checked against the real stress before it is accepted (GCMMA), and one direct factorization serves all load cases.
 3. **Make the part.** The density becomes one closed solid. Its interfaces come from the CAD file, walls and gaps are brought up to their minimum, and both are measured again on the finished triangles.
 4. **Verify** the finished part, not the density: quadratic elements for the whole part, then nested meshes around every place that could hold the peak.
-5. **Learn.** If the part misses a limit, the optimizer is told how much its own numbers were off, and goes on from its last design. If that is still not enough after three designs, the best one keeps its layout and gets a little thicker.
+5. **Learn.** If the part misses a limit, the optimizer is told how much its own numbers were off, and goes on from its last design. If that is still not enough after three designs, the best one keeps its layout and gets a little thicker, with rounder inside corners.
 
 **What goes into the file.** Lengths in mm, forces in N and stresses in MPa, or any number with its own unit:
 

@@ -123,3 +123,12 @@ def test_check_mesh_finds_a_crack():
 def test_check_mesh_questions_the_unit():
     X, T = box_mesh((4, 3, 3), (0.12, 0.09, 0.09))               # a part given in metres
     assert any("length unit" in note for note in check_mesh(Mesh(X, T)))
+
+
+def test_a_crowd_of_tiny_elements_does_not_set_the_typical_size():
+    """A wall of 0.1 mm in one corner of a CAD file gave thousands of tiny elements there. They used to set the typical size of the whole mesh,
+    and with it the filter radius and the triangles of the finished part, which came out with 4.1 million elements and needed 48 GB."""
+    X, T = box_mesh((10, 10, 10), (20.0, 20.0, 20.0))
+    x, t = box_mesh((12, 12, 12), (1.0, 1.0, 1.0))
+    both = Mesh(np.vstack([X, x + [20, 0, 0]]), np.vstack([T, t + len(X)]), {})
+    assert len(t) > len(T) and np.isclose(both.size, Mesh(X, T, {}).size)

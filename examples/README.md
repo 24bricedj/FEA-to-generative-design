@@ -22,7 +22,8 @@ the same command is given again.
 ## Using your own part
 
 1. In CAD, model the **design space**, not the part: everything the part may occupy, with its holes and
-   interfaces already in it, and with room for tools and neighbours cut out.
+   interfaces already in it, and with room for tools and neighbours cut out. Round the inside corners near
+   the loads, also at the bottom of blind holes: at a sharp one the calculated stress has no limit.
 2. Export it as STEP. One solid is best. Several solids that touch are joined.
 3. Copy `engine_mount.yaml`, change `geometry.file`, and describe the regions, loads and supports.
 4. Run `check` until it finds nothing to complain about, then `preview`, then `run`.
@@ -92,8 +93,9 @@ Together they must stop every rigid motion. `check` names the motion that is lef
 Without `joint`, every point of the surface is held, so the surface cannot turn either. That fits a face or a set of holes that is
 bolted to something stiff. A ball joint, a rod end or a single pin lets the part turn. For these, `joint: ball` holds only the average
 displacement of the surface, and spreads the force evenly over it. This matters: a joint that is held rigidly by mistake resists turning
-in the calculation but not in the car, and the design then relies on it. One region is one joint, so give the two ears of a clevis one
-common region. The report lists the force in every ball joint.
+in the calculation but not in the car, and the design then relies on it. On the finished upright, rigid joints read a peak stress of 108 instead of
+114 MPa and moved the hub up to 35% less. One region is one joint, so give the two ears of a clevis one common region. The report lists
+the force in every ball joint.
 
 ### load_cases
 
@@ -185,7 +187,7 @@ Rarely needed.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `filter_radius` | 3 elements | size of the smallest feature the optimizer draws, in mm |
+| `filter_radius` | about 3 elements | size of the smallest feature the optimizer draws, in mm |
 | `max_iterations` | 200 | per round |
 | `move` | 0.1 | largest change of the density in one iteration |
 | `tolerance` | 0.01 | stop when no density changes more than this |

@@ -15,7 +15,7 @@ import numpy as np
 from .element import iso_D_3d, precompute_3d_fast, tet_B, von_mises
 from .curved import inside_corners
 from .loads import bearing_load, free_motions, nodal_areas, pressure_load, spread_load
-from .mesh import Mesh, MeshError, boundary_faces, check_mesh
+from .mesh import Mesh, MeshError, boundary_faces, check_mesh, typical_size
 from .problem import ProblemError, Zone
 from .regions import Patch, direction, select
 from .solver import OnJoints, make_solver
@@ -269,7 +269,7 @@ def build_model(problem, mesh):
     skip = np.zeros(len(tets), bool)
     for name in {s.region for s in problem.supports} | set(loaded):
         skip |= near(regions[name], centre, exclude)
-        edge = np.median(mesh.volumes[owner[name]]*6*np.sqrt(2))**(1/3)
+        edge = typical_size(mesh.volumes[owner[name]])
         if limit and exclude < 1.5*edge:
             notes.append(f"stress is measured from {exclude:g} mm off {name!r}, but elements there are {edge:.2g} mm: the "
                          "artificial peak at a rigid edge reaches 1 to 2 elements. Refine there or raise stress.exclude")

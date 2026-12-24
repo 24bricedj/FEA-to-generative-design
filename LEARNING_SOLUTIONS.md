@@ -119,6 +119,12 @@ summed over the variables, that is `raa d`.
 **3.** If the approximation fell short by `f(x') - f~(x') = short > 0`, it reaches the real value at x' once
 `(raa_new - raa) d = short`, so `raa_new = raa + short/d`. The code takes 1.1 times that, and at most 10 times the old value.
 
+**4.** From the small starting value, a limit that curves strongly needs several repeats at every step, to find the same
+curvature again. Starting with all of it, raa could only ever grow. Where the limit is flat again, the steps would stay
+short for nothing. A share below 1 lets it fall from step to step until the approximation is too optimistic once more. With
+one half, that costs about one repeat per step. Measured in the test with the ellipsoid: 3.3 solves per step without memory,
+2.3 with a tenth, 1.9 with a half, for the same path. On the coarse design of the suspension upright, 5.4 became 3.2.
+
 ## 4. A limit on a displacement
 
 `g = L^T u` with `K(rho) u = F`. For any lam, `g = L^T u + lam^T (F - K u)`. Differentiate:
@@ -446,10 +452,18 @@ because then `V/S = t/2`.
 
 **4.** The stress has to fall by the factor `1.012/0.97 = 1.043`. `(1.043 - 1)/1.25 = 3.5%` of the material that is not prescribed.
 
+**5.** A round hole has a = r, so 3. With 1.6 r: `1 + 2/sqrt(1.6) = 2.58`, which is 14% less. For a much larger than r the 1 does not matter, and the peak goes with
+`1/sqrt(r)`: `1/sqrt(1.6) = 0.79`, 21% less.
+
+**6.** The square of side R minus a quarter of the circle: `(1 - pi/4) R^2 = 0.215 R^2`. From 2.5 to 4 mm that is `0.215 (16 - 6.25) = 2.1 mm^2`. 300 mm of it are 630 mm^3 or 1.7 g.
+
 **Think about.** `-ln(0.92)/ln(1.03) = 2.8`, `-ln(0.84)/ln(1.06) = 3.0` and `-ln(0.955)/ln(1.035) = 1.3`. The peak sits in a thin member that gains more than the average
 (3) and is bent (2), so an exponent of 2 or more is no surprise. But making the same part twice, with slightly different triangles, already moves the verified peak
 by 2 to 3%. With 3% more material that is an error of about 1 in the exponent, so three tries cannot settle it. The small exponent adds a gram too much at worst.
 A large one risks another round.
+
+The corner of the upright: `(1 + 2 sqrt(x/1.6))/(1 + 2 sqrt(x)) = 114/134` gives `x = a/r = 1.9`, so it acts like a notch 4.7 mm deep. The peak of the whole part fell less, because it moved: with
+114 MPa in this corner, another place with 124 MPa was the hottest one.
 
 ## 18. Ball joints
 
@@ -480,3 +494,28 @@ symmetric matrix, and the adjoint solve is the same routine.
 **Think about.** A rigidly held hole of 5 mm radius resists turning with a pair of forces a few millimetres apart. A ball joint does not, and a design that relies on it is
 wrong. Second, a force that acts on the steering axis has no moment about it, so the link had nothing to carry: `-80 mm * f = 0`. That one is found with a pencil, and
 `caldera check` now finds it too, because it knows the joint forces of the solid block, which by question 5 are those of every design.
+
+## 19. A sharper projection without a jump
+
+**1.** With `D = tanh(beta eta) + tanh(beta (1 - eta))`, `rho_b = (tanh(beta eta) + tanh(beta (rho_t - eta)))/D`, so
+
+```
+rho_t = eta + atanh(rho_b D - tanh(beta eta))/beta
+```
+
+**2.** At beta = 4, `rho_b = (0.964 - tanh 0.6)/1.928 = 0.221`. At beta = 8 it is `(0.9993 - tanh 1.2)/1.9987 = 0.083`. That is 2.7 times less material and
+`2.67^3 = 19` times less stiffness. The rho that keeps both is `0.5 + atanh(0.221 * 1.9987 - 0.9993)/8 = 0.42`.
+
+**3.** Where rho is the same over a few filter radii, filtering changes nothing, rho_t = rho, and the correction is exact. The half-dense regions that used to collapse are
+of that kind. At a surface, rho is 0 on one side and 1 on the other. Both values map to themselves, so nothing is corrected there, and rho_t runs from 0 to 1
+as before. It passes 1/2 at the same place, and 1/2 projects to 1/2 for every beta. So the surface stays where it is and only gets sharper.
+
+## 20. One needle, 48,000 elements
+
+**1.** `integral of ds/(theta s) = ln(L/s0)/theta`. With `theta = 1.5e-5/0.5 = 3e-5`, `1/theta` alone is 33,000. The logarithm is a small number (3 if the elements stop getting smaller at L/20), and not every
+element is as small as the width allows. So tens of thousands is what one needle costs.
+
+**2.** For M larger than N. The small ones have `(1e-4)^3 = 1e-12` of the volume of the others each. For M = N the quarter of the volume shifts by that share, which is nothing.
+
+**3.** Merging two corners of the tube leaves the third corner of the ring joined to them by one edge. This edge has four triangles, two from each side of the ring. The surface touches itself there,
+and it has no inside any more that a mesher could fill. The third common neighbour is this third corner.

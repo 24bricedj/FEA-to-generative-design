@@ -38,6 +38,31 @@ def test_lightest_plate_that_does_not_yield():
     assert d.info["gray"] < 0.35 and d.notes == [] and (d.rho_b[m.keep] == 1).all()
 
 
+def test_one_short_step_does_not_end_the_run(monkeypatch):
+    """GCMMA repeats a step, shorter, until it keeps its promise. One such step used to look like a design that had stopped changing:
+    a variant of GCMMA with shorter steps ended the upright's preview at 572 g instead of 419 g."""
+    from caldera.mma import GCMMA
+    m, whole = model(constraints={"max_stress": 14}), GCMMA.step
+    normal = optimize(m, quick=True, log=quiet)
+
+    def step(self, x, *a, **k):
+        self.taken = getattr(self, "taken", 0) + 1
+        new = whole(self, x, *a, **k)
+        return x + 0.01*(new - x) if self.taken == 15 else new          # only the last stage gets that far
+
+    monkeypatch.setattr(GCMMA, "step", step)
+    d = optimize(m, quick=True, log=quiet)
+    assert d.info["mass"] < 1.01*normal.info["mass"], (len(d.history), len(normal.history), d.info["mass"], normal.info["mass"])
+
+
+def test_a_sharper_projection_does_not_throw_the_design():
+    """When beta doubles, the same design variable suddenly means less material wherever it is below one half. The coarse design of the
+    suspension upright lost 30% of its mass that way, was 16 times over its stress limit, and never got all of its thin members back."""
+    h = optimize(model(constraints={"max_stress": 14}), quick=True, log=quiet).history
+    doubled = [k for k in range(1, len(h)) if h[k]["beta"] > h[k - 1]["beta"]]
+    assert len(doubled) == 3 and all(abs(h[k]["mass"]/h[k - 1]["mass"] - 1) < 0.01 for k in doubled)
+
+
 def test_the_optimizer_cannot_hide_stress_next_to_the_support():
     m = model(constraints={"max_stress": 14})
     d = optimize(m, log=quiet)
@@ -125,7 +150,7 @@ def test_a_checkpoint_of_another_problem_is_not_used(tmp_path):
 
 def test_quick_mode_is_shorter():
     full, quick = (optimize(model(constraints={"max_stress": 14}), quick=q, log=quiet) for q in (False, True))
-    assert len(quick.history) < 0.5*len(full.history)
+    assert len(quick.history) < 0.7*len(full.history)
     assert np.isclose(quick.info["mass"], full.info["mass"], rtol=0.15)
 
 

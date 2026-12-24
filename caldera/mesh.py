@@ -42,8 +42,17 @@ class Mesh:
 
     @property
     def size(self):
-        """Typical element edge length: the edge of a regular tet of median volume."""
-        return float((np.median(self.volumes)*6*np.sqrt(2))**(1/3))
+        """Typical element edge length, see typical_size."""
+        return typical_size(self.volumes)
+
+
+def typical_size(volumes):
+    """The edge length that stands for a whole mesh: a quarter of its volume is filled with smaller elements.
+
+    In an ordinary mesh that is the median element, within 5%. But the median itself counts elements, so a crowd of tiny
+    ones around one small feature would decide for the whole part."""
+    v = np.sort(volumes)
+    return float((v[np.searchsorted(np.cumsum(v), 0.25*v.sum())]*6*np.sqrt(2))**(1/3))               # the edge of a regular tet of that volume
 
 
 # --------------------------------------------------------------------------- reading

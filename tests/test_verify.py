@@ -11,7 +11,7 @@ from caldera.geometry import fill_surface
 from caldera.mesh import Mesh, boundary_faces
 from caldera.model import build_model
 from caldera.part import even_out
-from caldera.problem import load_problem
+from caldera.problem import ProblemError, load_problem
 from caldera.verify import Ball, WholePart, children, judge, look_closer, onto, split, unclear, verify
 
 BAR = {"geometry": {"file": "none.vtk"},
@@ -74,6 +74,25 @@ def test_uniform_tension_is_exact():
                regions={**BAR["regions"], "edge": {"plane": {"normal": "x", "offset": 0}}, "side": {"plane": {"normal": "y", "offset": 0}}})
     assert np.isclose(v.peak, 100, rtol=1e-6) and np.isclose(v.finest, 100, rtol=1e-6)
     assert not any(c.growing for c in v.checks)
+
+
+def test_a_part_that_does_not_fit_into_memory_is_refused(monkeypatch):
+    """A part of 4.1 million tets once took 48 GB on a computer with 32. Windows then moves memory to the disk and back for hours,
+    and every other program stands still. Here 6000 tets, which need 0.072 GB, meet a computer with 0.05 GB to spare."""
+    monkeypatch.setattr("caldera.verify.free_memory_gb", lambda: 0.05)
+    with pytest.raises(ProblemError, match="6000 elements.* 0.072 GB of memory, and only 0.05 GB"):
+        bar(*box_mesh((5, 5, 40), (5, 5, 40)))
+
+
+def test_a_crowd_of_tiny_elements_does_not_shrink_the_balls():
+    """One spot on the surface of a plate, with two corners 0.000015 mm apart, once got 48,000 of the 68,000 elements of the part. The
+    typical size became 0.0001 mm, and a ball of 4.5 such sizes held not a single element."""
+    X, T = box_mesh((13, 13, 13), (13.0, 13.0, 13.0))
+    step = np.r_[np.arange(9)*0.05, 0.4 + np.arange(1, 6)]                 # 8 fine steps, then 5 of 1 mm: most elements are tiny
+    X = step[np.rint(X).astype(int)]
+    m = build_model(load_problem(copy.deepcopy(BAR)), Mesh(X*[1, 1, 40/5.4], T))
+    even = Mesh(*box_mesh((5, 5, 5), (5, 5, 5*40/5.4)))
+    assert np.isclose(WholePart(m.problem, m.nodes, m.tets, m.regions, 4.0).size, even.size, rtol=0.01)
 
 
 def test_a_surface_right_at_the_edge_of_the_zone_is_read():
