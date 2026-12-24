@@ -10,7 +10,7 @@ Branch `caldera-package`. Updated 2026-12-23.
 |---|---|---|---|---|---|
 | 1. The 254 g design with a new surface | 261.2 g | no bound at one spot. The next highest place has 690 of 706 MPa. At the bolts 944 of 600 MPa | 1.29 mm | 8 (6 of the design space, 2 of the optimizer) | done, **misses its limits** |
 | **1b. The same, stronger where it is too hot** | **266.7 g** | **at most 688 of 706 MPa. At the bolts at most 568 of 600 MPa** | **1.31 mm** | **7** (6 of the design space, 1 of the optimizer) | done, **meets every limit** after one round of repairs (14 minutes) |
-| 2. A new design from `examples/ge_bracket.yaml` | | | | | running |
+| 2. A new design from `examples/ge_bracket.yaml`, round 1 | 264.7 g | at most 760 of 706 MPa. At the bolts at most 762 of 600 MPa | 1.40 mm | 10 (6 + 4) | misses its limits, so round 2 is running |
 | 3. The nested study on GE's winner | | | | | after 2 |
 
 **Why 261 g and not 254?** The design is the same, element by element. Phase 10 blurred the solid zones around bolts and pin and counted them as 48.1 g. Really solid
@@ -29,7 +29,8 @@ Your input files are unpacked. The mesh hash matches, and so do all other checks
 - A part that is a little too hot now gets more material only at the hot places (finding 26). Both examples are still to be repeated with that. The upright should lose about 20 g.
 - `caldera run problem.yaml --design rho.npy` makes a verified part from a density that exists already.
 
-**After the GE bracket:** the two examples again, the slow tests, and the last corrections to the documents.
+**After the GE bracket:** a test whether a repair directly after round 1 does as well as optimizing again (it would save about an hour per run), the two examples again, the slow tests, and the
+last corrections to the documents. All of it is queued and starts by itself.
 
 **The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest
 computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
