@@ -305,6 +305,56 @@ def mesh_cad(geometry, regions, coarsen=1.0):
                 solid if len(solid) > 1 else {})
 
 
+def outward(X, F, face):
+    """Turn whole CAD faces round until the normals of all triangles point out of the material.
+
+    face says which CAD face each triangle lies on. Within one face the triangles agree. Two triangles
+    that share an edge run through it in opposite directions if their normals point to the same side, and
+    this settles each face from its neighbours. What is left is one choice for every closed shell: the
+    outermost encloses a positive volume, a cavity inside it a negative one.
+
+    Gmsh can do this too (setOutwardOrientation), but it got the bottom of 16 of 40 random blind holes wrong."""
+    e = F[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+    key = np.sort(e, axis=1) @ np.array([len(X), 1])
+    order, count = np.argsort(key, kind="stable"), np.unique(key, return_counts=True)[1]
+    first = (np.cumsum(count) - count)[count == 2]
+    a, b = order[first], order[first + 1]
+    pairs = np.unique(np.column_stack([face[a//3], face[b//3], e[a, 0] == e[b, 0]]), axis=0)      # (one face, the other, do they disagree?)
+    beside = [[] for _ in range(face.max() + 1)]
+    for i, j, odd in pairs.tolist():
+        beside[i].append((j, odd))
+        beside[j].append((i, odd))
+    shell, turn = np.full(len(beside), -1), np.zeros(len(beside), bool)
+    for k in range(len(beside)):
+        if shell[k] < 0:
+            shell[k], todo = k, [k]
+            while todo:
+                i = todo.pop()
+                for j, odd in beside[i]:
+                    if shell[j] < 0:
+                        shell[j], turn[j] = k, turn[i] ^ bool(odd)
+                        todo.append(j)
+    F = np.where(turn[face][:, None], F[:, ::-1], F)
+    shell, corners = shell[face], X[F]
+    volume = np.bincount(shell, np.einsum("ij,ij->i", corners[:, 0], np.cross(corners[:, 1], corners[:, 2])))/6
+    names = np.unique(shell)
+    for k in names:
+        p = X[F[shell == k][0, 0]]
+        around = sum(_encloses(corners[shell == j], p) for j in names if j != k)
+        if (volume[k] > 0) == bool(around % 2):
+            F[shell == k] = F[shell == k][:, ::-1]
+    return F
+
+
+def _encloses(corners, p):
+    """Does a closed shell go round the point p? Seen from inside, its triangles fill the whole sky, 4 pi."""
+    a, b, c = (corners - p).transpose(1, 0, 2)
+    la, lb, lc = (np.linalg.norm(q, axis=1) for q in (a, b, c))
+    dot = lambda q, r: np.einsum("ij,ij->i", q, r)
+    sky = 2*np.arctan2(dot(a, np.cross(b, c)), la*lb*lc + dot(a, b)*lc + dot(b, c)*la + dot(c, a)*lb)       # van Oosterom and Strackee, 1983
+    return abs(sky.sum()) > 2*np.pi
+
+
 def cad_surface(geometry, regions, size, around=48):
     """The outer surface of a CAD file in fine triangles: `around` of them around a full circle,
     at most `size` mm where it is flat. The optimizer's mesh is too coarse to cut out the
@@ -320,14 +370,12 @@ def cad_surface(geometry, regions, size, around=48):
         set_("Mesh.MeshSizeFromCurvature", around)
         try:
             gmsh.model.mesh.generate(2)
-            for _, v in gmsh.model.getEntities(3):
-                gmsh.model.mesh.setOutwardOrientation(v)
         except Exception as err:
             raise MeshError(f"Gmsh could not mesh the surface of {Path(geometry.file).name}: {err}") from err
         X, row = _nodes(gmsh)
         by_face = _triangles_by_face(gmsh)
         groups = {c: np.vstack([by_face[t] for t in tags]) for c, tags in colours(by_face).items()}
-    F = row[np.vstack(list(by_face.values()))]
+    F = outward(X, row[np.vstack(list(by_face.values()))], np.repeat(np.arange(len(by_face)), [len(f) for f in by_face.values()]))
     used, inverse = np.unique(F, return_inverse=True)
     new = np.full(len(X), -1, dtype=np.int64)
     new[used] = np.arange(len(used))

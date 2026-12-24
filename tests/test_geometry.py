@@ -143,6 +143,43 @@ def test_the_fine_surface_of_a_cad_file(step):
     assert b[(b > 0.1) & (b < 60)].max() < 10                                 # the design mesh has 30 degrees there
 
 
+def write_blocks(path, *shapes):
+    """A STEP file of blocks 40 x 20 x 10 mm. Each one has a blind hole at (x, y), `depth` deep from below, a ball of
+    radius 2 missing inside at (8, 8, 5) if `cavity`, and lies `shift` mm further along y."""
+    import contextlib, io
+    import gmsh
+    gmsh.initialize()
+    gmsh.option.setNumber("General.Terminal", 0)
+    occ, volume = gmsh.model.occ, 0.0
+    for x, y, radius, depth, cavity, shift in shapes:
+        tools = [(3, occ.addCylinder(x, y + shift, 0, 0, 0, depth, radius))] + ([(3, occ.addSphere(8, 8 + shift, 5, 2))] if cavity else [])
+        occ.cut([(3, occ.addBox(0, shift, 0, 40, 20, 10))], tools)
+        volume += 8000 - np.pi*radius**2*depth - (32/3*np.pi if cavity else 0)
+    occ.synchronize()
+    with contextlib.redirect_stdout(io.StringIO()):
+        gmsh.write(str(path))
+    gmsh.finalize()
+    return volume
+
+
+@pytest.mark.parametrize("shapes, bodies", [
+    ([(20, 10, 5, 9.4, False, 0)], 1), ([(21.2, 8.2, 4.5, 5, False, 0)], 1), ([(20, 10, 3, 5, False, 0)], 1),
+    ([(20, 10, 5, 5, True, 0)], 2),                                                                     # and a cavity
+    ([(20, 10, 5, 5, True, 0), (20, 10, 4, 7, True, 30)], 4)],                                          # two blocks side by side
+    ids=["deep", "aside", "narrow", "cavity", "two solids"])
+def test_every_face_of_a_cad_file_looks_outward(tmp_path, shapes, bodies):
+    """Gmsh's setOutwardOrientation turned the bottom of 16 out of 40 random blind holes the wrong way round. The run then
+    broke off with "Not manifold", after the whole optimization."""
+    exact = write_blocks(tmp_path/"blocks.step", *shapes)
+    X, F, _ = cad_surface(Geometry(tmp_path/"blocks.step", 4.0), {}, 2.0)
+    e = F[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+    there, back = ({tuple(q) for q in s.tolist()} for s in (e, e[:, ::-1]))
+    assert len(there) == len(e) and there == back                            # every edge is used once each way
+    label, volume = shells(X, F)
+    assert len(volume) == bodies and np.isclose(volume.sum(), exact, rtol=2e-3)
+    assert (volume < 0).sum() == sum(s[4] for s in shapes)                   # cavities count negative
+
+
 def test_colours_and_several_solids_survive_on_the_fine_surface(tmp_path):
     write_plate_step(tmp_path/"red.step", colour_hole=(255, 0, 0))
     X, F, regions = cad_surface(Geometry(tmp_path/"red.step", 4.0), {"hole": {"color": "red"}}, 2.0)

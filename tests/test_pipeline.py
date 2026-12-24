@@ -258,3 +258,19 @@ def test_printable_means_every_single_check():
         assert not all(ok for _, _, ok in printable({**good, **change}, **limits)), change
     rows = printable({**good, "thinnest_wall": None, "narrowest_gap": None}, **limits)
     assert all(ok for _, _, ok in rows) and [found for _, found, _ in rows][-2:] == ["none below 4.5 mm", "none below 9 mm"]
+
+
+def test_a_wall_that_is_too_thin_in_the_geometry_file_is_reported_at_once(tmp_path):
+    """The bore for the upright's steering link once ended 0.2 mm below a sloped surface. Only the CAD file can change that, so
+    it should not take a finished part to find out."""
+    from conftest import write_plate_step
+    from caldera.pipeline import check as look
+    said = []
+    for depth in (9.4, None):                                            # 0.6 mm of material above the hole, or none
+        write_plate_step(tmp_path/"plate.step", depth=depth)
+        job = {"geometry": {"file": str(tmp_path/"plate.step"), "mesh_size": 4}, "material": "6061-T6",
+               "regions": {"left": {"plane": {"normal": "x", "offset": 0}}, "right": {"plane": {"normal": "x", "offset": 40}}},
+               "supports": [{"region": "left"}], "load_cases": {"pull": [{"region": "right", "force": [100, 0, 0]}]},
+               "objective": "compliance", "constraints": {"volume_fraction": 0.5}, "manufacturing": {"min_wall": 2}}
+        said.append([n for n in look(job, log=quiet)[1] if "wall of" in n])
+    assert len(said[0]) == 1 and "0.60 mm" in said[0][0] and "min_wall" in said[0][0] and said[1] == []

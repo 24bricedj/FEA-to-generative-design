@@ -13,7 +13,7 @@ from caldera.mesh import MeshError, boundary_faces, shells
 from caldera.model import build_model
 from caldera.part import PartError, adopt, beside, check_surface, even_out, make_part, merge_close, read_stl, room, write_stl
 from caldera.problem import load_problem
-from caldera.surface import Field
+from caldera.surface import Field, design_field
 from caldera.geometry import load_geometry
 
 
@@ -136,6 +136,17 @@ def test_a_hole_in_the_design_space_comes_out_round(tmp_path, kind):
     F = p.regions["hole"].faces
     assert np.abs(off(p.nodes[F].mean(axis=1))).max() < 0.12              # flat triangles of 2 mm: FLAT times their size
     assert np.isclose(triangle_areas(p.nodes, F).sum(), 2*np.pi*5*10, rtol=0.01)
+
+
+def test_a_design_space_that_is_not_a_solid_is_explained():
+    """manifold3d used to return a status, and raises an error of its own since version 4."""
+    from caldera.part import cut_out
+    X, T = box_mesh((3, 3, 3), (10, 10, 10))
+    F = boundary_faces(T)[0]
+    m = plate()
+    shape = design_field(m, design(m, lambda x, y, z: 0*x + 1), 1.0)
+    with pytest.raises(PartError, match="surface of the design space is not a closed solid"):
+        cut_out(shape, X, F[:-1])
 
 
 def test_material_that_is_not_attached_is_dropped_with_a_note():

@@ -31,7 +31,7 @@ from .mesh import MeshError
 from .model import E_MIN, build_model, check_targets
 from .optimize import fingerprint, optimize
 from .overhang import STEEP, hanging, islands, least_support
-from .part import LOOK, PartError, adopt, make_part, read_stl, wanted_gap, write_stl
+from .part import LOOK, PartError, adopt, make_part, read_stl, thin_cad_wall, wanted_gap, write_stl
 from .problem import ProblemError, load_problem
 from .regions import RegionError
 from .solver import SolveError
@@ -337,7 +337,10 @@ def _begin(problem, coarsen, say):
     say(f"{len(model.tets)} elements of about {model.mesh.size:.2g} mm, {len(model.cases)} load cases. Completely solid: "
         f"{solid.volume*problem.material.density:.4g} g, of which {100*model.V[model.keep].sum()/solid.volume:.0f}% must stay; peak stress "
         + ", ".join(f"{k} {v:.3g}" for k, v in solid.peak.items()) + " MPa")
-    notes = [*model.notes, *solid.notes]
+    notes, thin = [*model.notes, *solid.notes], thin_cad_wall(model)
+    if thin:
+        notes.append(f"the geometry file has a wall of {thin[0]:.2f} mm near {np.round(thin[1], 1).tolist()}, thinner than min_wall = "
+                     f"{problem.manufacturing.min_wall:g} mm. The optimizer cannot thicken it, only a change of that file can")
     for n in notes:
         say("note: " + n)
     return model, notes

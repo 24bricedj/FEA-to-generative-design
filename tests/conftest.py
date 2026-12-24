@@ -90,8 +90,8 @@ def directional_fd(fun, x, d, h=1e-3):
     return (8*(fun(x + h*d) - fun(x - h*d)) - (fun(x + 2*h*d) - fun(x - 2*h*d)))/(12*h)
 
 
-def write_plate_step(path, size=(40, 20, 10), hole=(20, 10, 5), colour_hole=None):
-    """A plate with a round hole along z, as a STEP file. Gmsh cannot write colours, so for
+def write_plate_step(path, size=(40, 20, 10), hole=(20, 10, 5), colour_hole=None, depth=None):
+    """A plate with a round hole along z, all the way through or `depth` deep, as a STEP file. Gmsh cannot write colours, so for
     `colour_hole` = (r, g, b) the STEP records for a coloured face are added by hand."""
     import re
     import gmsh
@@ -101,7 +101,7 @@ def write_plate_step(path, size=(40, 20, 10), hole=(20, 10, 5), colour_hole=None
     gmsh.option.setNumber("General.Terminal", 0)
     occ = gmsh.model.occ
     plate = occ.addBox(0, 0, 0, *size)
-    drill = occ.addCylinder(hole[0], hole[1], 0, 0, 0, size[2], hole[2])
+    drill = occ.addCylinder(hole[0], hole[1], 0, 0, 0, depth or size[2], hole[2])
     occ.cut([(3, plate)], [(3, drill)])
     occ.synchronize()
     with redirect_stdout(StringIO()):

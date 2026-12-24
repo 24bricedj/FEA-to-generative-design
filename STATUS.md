@@ -39,7 +39,7 @@ python -m caldera verify  part.stl problem.yaml   # judge a part that was made e
 | Solver (direct, multigrid fallback, no silent failures) | done, tested |
 | Filter, projection, stress measure, all gradients | done, tested against finite differences |
 | Optimizer: GCMMA with several limits, checkpoints | done, tested |
-| Problem file, early checks with clear messages | done, tested |
+| Problem file, early checks with clear messages | done, tested. `check` also reports a ball joint that carries nothing and walls of the CAD file that are thinner than `min_wall` |
 | Density to a clean, closed part with minimum walls and gaps | done, tested; a minute for the engine mount. A GE design from Phase 10 (jk1) comes out with 1.33 mm walls (1.27 needed), 2.97 mm gaps (2.54 needed), 1 body, 6 + 2 holes, 259.8 g |
 | Stress verifier on nested meshes | done, tested against exact solutions. A peak close to its limit gets up to five meshes, so the error band is narrow where it matters |
 | Pipeline, report, command line | done, tested on a small plate. After three optimized designs that miss a limit, the best one keeps its layout and gets thicker |
@@ -55,7 +55,7 @@ python -m caldera verify  part.stl problem.yaml   # judge a part that was made e
 | Install and run from a fresh clone | done: install, check and run, one command each |
 | README section | done |
 
-Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (365 tests, 3 minutes, all pass, also in a fresh clone with a fresh environment).
+Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (372 tests, 3 minutes, all pass).
 The slow suite, `pytest -m slow`, runs the phase scripts' own checks and 2D reference cases, repeats Phase 7's fine
 bracket and compares the GE bracket with Phase 10. The GE tests need the licensed geometry and are skipped without it.
 
@@ -158,3 +158,9 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    And all its loads acted on the steering axis, so nothing ever tried to steer the wheel. The optimizer drew the right conclusion and cut
    off the steering link. Now the joints hold only the mean displacement of their surface, the tyre sits 30 mm outside the steering axis, and the six
    joint forces agree with statics by hand (a test checks this). The GE bracket and the engine mount are bolted down, so rigid supports stay right for them.
+17. **Gmsh cannot be trusted with the outside of a blind hole.** Its `setOutwardOrientation` turned the bottom of 16 out of 40 random blind holes the
+   wrong way round. A run on such a part broke off with "Not manifold", and only after the whole optimization. The package now works the
+   orientation out itself, from neighbouring faces and enclosed volumes. The engine mount has only through holes, so nothing had shown it before.
+18. **How round MMG makes a hole depends on the order of the triangles.** 40 orders of the same surface gave corners 0.0015 to 0.0036 mm off the
+   exact cylinder of 5 mm radius. A test allowed 0.002, passed on Windows and failed on Linux. Its limit now follows from the 48 flat sides
+   the surface starts with. For stress and printing the difference is nothing.

@@ -154,6 +154,16 @@ def outer_surface(model, size):
     return X, F, regions
 
 
+def thin_cad_wall(model):
+    """The thinnest wall of the geometry itself, if it is thinner than min_wall: (mm, where), or None."""
+    t = model.problem.manufacturing.min_wall
+    if not t:
+        return None
+    X, F, _ = outer_surface(model, min(0.5*model.mesh.size, t))
+    i, _, thick = thin_walls(X, F, 0.95*t)
+    return (float(thick.min()), X[F[i[thick.argmin()]]].mean(axis=0)) if len(i) else None
+
+
 def mark_regions(faces, regions):
     """One number per boundary triangle of the design space, see _number."""
     row = {tuple(f): i for i, f in enumerate(np.sort(faces, axis=1).tolist())}
@@ -179,10 +189,13 @@ def _number(member, regions):
 def _manifold(X, F, tag):
     import manifold3d
     used, inv = np.unique(F, return_inverse=True)
-    m = manifold3d.Manifold(manifold3d.Mesh64(
-        vert_properties=np.ascontiguousarray(X[used], np.float64), tri_verts=inv.reshape(-1, 3).astype(np.uint64),
-        run_index=np.array([0, 3*len(F)], np.uint64), run_original_id=np.array([tag], np.uint32),
-        face_id=np.arange(len(F), dtype=np.uint64)))
+    try:
+        m = manifold3d.Manifold(manifold3d.Mesh64(
+            vert_properties=np.ascontiguousarray(X[used], np.float64), tri_verts=inv.reshape(-1, 3).astype(np.uint64),
+            run_index=np.array([0, 3*len(F)], np.uint64), run_original_id=np.array([tag], np.uint32),
+            face_id=np.arange(len(F), dtype=np.uint64)))
+    except getattr(manifold3d, "ManifoldError", ()) as err:                    # version 4 raises, version 3 returned a status
+        return None, str(err)
     return m, m.status().name if hasattr(m.status(), "name") else str(m.status())
 
 
