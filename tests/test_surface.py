@@ -5,7 +5,7 @@ from scipy import ndimage
 from scipy.optimize import brentq
 
 from caldera.surface import (DesignField, Field, clean, close_gaps, contour, distance, find_walls, near_change, run_on, smooth_where,
-                             surface_distance, thicken, touch_up, trim, vertex_normals, widen)
+                             thicken, touch_up, trim, vertex_normals, widen)
 
 H = 0.25
 
@@ -57,14 +57,6 @@ def test_field_is_evaluated_between_grid_points():
     P = np.random.default_rng(0).normal(size=(200, 3))
     P *= (np.random.default_rng(1).uniform(2, 5, 200)/np.linalg.norm(P, axis=1))[:, None]
     assert np.abs(f(P) - (np.linalg.norm(P, axis=1) - 4)).max() < 0.02*H
-
-
-def test_surface_distance_is_negative_inside():
-    from conftest import box_mesh
-    from caldera.mesh import boundary_faces
-    X, T = box_mesh((2, 2, 2), (4, 4, 4))
-    d = surface_distance(np.array([[2, 2, 1.0], [2, 2, -1], [0.5, 2, 2], [5, 5, 4]]), X, boundary_faces(T)[0])
-    assert np.allclose(d, [-1, 1, -0.5, np.sqrt(2)])
 
 
 def test_closing_fills_a_pinhole_and_leaves_everything_else_alone():

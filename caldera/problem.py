@@ -201,6 +201,7 @@ class Settings:
 
 @dataclass
 class Problem:
+    """A checked problem file, all in mm, N, MPa and g."""
     name: str
     geometry: Geometry
     material: Material
@@ -390,6 +391,7 @@ class _Reader:
         return {kind: out}
 
     def zone(self, z, where):
+        """An entry of `keep` or `void`: the name of a region, {around: region, thickness: ...}, or a shape."""
         if isinstance(z, str):
             return Zone(region=self.region(z, where))
         if isinstance(z, dict) and "around" in z:
@@ -493,6 +495,7 @@ class _Reader:
         return out
 
     def read(self):
+        """All blocks, in an order where each finds the names it refers to, and whether they make sense together."""
         top = ("name", "units", "geometry", "material", "regions", "keep", "void", "supports", "load_cases",
                "objective", "constraints", "stress", "manufacturing", "settings")
         _table(self.raw, "problem file", ("geometry", "material", "regions", "supports", "load_cases", "objective"), top)

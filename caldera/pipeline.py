@@ -46,6 +46,7 @@ AIM = 0.97                # and this far when a part is only made thicker: the s
 
 @dataclass
 class Result:
+    """What `run` returns: the best round's part, its verification, and how it got there."""
     problem: object
     model: object
     design: object

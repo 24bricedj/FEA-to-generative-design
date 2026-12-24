@@ -28,6 +28,7 @@ from .overhang import Undersides
 
 @dataclass
 class Evaluation:
+    """The objective and all limits for one design, in the form MMA wants: minimize f0, with every f <= 0."""
     f0: float               # objective, scaled to order 1
     df0: np.ndarray         # (ne,)
     names: list             # names of the constraints

@@ -67,8 +67,8 @@ python -m caldera verify  part.stl problem.yaml   # judge a part that was made e
    No peak stress can be stated for it, not even a high one.
 2. **Ask for a generous `min_gap`.** Half of it is the smallest radius of every inside corner. 8 instead of 5 mm lowered the peak of the upright by 7% for 1% more weight
    (finding 20). It also closes gaps that could stay open, so a limit on the radius alone would be better still.
-3. **Test the error band of the verifier on more parts.** Once the value from five meshes was 1.5% above the upper bound from three. Such cases should be
-   counted over many places before the band is called safe.
+3. **Read a verified peak as good to about 1%.** The error band was tested on 128 places of several parts that got a fourth or fifth mesh (finding 15). So a part that meets its limit by
+   0.5% has met it as well as this method can tell, and no better. A real part should keep a margin for its loads and material anyway.
 4. **Add material earlier when time matters more than the last gram.** A part that misses its limit by 5% can be thickened at once. That saves about
    five minutes per round and costs about a gram on the engine mount.
 
@@ -125,7 +125,7 @@ python -m caldera verify  part.stl problem.yaml   # judge a part that was made e
 | Install and run from a fresh clone | done: install, check and run, one command each |
 | README section | done |
 
-Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (396 tests, 3 minutes, all pass).
+Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (395 tests, 3 minutes, all pass).
 The slow suite, `pytest -m slow`, runs the phase scripts' own checks and 2D reference cases, repeats Phase 7's fine
 bracket and compares the GE bracket with Phase 10. The GE tests need the licensed geometry and are skipped without it.
 
@@ -223,7 +223,9 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    the engine mount went from 1.2% over its limit to 4.3% over. The same layout with thicker members is predictable:
    3% more material lowered the peak by 8%, 6% by 16%. So the last two rounds only add material.
 15. **Three meshes are not always enough.** Once the true value was 1.5% above the upper bound from three meshes. Near the
-   limit the verifier now goes on to a fourth and fifth mesh before it says "met".
+   limit the verifier now goes on to a fourth and fifth mesh before it says "met". Counted since then, over 128 places that got a fourth or fifth mesh: at 97 of them three meshes had
+   still shown a growing stress, which is what the finer meshes are for. At the 31 others the finer value passed the bound from three meshes 4 times, by at most 0.7%.
+   The bound from four meshes was never passed (14 places).
 16. **An optimizer believes every support.** The first model of the upright held the surfaces of its three ball joints rigidly, so they resisted turning.
    And all its loads acted on the steering axis, so nothing ever tried to steer the wheel. The optimizer drew the right conclusion and cut
    off the steering link. Now the joints hold only the mean displacement of their surface, the tyre sits 30 mm outside the steering axis, and the six

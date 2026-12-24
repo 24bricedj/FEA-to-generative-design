@@ -117,6 +117,7 @@ def cavity_points(X, F):
 
 
 def mesh_surface(geometry, coarsen):
+    """Tet mesh of a surface file (STL, PLY, OBJ). It has to be closed."""
     import pyvista as pv
     surf = pv.read(geometry.file).extract_surface(algorithm="dataset_surface").triangulate().clean()
     if surf.n_open_edges:

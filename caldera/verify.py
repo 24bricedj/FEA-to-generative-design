@@ -145,6 +145,7 @@ class Check:
 
 @dataclass
 class Verification:
+    """What the finished part really does under its loads, and how that compares with the limits."""
     peak: float                   # MPa: the largest upper bound
     finest: float                 # the largest stress computed on any mesh
     estimate: float               # the largest extrapolated value
@@ -427,6 +428,7 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=60, log=
         return max([share*v["upper"]*relative[z] for (_, z), v in verdicts.items()], default=0.0)
 
     def study(node, why):
+        """Finer and finer meshes around one node of the whole part, until its peak is settled or ruled out."""
         nonlocal peak, factor
         P = X[node]
         ball = Ball(part, P, RADIUS)

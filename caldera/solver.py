@@ -197,6 +197,8 @@ class _Solver:
 
 
 class DirectSolver(_Solver):
+    """Cholesky with PARDISO: one factorization per density, then every load case and every adjoint costs only a substitution."""
+
     def __init__(self, KE, edof, ndof, fixed, nodes=None, tol=1e-6):
         super().__init__(KE, edof, ndof, fixed, tol)
         if not have_pardiso():

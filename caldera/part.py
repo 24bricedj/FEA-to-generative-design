@@ -39,6 +39,7 @@ class PartError(ValueError):
 
 @dataclass
 class Part:
+    """A finished part: one closed surface, the same solid as a tet mesh, and what was measured on it."""
     vertices: np.ndarray               # the surface that gets printed
     triangles: np.ndarray
     nodes: np.ndarray                  # the same solid, filled with tets

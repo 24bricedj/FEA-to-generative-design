@@ -124,13 +124,6 @@ def vertex_normals(X, faces):
     return out/np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-30)
 
 
-def surface_distance(P, X, faces):
-    """Exact signed distance of points to a closed triangulated surface, negative inside."""
-    import pyvista as pv
-    surf = pv.PolyData(np.asarray(X, float), np.c_[np.full(len(faces), 3), faces].ravel())
-    return np.asarray(pv.PolyData(np.asarray(P, float)).compute_implicit_distance(surf)["implicit_distance"])
-
-
 # ------------------------------------------------------------------- pinholes and gaps
 def close_gaps(phi, h, r):
     """Fill every hole and gap narrower than 2r, and give inside corners a fillet of

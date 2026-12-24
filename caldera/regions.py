@@ -257,6 +257,7 @@ def select(name, spec, mesh, faces, tol=None):
     tol = np.ptp(X, axis=0).max()/2000 if tol is None else tol
 
     def mask_of(s):
+        """Which triangles does this selector mean? A list means any of its items, all_of all of them."""
         if isinstance(s, list):
             return np.logical_or.reduce([mask_of(k) for k in s])
         if not isinstance(s, dict) or len(s) != 1:

@@ -148,6 +148,7 @@ def supports_and_loads(X, regions, problem, area=1.0):
 # -------------------------------------------------------------------------------- the model
 @dataclass
 class Model:
+    """A problem on its mesh, ready to be solved: everything that stays the same while the optimizer changes the density."""
     problem: object
     mesh: Mesh
     regions: dict                 # name -> Region
