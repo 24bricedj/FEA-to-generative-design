@@ -9,7 +9,7 @@ from test_design_field import design, hole, plate
 from test_optimize import model
 
 from caldera.element import signed_volumes
-from caldera.loads import triangle_areas
+from caldera.loads import triangle_areas, triangle_normals
 from caldera.mesh import MeshError, boundary_faces, shells
 from caldera.model import build_model
 from caldera.part import (PartError, adopt, beside, check_surface, even_and_fill, even_out, fair, hollows, make_part, merge_close, read_stl, room,
@@ -31,6 +31,15 @@ def test_the_part_is_one_closed_solid(drilled):
     assert c["watertight"] and c["bodies"] == 1 and c["holes"] == 1 and c["degenerate"] == 0
     assert np.isclose(c["volume"], 40*24*4 - np.pi*36*4, rtol=0.03)
     assert np.isclose(p.mass, c["volume"]*2.7e-3)
+
+
+def test_the_part_knows_which_of_its_surface_was_drawn(drilled):
+    """The outside of the plate is the design space, the hole is the optimizer's."""
+    m, p = drilled
+    x, _, z = p.vertices[p.triangles].mean(axis=1).T
+    hole = np.hypot(x - 20, z - 12) < 6.5
+    side = np.abs(triangle_normals(p.vertices, p.triangles)[:, 1]) < 0.5                # not the two large faces
+    assert p.own.shape == (len(p.triangles),) and p.own[~hole].all() and not p.own[hole & side].any()
 
 
 def test_the_mesh_fills_exactly_that_solid(drilled):

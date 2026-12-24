@@ -273,10 +273,14 @@ def repair(model, part, checked, before=()):
 
     The side of a round hole is a hollow too, but no larger ball fits in there: filling until one does would
     plug the hole. So the radius stays below 0.4 of the way across the opening, and where that leaves no
-    room for a quarter more, the wall gets thicker.
+    room for a quarter more, the wall gets thicker. A hole smaller than two elements is plugged, though. The
+    optimizer cannot have meant it: it is a dip of the density just below one half. (With a ball of twice its
+    width, because a smaller one reaches into a hole in a thin web from both sides, and the middle stays open.)
 
-    A place that was filled before and is still too hot gets both. It may be a hollow of the geometry
-    file, which nobody but the designer can fill.
+    Both a radius and a thicker wall go to a hollow that belongs to the geometry file, because only its
+    designer can fill it, and to a place that was filled before and is still too hot.
+
+    A wall grows by one element size at most. A peak without a bound says little about how much is needed.
 
     before : the repairs that this part has already had."""
     size, hot = model.mesh.size, telling(checked.checks)
@@ -290,14 +294,17 @@ def repair(model, part, checked, before=()):
     X, F = part.vertices, part.triangles
     tree = cKDTree(X[F].mean(axis=1))
     near = [tree.query_ball_point(x, 0.5*size) or [tree.query(x)[1]] for x in P]
-    wall, across = (np.array([np.median(way[i]) for i in near]) for way in (straight_through(X, F), straight_through(X, F, air=True)))
+    wall, air = (np.minimum(straight_through(X, F, air=outside), 1e6) for outside in (False, True))        # inf where nothing is in the way
+    wall, across, narrow = (np.array([np.quantile(way[i], q) for i in near]) for way, q in ((wall, 0.5), (air, 0.5), (air, 0.1)))
     wall = np.minimum(wall, 3*size)                                                # beyond that it is no wall
     r = np.maximum(hollows(X, F, P, 0.7*size), 0.5*(wanted_gap(model.problem) or 0))
-    most = np.minimum(0.4*across, 4.5*size)
+    small = narrow < 2*size
+    most = np.minimum(np.where(small, np.inf, 0.4*across), 4.5*size)
     hollow = r < np.minimum.reduce([1.5*wall, 3*size*np.ones(len(P)), most/1.25])
-    radius = np.where(hollow, np.minimum(r*np.clip(need**5, 1.5, 3), most), 0)
+    radius = np.where(hollow, np.minimum(np.maximum(r*np.clip(need**5, 1.5, 3), np.where(small, 2*narrow, 0)), most), 0)
     filled = np.array([any(np.linalg.norm(q.places[q.radius > 0] - x, axis=1).min(initial=np.inf) < q.reach[0] for q in before) for x in P])
-    added = np.where(hollow & ~filled, 0, wall*np.maximum(need - 1, 0.03))
+    drawn = np.array([part.own[i].mean() > 0.25 for i in near])
+    added = np.where(hollow & ~filled & ~drawn, 0, np.minimum(wall*np.maximum(need - 1, 0.03), size))
     keep = []
     for k in range(len(P)):                                                    # a hotter place of the same kind next to it covers this one
         if all(hollow[i] != hollow[k] or np.linalg.norm(P[i] - P[k]) > size for i in keep):

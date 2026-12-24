@@ -50,6 +50,7 @@ class Part:
     mass: float                        # g
     shape: DesignField = None          # the smooth solid it was made from
     notes: list = field(default_factory=list)
+    own: np.ndarray = None             # which triangles lie on the surface of the design space: nothing can be added there
 
 
 def make_part(model, design, h=None, size=None):
@@ -131,12 +132,13 @@ def _finish(model, X, F, ref, names, space, size, notes, shape=None, as_it_is=Fa
         if len(mine) == 0:
             notes.append(f"nothing is left of region {name!r} on the finished part")
         found[name] = Region(name, mine, np.unique(mine), r.patch)
-    checks = check_surface(X, F, t, own=(ref > 1) | beside(X, F, nodes, faces, 0.1*(t or size)), min_gap=wanted_gap(model.problem))
+    own = (ref > 1) | beside(X, F, nodes, faces, 0.1*(t or size))
+    checks = check_surface(X, F, t, own=own, min_gap=wanted_gap(model.problem))
     checks.update(cad_holes=genus(faces), regions=left)
     if checks["thinnest_cad_wall"] and t and checks["thinnest_cad_wall"] < 0.95*t:
         notes.append(f"the geometry file itself has a wall of {checks['thinnest_cad_wall']:.2f} mm, thinner than min_wall = {t:g} mm. "
                      "Only a change of that file can fix it")
-    return Part(X, F, P, tets, found, checks, checks["volume"]*model.problem.material.density, shape, notes)
+    return Part(X, F, P, tets, found, checks, checks["volume"]*model.problem.material.density, shape, notes, own)
 
 
 # ---------------------------------------------------------------------------- the steps

@@ -15,6 +15,7 @@ from caldera.optimize import optimize
 from caldera.part import PartError
 from caldera.pipeline import AIM, SPARE, Lessons, Try, better, correct, hot_spots, learn, next_try, printable, repair, run, stronger, taught
 from caldera.problem import ProblemError, load_problem
+from caldera.surface import Field, reinforce
 from caldera.verify import Check
 
 quiet = lambda *a, **k: None
@@ -231,7 +232,7 @@ def bracket():
     from test_part import solid
     corner = mf.Manifold.cube((2, 20, 2)).translate((6, 0, 6)) - mf.Manifold.cylinder(20, 2, 2, 64).rotate((-90, 0, 0)).translate((8, 0, 8))
     X, F = solid(mf.Manifold.cube((40, 20, 6)) + mf.Manifold.cube((6, 20, 40)) + corner, 0.6)
-    return SimpleNamespace(vertices=X, triangles=F, nodes=X, mass=1.0, checks={"volume": 1.0})
+    return SimpleNamespace(vertices=X, triangles=F, nodes=X, mass=1.0, checks={"volume": 1.0}, own=np.zeros(len(F), bool))
 
 
 CORNER, LEG = [6.59, 10, 6.59], [26, 9, 6.0]             # in the hollow, and on the flat side of a leg
@@ -268,9 +269,54 @@ def test_a_hole_is_not_plugged():
     for slot, radius in (0, 0), (5, 0.4*11), (20, 4.5):                        # mm between the two half circles of radius 3
         hole = mf.Manifold.batch_hull([mf.Manifold.cylinder(30, 3, 3, 64).translate((x, 10, -5)) for x in (15, 15 + slot)])
         X, F = solid(mf.Manifold.cube((60, 20, 6)) - hole, 0.8)
-        part = SimpleNamespace(vertices=X, triangles=F, nodes=X)
+        part = SimpleNamespace(vertices=X, triangles=F, nodes=X, own=np.zeros(len(F), bool))
         q = repair(COARSE, part, verified(part, [check([12, 10, 3], 1.0*14)]))
         assert np.isclose(q.radius[0], radius if radius >= 4.5*0.95 else 0, atol=0.15) and (q.added[0] > 0) == (q.radius[0] == 0)
+
+
+def test_a_hole_that_the_optimizer_did_not_mean_is_closed():
+    """The 254 g GE bracket had a window of 2.7 mm in a thin web, where the elements are 2.3 mm: a dip of the density just below one half. The stress at
+    its rim had no bound. A hole that is smaller than two elements is closed when its rim is too hot, a larger one is not."""
+    import manifold3d as mf
+    from test_part import solid
+    for r, closed in (2.0, True), (3.0, False):                                # elements of 2.5 mm
+        X, F = solid(mf.Manifold.cube((40, 20, 4)) - mf.Manifold.cylinder(30, r, r, 64).translate((15, 10, -5)), 0.6)
+        part = SimpleNamespace(vertices=X, triangles=F, nodes=X, own=np.zeros(len(F), bool))
+        q = repair(COARSE, part, verified(part, [check([15 - r, 10, 2], 1.02*14)]))
+        assert (q.radius[0] > 1.3*r) == closed and (q.added[0] == 0) == closed
+
+
+@pytest.mark.parametrize("length", [0, 2.5])
+def test_a_window_in_a_thin_web_is_really_closed(length):
+    """A ball that is only a little larger than the window reaches into it from both sides, and leaves the middle open. The window of the
+    254 g bracket was 2.7 mm wide and 3 to 5 mm long."""
+    import manifold3d as mf
+    from test_part import solid
+    from test_surface import H, grid
+    r, t = 1.35, 1.3
+    X, F = solid(mf.Manifold.cube((24, 24, t), True) - mf.Manifold.batch_hull([mf.Manifold.cylinder(9, r, r, 64, True).translate((k*length/2, 0, 0)) for k in (-1, 1)]), 0.5)
+    part = SimpleNamespace(vertices=X, triangles=F, nodes=X, own=np.zeros(len(F), bool))
+    (x, y, z), lo = grid((22, 22, 9))
+    phi = np.maximum(np.abs(z) - t/2, r - np.hypot(np.maximum(np.abs(x) - length/2, 0), y)).astype(np.float32)
+    for place in [-length/2 - r, 0, 0], [length/2 + 0.707*r, 0.707*r, 0]:
+        new = reinforce(phi, H, lo, repair(COARSE, part, verified(part, [check(place, 1.02*14)])))
+        assert Field(phi, lo, H)(np.zeros((1, 3)))[0] > 1 and Field(new, lo, H)(np.zeros((1, 3)))[0] < -0.2
+
+
+def test_a_hollow_of_the_geometry_file_gets_a_thicker_wall_at_once():
+    """Filling it would take material outside the design space. Before, that was only noticed in the next round, by the peak that was still there."""
+    m, part = COARSE, bracket()
+    v = verified(part, [check(CORNER, 1.05*14)])
+    part.own = np.linalg.norm(part.vertices[part.triangles].mean(axis=1) - CORNER, axis=1) < 3
+    q = repair(m, part, v)
+    assert q.radius[0] > 0 and q.added[0] > 0.05*6
+
+
+def test_no_wall_grows_by_more_than_one_element_at_once():
+    """A peak without a bound can read four times the limit. That does not make a wall of four times the thickness right."""
+    m, part = COARSE, bracket()
+    q = repair(m, part, verified(part, [check(LEG, 4*14)]))
+    assert q.added[0] == 2.5
 
 
 def test_places_that_only_the_whole_part_shows_are_repaired_too():
