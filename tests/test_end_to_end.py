@@ -67,11 +67,13 @@ def test_the_results_folder_agrees_with_itself(finished):
 def test_an_stl_can_be_verified_on_its_own(finished, tmp_path):
     """Read back from the STL, the part gets another mesh, and with it another stress and another margin for error.
     So the two answers must agree within the margins they give. (The run may end just below its limit of 14 MPa.
-    The second answer can then be just above it, so it is held against 15.)"""
+    The second answer can then be just above it, so it is held against 15.) What counts is the finest mesh at each
+    place: a coarse one can also read too high, 13.02 MPa where the finer ones end at 12.85."""
     r, out = finished
     v = verify_stl(write_problem(tmp_path, constraints={"max_stress": 15}), out/"part.stl", tmp_path/"again", log=quiet)
     a, b = r.checked, v.checked
     assert v.ok and np.isclose(v.part.mass, r.part.mass, rtol=1e-5)
-    assert np.isclose(a.finest, b.finest, rtol=0.01) and a.finest <= b.peak and b.finest <= a.peak
+    first, second = (max(k.finest for k in c.checks) for c in (a, b))
+    assert np.isclose(first, second, rtol=0.01) and first <= b.peak and second <= a.peak
     text = (tmp_path/"again"/"report.html").read_text(encoding="utf-8")
     assert "Meets every limit" in text and "How the design came about" not in text

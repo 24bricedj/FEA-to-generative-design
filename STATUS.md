@@ -149,7 +149,9 @@ None of this is needed for the parts above. The most useful things come first.
 7. **Supports for printing.** Undersides can be limited, but tips that start in mid-air are only counted.
 8. **A memory estimate that includes the finest meshes.** Before a check, the program compares the memory it needs with what is free, and stops if that is too little. It counts only the mesh of the whole part. One sharp spot of the
    254 g design took 26 GB for a few minutes, on a computer with 31 GB. Until then: close other programs before you check a part with a sharp inside corner.
-9. **SimJEB's other designs.** Their published stresses come from linear elements in thin walls and are probably too low, like the winner's (finding 30).
+9. **One number in `summary.json`.** `computed` is the highest reading of any mesh. Where the coarse mesh reads too high, it can be above `at_most` (finding 42). It should be the reading of the finest mesh. That is not the case for any part
+   above, and I left it alone because the verifier is frozen for these numbers.
+10. **SimJEB's other designs.** Their published stresses come from linear elements in thin walls and are probably too low, like the winner's (finding 30).
 
 ## Where it stands
 
@@ -178,7 +180,7 @@ None of this is needed for the parts above. The most useful things come first.
 | Install and run from a fresh clone | done: install, check and run, one command each |
 | README section | done |
 
-Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (466 tests, all pass; about 10 minutes next to other runs, 4 alone).
+Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (466 tests, all pass, about 10 minutes).
 The slow suite, `pytest -m slow`, runs the phase scripts' own checks and 2D reference cases, repeats Phase 7's fine
 bracket and compares the GE bracket with Phase 10. The GE tests need the licensed geometry and are skipped without it.
 
@@ -367,3 +369,6 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
 41. **Another number of threads, another part.** Sums that run in parallel are rounded differently, and an optimizer amplifies the last digit. A small test plate came out at 5.9 g with 2 threads and 7.3 g with 3. The engine mount
    without a margin passed in its third round with 16 threads (95.0 g). With 8 it missed by 14, 8, 6 and 6% and passed in the fifth and last round (96.2 g, at most 299 of 300 MPa). That is why all examples have a margin now. With the
    same number of threads the part is the same to the last digit. Every part is checked on its own, so the numbers in its report hold for it. But do not expect the same grams on another computer.
+42. **One test compared the wrong number.** The full test run at the end had one failure. A part that is read back from its STL has to give the same stress within 1%. The tests run with two threads, and there the small plate comes out as
+   another part than with four (finding 41). On it the first, coarse mesh of one place read 13.02 MPa, and the finer ones end at 12.85. The test took the highest reading of any mesh and compared 13.02 with 12.79. The two checks themselves
+   agree: 12.85 and 12.79 MPa on the finest meshes, at most 12.91 and 12.87. The test compares the finest meshes now, with the same tolerance of 1%. The verifier was not changed.
