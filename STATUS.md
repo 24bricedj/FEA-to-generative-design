@@ -14,7 +14,7 @@ also round the inside corners, and tiny triangles at the cut no longer stop a ru
 would have hidden 5% of the stress and up to a third of the movement.
 
 **Next.**
-1. The upright and the engine mount again with these improvements, for the numbers in the README.
+1. The upright again with these improvements (running). The engine mount is done: 95.0 g, at most 296 of 300 MPa.
 2. The nested study on the GE winner, so that the two can be compared at all.
 3. The GE bracket through the same command, from its problem file. This is a new design. The chain of Phase 10 runs
    (joint600, jk1, jk3) is not being repeated.
@@ -35,9 +35,10 @@ python -m caldera run examples/engine_mount.yaml
 A problem file and a STEP file go in. `results/engine_mount/` comes out: the part (`part.stl`), its stress and displacement for ParaView
 (`part.vtu`), the report (`report.html`) and the same numbers for other programs (`summary.json`).
 
-The engine mount (our own part, 3 load cases, limit 300 MPa) becomes a 95.9 g part from a 748 g block. Its verified peak stress is at most 275 MPa. It is
-closed and in one piece, has the 5 holes of the CAD file and no others, and no wall is thinner than 1.76 mm (1.5 asked). That took 18 minutes, in a
-fresh clone with its own Python environment.
+The engine mount (our own part, 3 load cases, limit 300 MPa) becomes a 95.0 g part from a 748 g block. Its verified peak stress is at most 296 MPa. It is
+closed and in one piece, has the 5 holes of the CAD file and no others, and no wall is thinner than 1.67 mm (1.5 asked). That took 17 minutes, in a
+fresh clone with its own Python environment. (Before findings 20 to 24 it was 95.9 g, 275 MPa and 18 minutes. The first round misses its limit by the same 20%, and
+both runs take three rounds. So the difference is where the last round happens to land below the limit.)
 
 ```
 python -m caldera check   problem.yaml            # complete? possible at all? (seconds)
@@ -113,7 +114,7 @@ python -m caldera verify  part.stl problem.yaml   # judge a part that was made e
 | Stress verifier on nested meshes | done, tested against exact solutions. A peak close to its limit gets up to five meshes, so the error band is narrow where it matters |
 | Pipeline, report, command line | done, tested on a small plate. After three optimized designs that miss a limit, the best one keeps its layout and gets thicker |
 | Limit on overhangs for printing (`max_overhang`, `build_direction`) | done, tested; a full run with it is still to do |
-| Example that is not GE (engine mount, STEP file) | done in a fresh clone: 95.9 g, at most 275 of 300 MPa, 3 rounds, 18 minutes |
+| Example that is not GE (engine mount, STEP file) | done in a fresh clone: 95.0 g, at most 296 of 300 MPa, 3 rounds, 17 minutes |
 | Guide to the problem file (`examples/README.md`) | done; every snippet in it is loaded by a test |
 | GE bracket from a problem file, compared with Phase 10 | set-up done, see the table below. Full run to do |
 | 254 g part checked with the new verifier, compared with the force-loaded cuts | done: the two methods agree at the 23 old spots, and three flaws of the STL turned up (finding 1) |
@@ -124,7 +125,7 @@ python -m caldera verify  part.stl problem.yaml   # judge a part that was made e
 | Install and run from a fresh clone | done: install, check and run, one command each |
 | README section | done |
 
-Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (394 tests, 3 minutes, all pass).
+Run the tests: `pip install -e .[dev]`, then `pytest -n 8` (396 tests, 3 minutes, all pass).
 The slow suite, `pytest -m slow`, runs the phase scripts' own checks and 2D reference cases, repeats Phase 7's fine
 bracket and compares the GE bracket with Phase 10. The GE tests need the licensed geometry and are skipped without it.
 
@@ -251,3 +252,5 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
 24. **The seam between the optimizer's surface and the CAD surface had two more traps.** One is a triangle without height, whose middle corner lies on its longest side: TetGen fails on it or never
    returns. The other is two corners 0.00001 to 0.02 mm apart on a sharp edge: 48,000 tiny elements grew around them in a part that needs 20,000. Of 120 random plates 4 could not be finished
    because of this. Both are repaired now after the triangles have been made even, and all 120 pass at the first attempt.
+25. **A later round could cost the parts before it.** If a design after the first one fell into two pieces, the whole run stopped with an error, and the finished parts of the earlier rounds
+   were never written out. Now the best of them is made thicker instead, and the report says which round broke off and why.

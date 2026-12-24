@@ -309,7 +309,8 @@ def run(source, out=None, preview=False, rounds=4, log=print):
         How many corrections may follow when the verifier finds a limit missed. The last two of them do not
         optimize again, they only make the best part thicker and its inside corners rounder (see thicker).
 
-    A run that was interrupted goes on where it stopped when it is started again.
+    A run that was interrupted goes on where it stopped when it is started again. If a round after the first one
+    breaks off, because its design is not connected for example, the best part so far is made thicker and delivered.
     """
     from . import report                    # needed at the end, but read now: a long run must not trip over a newer file
     problem = load_problem(source)
@@ -361,26 +362,18 @@ def _run(problem, out, preview, rounds, say):
         key, file = _key(m), out/"work"/f"result{k}.npz"
         if more:
             key += f" thicker {more[0].info['volume']:.6g} rounder {more[2]:.4g} " + hashlib.sha256(more[0].nodal.tobytes()).hexdigest()[:8]
-        design, part, checked = store.load(file, key) or (None, None, None)
-        if part is not None:
-            say(f"round {k + 1}: " + ("already done" if checked or preview else "the part is there, only its verification is missing")
-                + ", taken from the results folder")
-        else:
+        try:
+            design, part, checked = _round(k, model, m, start, more, preview, file, key, say)
+        except KNOWN as err:
+            if not tries:
+                raise
+            say(f"round {k + 1} broke off: {err}")                      # the parts that are there already are worth more than an error
+            notes.append(f"round {k + 1} broke off: {err}")
+            histories.append([])
+            more = None if more or k == rounds else thicker(model, tries)
             if more:
-                design = more[0]
-                say(f"round {k + 1}: keeping the best layout so far, with {100*more[1]:.1f}% more material in it, and at least "
-                    f"{more[2]/2:.2g} mm radius in its inside corners")
-            else:
-                say(f"round {k + 1}: optimizing" + (" again, with what the last part taught" if k else ""))
-                design = optimize(m, start=start, beta_start=problem.settings.beta_max if k else 1.0, checkpoint=out/"work"/f"optimize{k}.npz",
-                                  quick=preview, log=say)
-                say(f"{design.reason}. Making the part")
-            part = make_part(model, design, gap=more and more[2])
-            say(f"part: {part.mass:.4g} g (design {design.info['mass']:.4g} g), {len(part.triangles)} triangles")
-            store.save(file, key, (design, part, None))
-        if checked is None and not preview:
-            checked = verify(problem, part.nodes, part.tets, part.regions, model.exclude, log=say)
-            store.save(file, key, (design, part, checked))
+                continue
+            break
         histories.append(design.history)
         if preview:
             break
@@ -399,6 +392,34 @@ def _run(problem, out, preview, rounds, say):
     notes += [n for n in [*design.notes, *part.notes, *(checked.notes if checked else [])] if n not in notes]
     ok = bool(tries and best.row["ok"] and _printable(problem, part))
     return Result(problem, model, design, part, checked, [t.row for t in tries], histories, ok, out, preview, time.time() - say.start, notes)
+
+
+def _round(k, model, m, start, more, preview, file, key, say):
+    """One round: a design, its part, and what the verifier says about it. What is in the results folder already is not done again.
+
+    m: the model as the optimizer should see it (taught). more: what thicker returned, if this round only makes the best part thicker."""
+    problem = model.problem
+    design, part, checked = store.load(file, key) or (None, None, None)
+    if part is not None:
+        say(f"round {k + 1}: " + ("already done" if checked or preview else "the part is there, only its verification is missing")
+            + ", taken from the results folder")
+    else:
+        if more:
+            design = more[0]
+            say(f"round {k + 1}: keeping the best layout so far, with {100*more[1]:.1f}% more material in it, and at least "
+                f"{more[2]/2:.2g} mm radius in its inside corners")
+        else:
+            say(f"round {k + 1}: optimizing" + (" again, with what the last part taught" if k else ""))
+            design = optimize(m, start=start, beta_start=problem.settings.beta_max if k else 1.0, checkpoint=file.with_name(f"optimize{k}.npz"),
+                              quick=preview, log=say)
+            say(f"{design.reason}. Making the part")
+        part = make_part(model, design, gap=more and more[2])
+        say(f"part: {part.mass:.4g} g (design {design.info['mass']:.4g} g), {len(part.triangles)} triangles")
+        store.save(file, key, (design, part, None))
+    if checked is None and not preview:
+        checked = verify(problem, part.nodes, part.tets, part.regions, model.exclude, log=say)
+        store.save(file, key, (design, part, checked))
+    return design, part, checked
 
 
 def verify_stl(source, stl, out=None, log=print):

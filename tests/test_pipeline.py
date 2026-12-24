@@ -5,10 +5,13 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from test_design_field import design, hole
 from test_end_to_end import write_problem
 from test_optimize import model
 
+from caldera import pipeline
 from caldera.optimize import optimize
+from caldera.part import PartError
 from caldera.pipeline import AIM, ROUNDER, SPARE, Lessons, Try, better, correct, hot_spots, learn, next_try, printable, run, taught, thicker
 from caldera.problem import ProblemError
 from caldera.verify import Check
@@ -38,6 +41,41 @@ def test_a_part_is_kept_when_its_verification_breaks_off(tmp_path, monkeypatch):
     monkeypatch.setattr("caldera.pipeline.make_part", breaks)
     r = run(source, tmp_path/"out", rounds=0, log=quiet)
     assert r.checked.peak > 0 and np.isclose(r.part.mass, r.part.checks["volume"]*2.7e-3)
+
+
+def plate_with_a_hole(m, **k):
+    """In place of the optimizer: always the same design, a round hole of 6 mm radius."""
+    d = design(m, hole)
+    d.info["mass"] = d.info["volume"]*m.problem.material.density
+    return d
+
+
+def test_a_round_that_breaks_off_does_not_cost_the_ones_before_it(tmp_path, monkeypatch):
+    """The second design falls into two pieces, so no part can be made from it. The first part missed its limit by a few percent, but it is a part. It is
+    made thicker instead, and the report says what happened."""
+    real, calls = pipeline.make_part, []
+
+    def second_fails(*a, **k):
+        calls.append(k)
+        if len(calls) == 2:
+            raise PartError("the design is not connected")
+        return real(*a, **k)
+
+    monkeypatch.setattr("caldera.pipeline.optimize", plate_with_a_hole)
+    monkeypatch.setattr("caldera.pipeline.make_part", second_fails)
+    r = run(write_problem(tmp_path, constraints={"max_stress": 11.2}), tmp_path/"out", rounds=3, log=quiet)
+    assert [t["round"] for t in r.rounds] == [1, 3] and r.rounds[1]["final"] and not r.rounds[0]["ok"] and r.ok
+    assert r.part.mass > r.rounds[0]["mass"] and any("round 2 broke off: the design is not connected" in n for n in r.notes)
+    assert (tmp_path/"out"/"part.stl").exists()
+
+
+def test_a_first_round_that_breaks_off_is_an_error(tmp_path, monkeypatch):
+    def fails(*a, **k):
+        raise PartError("the design is not connected")
+    monkeypatch.setattr("caldera.pipeline.make_part", fails)
+    monkeypatch.setattr("caldera.pipeline.optimize", plate_with_a_hole)
+    with pytest.raises(PartError, match="not connected"):
+        run(write_problem(tmp_path), tmp_path/"out", log=quiet)
 
 
 def test_a_preview_is_labelled_as_one(tmp_path):

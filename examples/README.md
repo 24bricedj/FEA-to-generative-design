@@ -179,7 +179,8 @@ weight. The solid zones count too, so a limit near zero may not be possible. Onl
 tip that points down is steep enough, but it starts in mid-air and still needs a support, so the report counts those.
 
 `min_gap` also rounds inside corners: their radius is at least half of it. A larger one lowers stress peaks for almost no
-weight. On the engine mount, 6 mm instead of 3 lowered the peak of the first round by 5% and added 0.1 g.
+weight. On the engine mount, 6 mm instead of 3 lowered the peak of the first round by 5% and added 0.1 g. On the upright, 8 instead of 5
+lowered it by 7% for 1% more weight.
 
 ### settings
 
@@ -190,7 +191,7 @@ Rarely needed.
 | `filter_radius` | about 3 elements | size of the smallest feature the optimizer draws, in mm |
 | `max_iterations` | 200 | per round |
 | `move` | 0.1 | largest change of the density in one iteration |
-| `tolerance` | 0.01 | stop when no density changes more than this |
+| `tolerance` | 0.01 | stop when no density changes more than this and the objective stands still |
 | `beta_max` | 8 | how sharply solid and empty are told apart |
 | `penalty`, `relaxation`, `p_norm` | 3, 0.5, 8 | constants of the density and stress model |
 | `solver` | auto | `direct` or `multigrid` |

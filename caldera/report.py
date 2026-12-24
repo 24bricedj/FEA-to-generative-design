@@ -402,7 +402,7 @@ def _history(r):
                  f"<span>{mark('good' if k['ok'] else 'bad')}{k['verdict']}</span>") for k in r.rounds]
         end = [str(k["round"]) for k in r.rounds if k["final"]]
         out.append("<h3>Rounds</h3><p class=dim>When the verified part missed a limit, the optimizer was told where its own numbers were off and by how much, and went on "
-                   "from its last design." + (f" Round{'s' if len(end) > 1 else ''} {' and '.join(end)} kept the best layout so far and only made it a little thicker." if end else "")
+                   "from its last design." + (f" Round{'s' if len(end) > 1 else ''} {' and '.join(end)} kept the best layout so far and only made it a little thicker, with rounder inside corners." if end else "")
                    + "</p>" + table(["Round", "Iterations", "Design (g)", "Part (g)", "Verified peak (MPa)", "Tightest limit", "Limits"], rows, (1, 2, 3, 4)))
     return "".join(out) + "</section>"
 
@@ -416,7 +416,8 @@ def _notes(r):
 def _scope(r):
     items = ["The analysis is linear and static. Fatigue, buckling, vibration, impact and temperature are not covered.",
              "The material is the same everywhere and in every direction. Printed metal has pores, a rough skin, residual stress, and depends on the build direction.",
-             "Supports are perfectly rigid and loads are spread as the problem file says. Bolt preload and contact are not modelled.",
+             "Supports are perfectly rigid" + (" (ball joints turn without friction)" if any(s.joint == "ball" for s in r.problem.supports) else "")
+             + " and loads are spread as the problem file says. Bolt preload and contact are not modelled.",
              f"Stress closer than {num(r.model.exclude)} mm to a support or a load is not read: at a rigid edge the model’s stress is not real. Check those joints by hand."]
     return "<section><h2>What this does not tell you</h2><ul>" + "".join(f"<li>{esc(t)}</li>" for t in items) + "</ul></section>"
 
