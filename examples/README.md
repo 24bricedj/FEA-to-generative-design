@@ -9,6 +9,9 @@ material and the goal. Three complete ones are in this folder:
 | `upright.yaml` | a suspension upright from a STEP file: lightest part with a stress limit and a displacement limit |
 | `ge_bracket.yaml` | the GE bracket of Phases 8 to 10. Its geometry is licensed and not in this repository |
 
+`ge_winner.py` turns the winner of GE's challenge into a problem for `caldera verify`, from data that is not here either.
+The two `make_*.py` scripts draw the design spaces of the first two.
+
 ```bash
 caldera check   examples/engine_mount.yaml     # is everything there, and possible at all? (seconds)
 caldera preview examples/engine_mount.yaml     # a coarse design, not verified

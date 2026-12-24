@@ -3,15 +3,17 @@ The GE bracket through the package, against Phase 10's own code on the same mesh
 
 The geometry is licensed and not in the repository, so these tests only run on a computer that has it:
 
-    pytest -m slow tests/test_ge.py          (1 minute, 6 GB)
+    pytest -m slow tests/test_ge.py          (4 minutes, 7 GB)
 
 The reference numbers were computed with phase10-printability/ge_joint.py (setup and stress_pnorm, its
 solver at a tolerance of 1e-10) for the stored design ge_jk1_rho.npy. For the 254 g design they are the
 last lines of its own log, ge_jk3.log.
 """
+import csv
 from dataclasses import replace
 from pathlib import Path
 
+import meshio
 import numpy as np
 import pytest
 from scipy.spatial import cKDTree
@@ -21,10 +23,11 @@ from caldera.element import precompute_3d_fast
 from caldera.filters import DesignChain, PDEFilter
 from caldera.geometry import load_geometry
 from caldera.loads import spread_load
-from caldera.model import build_model
+from caldera.model import build_model, may_read
 from caldera.problem import load_problem
 from caldera.responses import Responses
 from caldera.solver import make_solver
+from caldera.verify import WholePart
 
 ROOT = Path(__file__).parents[1]
 MESH, DESIGN = ROOT/"phase8-ge-benchmark"/"ge_envelope_ref1.msh", ROOT/"phase10-printability"/"ge_jk1_rho.npy"
@@ -117,17 +120,19 @@ def test_the_problem_file_differs_in_ways_that_are_known(ge):
     assert np.allclose(list(e.info["peak"].values()), [680.2, 687.3, 655.8, 650.9], atol=0.5)
 
 
-def test_the_winning_bracket_moves_as_in_optistruct():
-    """SimJEB publishes OptiStruct's displacements for the winner of the GE challenge (design 566). Phase 8
-    matched three load cases and missed the torsion by 1.93%, because of the stray moment in its load."""
-    import csv
-    import meshio
-    mesh = meshio.read(WINNER)
+def optistruct():
+    """What SimJEB publishes for every node of the winner: {column: values}."""
     with open(WINNER.with_suffix(".csv"), newline="") as f:
         rows = csv.reader(f)
         head = next(rows)
         table = np.array([[float(q or "nan") for q in row] for row in rows])
-    column = {name: table[:, i] for i, name in enumerate(head) if name.endswith("disp") or name == "surf"}
+    return dict(zip(head, table.T))
+
+
+def test_the_winning_bracket_moves_as_in_optistruct():
+    """SimJEB publishes OptiStruct's displacements for the winner of the GE challenge (design 566). Phase 8
+    matched three load cases and missed the torsion by 1.93%, because of the stray moment in its load."""
+    mesh, column = meshio.read(WINNER), optistruct()
     X = mesh.points
     KE, V, edof, T = precompute_3d_fast(X, mesh.cells_dict["tetra"], 113.8e3, 0.342)
     bolt, pin, n = np.where(column["surf"] == 2)[0], np.where(column["surf"] == 3)[0], 3*len(X)
@@ -142,3 +147,22 @@ def test_the_winning_bracket_moves_as_in_optistruct():
         error = np.linalg.norm(u - theirs)/np.linalg.norm(theirs)
         print(f"{name}: {100*error:.5f}%")
         assert error < 5e-6
+
+
+def test_linear_elements_read_the_winners_peak_too_low(tmp_path, monkeypatch):
+    """OptiStruct's peak in torsion is 865 MPa, from linear elements in a wall that is 2.4 mm thick. Quadratic
+    ones on the very same mesh read 1077 MPa at the same spot. The nested meshes of `caldera verify` end at
+    1189 MPa (README, Phase 10)."""
+    monkeypatch.syspath_prepend(ROOT/"examples")
+    from ge_winner import make
+    column = optistruct()
+    spot = np.array([column[k][np.nanargmax(column["tor_stress"])] for k in "xyz"])
+    assert np.isclose(np.nanmax(column["tor_stress"]), 865.4, atol=0.1)
+    p = load_problem(make(out=tmp_path))
+    m = build_model(p, load_geometry(p.geometry, p.regions))
+    X, T, regions = m.nodes, m.tets, m.regions
+    del m
+    part = WholePart(p, X, T, regions, 3.0)
+    stress = np.where(may_read(p, regions, X, 3.0, part.size)[:, None], part.stress, 0)
+    assert np.allclose(stress.max(axis=0), [803, 858, 641, 1077], rtol=0.005)
+    assert np.linalg.norm(X[stress[:, 3].argmax()] - spot) < 1.5

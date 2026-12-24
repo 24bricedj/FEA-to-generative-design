@@ -12,7 +12,11 @@ Branch `caldera-package`. Updated 2026-12-24.
 | **1b. The same, stronger where it is too hot** | **266.7 g** | **at most 688 of 706 MPa. At the bolts at most 568 of 600 MPa** | **1.31 mm** | **7** (6 of the design space, 1 of the optimizer) | done, **meets every limit** after one round of repairs (14 minutes) |
 | 2. A new design from `examples/ge_bracket.yaml`, round 1 | 264.7 g | at most 760 of 706 MPa. At the bolts at most 762 of 600 MPa | 1.40 mm | 10 (6 + 4) | missed its limits |
 | **2. The same run, round 2** | **265.3 g** | **at most 675 of 706 MPa. At the bolts at most 556 of 600 MPa** | **1.40 mm** | **9** (6 + 3) | done, **meets every limit** (one command, an hour in all) |
-| 3. The nested study on GE's winner | 344.7 g | | 1.17 mm | 6 | running |
+| **3. GE's winner under the same study** | 344.7 g in SimJEB's model (GE's article says 327 g) | 1,189 MPa computed, at most 1,199 (torsion). At the bolts at most 751 of 600 MPa. 8 sharp inside corners are left out: no bound there | 1.17 mm | 6 | done, misses our limits |
+
+**So the new part is lighter and less stressed than the winner in the same model:** 23% less mass and 43% less peak stress (675 against 1,189 MPa). It is stiffer in three load cases and 3% softer in torsion. The winner's
+published 865 MPa comes from linear elements in a wall of 2.4 mm. With quadratic elements the very same mesh reads 1,077 MPa (finding 30). This does not mean that the winner would break: a linear model cannot say
+that, and under GE's axial test loads only one of the ten printed finalists failed. The README has the comparison, with what it does not say.
 
 **The new design started from the problem file alone.** No density and no stress correction of Phase 10 went into it, only Phase 10's rule for the bolts and its constants for the optimizer. It is 1.4 g lighter than the
 repaired part and has more margin: stress 4% below its limit, walls 0.13 mm above theirs. The narrowest gap is 2.79 mm (2.54 needed). Round 1 was 27% over its limit at one bolt. The optimizer was told so, went on for
@@ -285,3 +289,7 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
 29. **A part that comes with a fine mesh of its own needed 100 GB.** Elements of a finished part are half as long as those of its design space. GE's winner has a mesh of 0.92 mm, so it would have got 8 million of them.
    `settings.part_mesh_size` sets the size now. And where the geometry file is the part itself, every wall counted as the designer's: the search for the optimizer's thinnest wall
    found none, went on up to 17 mm and did not end. Now it takes seconds and measures all walls.
+30. **The winner's published 865 MPa is too low as well.** The nested study reads 1,189 MPa at the same spot. To see whether my new surface caused that, I solved SimJEB's own mesh once more, unchanged, with quadratic
+   elements: 1,077 MPa there. The wall is 2.4 mm thick, less than three of its elements, and linear tets cannot bend with so few. It is the mistake behind the withdrawn 682 MPa again. So a single mesh
+   of linear elements is no basis for a comparison, not even one from a commercial program. If SimJEB's other 380 designs were solved the same way, the count of 147 that do not yield is probably too high.
+   `python examples/ge_winner.py` makes the problem file for this study from SimJEB's data.
