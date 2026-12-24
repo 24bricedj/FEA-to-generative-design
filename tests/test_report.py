@@ -98,7 +98,7 @@ def test_the_report_says_how_far_off_an_unchecked_place_would_have_to_be():
     check = Check(x=[0, 0, 0], why="pull #1", case="pull", zone="", limit=300.0, levels=[90.0, 95.0, 97.0], h=0.25, finest=97.0, estimate=98.0, upper=99.5, rate=1.3, growing=False)
     v = SimpleNamespace(size=1.0, places=12, peak=99.5, checks=[check], rise=1.254, needed=1.418)
     text = _stress(SimpleNamespace(checked=v, part=SimpleNamespace(tets=np.zeros((1000, 4)))))
-    assert "12 hot places" in text and "at least 1.41 times" in text and "at most 1.26 times" in text        # both rounded to the safe side
+    assert "12 hot places" in text and "at least 1.41 times" in text and "factor was 1.26" in text        # both rounded to the safe side
     v.needed = np.inf
     assert "inf" not in _stress(SimpleNamespace(checked=v, part=SimpleNamespace(tets=np.zeros((1000, 4)))))
 

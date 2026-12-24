@@ -389,13 +389,13 @@ def _stress(r):
     row = lambda k: (", ".join(f"{q:.1f}" for q in k.x), k.case + (f" (near {k.zone})" if k.zone else ""), " → ".join(num(q) for q in k.levels), num(k.estimate),
                      num(k.upper, up=True), num(k.limit) if k.limit else "-", "still growing" if k.growing else "settles" if len(k.levels) > 2 else "ruled out early")
     head = ["Place (mm)", "Load case", "MPa on finer and finer meshes", "Extrapolated", "At most", "Limit", "Trend"]
-    far = (f": the hottest one left out would need at least {np.floor(100*v.needed)/100:.2f} times its reading on the whole part, and where it was tried, "
-           f"the bound was at most {np.ceil(100*v.rise)/100:.2f} times the reading") if np.isfinite(v.needed) else ""
+    far = (f" At the hottest place left out, the stress would have to be at least {np.floor(100*v.needed)/100:.2f} times what the whole part reads there. "
+           f"Among the places checked, the largest such factor was {np.ceil(100*v.rise)/100:.2f}.") if np.isfinite(v.needed) else ""
     more = f"<details><summary>All {len(v.checks)} readings</summary>{table(head, map(row, v.checks), (3, 4, 5))}</details>" if len(v.checks) > 12 else ""
     return (f"<section><h2>How sure is the stress?</h2><p>One mesh reads peaks too low. So the whole part was solved with {len(r.part.tets):,} quadratic elements of about "
             f"{num(v.size, 2)} mm, and {v.places} hot places were cut out and solved again with elements half and a quarter that size, and finer still where that left a doubt. “At most” is the finest reading "
             "plus 1.25 times the change still expected (grid convergence index). It is an estimate with a safety factor, not a proof. Places were added until no "
-            f"other one was likely to exceed the peak{far}.</p>{table(head, map(row, shown[:12]), (3, 4, 5))}{more}</section>")
+            f"other one was likely to exceed the peak.{far}</p>{table(head, map(row, shown[:12]), (3, 4, 5))}{more}</section>")
 
 
 def _joints(r):
