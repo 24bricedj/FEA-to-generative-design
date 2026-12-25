@@ -414,15 +414,16 @@ def look_closer(part, found, doubtful):
 
     Each finer mesh has 8 times as many tets, so its ball has to be smaller, and the cut comes closer to the
     peak. That lowers all its readings a little, but hardly changes the step from one mesh to the next. So a
-    smaller ball only adds its last step to what the larger one has read."""
+    smaller ball only adds its last step to what the larger one has read. Several load cases often peak side by side.
+    A ball around the hottest of them serves all whose peak lies in the inner half of the zone that it reads."""
     for radius in CLOSER:
         balls = []
-        for key in [k for k, v in found.items() if doubtful(k, v)]:
+        for key in sorted([k for k, v in found.items() if doubtful(k, v)], key=lambda k: -found[k]["upper"]):
             old, x = found[key]["levels"], np.array(found[key]["x"])
             if radius == CLOSER[-1] and _sharp_inside_corner(part, x):
                 continue                                                         # the exact stress is infinite there
-            ball = next((b for at, n, b in balls if n == len(old) and np.linalg.norm(at - x) < 0.3*part.size), None)
-            if ball is None:                                                     # often several load cases peak at one place
+            ball = next((b for at, n, b in balls if n == len(old) and np.linalg.norm(at - x) < 0.5*(radius - GAP)*part.size), None)
+            if ball is None:
                 ball = Ball(part, x, radius)
                 for _ in old:
                     ball.refine()

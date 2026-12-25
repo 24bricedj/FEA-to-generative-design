@@ -60,7 +60,7 @@ def test_the_other_sharp_corners_are_mentioned_too():
     m = drawing(*pocket_plate())
     m.problem = SimpleNamespace(geometry=SimpleNamespace(file=Path("block.step")))
     text = round_them(m, drawn_corners(m, judged(([10, 6, 8], 40, True))))
-    assert "[6.0, 6.0, 8.0]" in text and "[14.0, 6.0, 8.0]" in text and ", 8 mm long" in text and "40 mm more" in text       # 4 x 8 mm at the bottom, 4 x 4 upright
+    assert "[6.0, 6.0, 8.0]" in text and "[14.0, 6.0, 8.0]" in text and ", 8 mm long" in text and "at least 3.5 mm (1.5 elements)" in text and "40 mm more" in text       # 4 x 8 mm at the bottom, 4 x 4 upright
     m.mesh = Mesh(*step_plate())
     assert "more" not in round_them(m, drawn_corners(m, judged(([20, 2, 12], 40, True))))
 

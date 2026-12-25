@@ -428,7 +428,7 @@ def round_them(model, corners):
                      + (f", limit {c.limit:g}" if c.limit else "") + ")")
     many = len(names) > 1
     return (f"{'sharp inside corners' if many else 'a sharp inside corner'} of the drawing {'decide' if many else 'decides'} the result. The exact stress there is infinite, so no design "
-            f"can meet a stress limit. Round in {model.problem.geometry.file.name}, with a radius of at least {np.ceil(3*model.mesh.size)/2:g} mm: " + "; ".join(names)
+            f"can meet a stress limit. Round in {model.problem.geometry.file.name}, with a radius of at least {np.ceil(3*model.mesh.size)/2:g} mm (1.5 elements): " + "; ".join(names)
             + (f". The drawing has {rest:.0f} mm more of such corners. They did not decide this time" if rest > 0.5 else "") + ". Then run it again")
 
 

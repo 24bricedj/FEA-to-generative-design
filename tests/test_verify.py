@@ -1,6 +1,7 @@
 """The verifier against exact solutions, and against Phase 10's own judgement."""
 import copy
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -310,6 +311,39 @@ def test_smaller_balls_agree_with_the_larger_one(cavity):
     assert len(found[key]["levels"]) == 3 and np.allclose(found[key]["levels"], ball.verdicts()[key]["levels"], rtol=2e-3)
 
 
+def test_load_cases_with_their_peaks_side_by_side_share_one_ball(monkeypatch):
+    """A GE bracket with ten load cases got up to six balls for the fourth mesh of one place, all around nearly the same point, a minute for each place.
+    One around the hottest peak does for all that lie in the inner half of the zone that it reads."""
+    made = []
+
+    class Counted:
+        def __init__(self, part, x, radius):
+            made.append((radius, x.tolist()))
+            self.peaks, self.where = [np.zeros((3, 1))], np.zeros((3, 1, 3))
+
+        def refine(self):
+            self.peaks.append(self.peaks[-1] + 1)
+    monkeypatch.setattr("caldera.verify.Ball", Counted)
+    monkeypatch.setattr("caldera.verify._sharp_inside_corner", lambda part, x: False)
+    place = lambda top, x: dict(judge([top - 9, top - 4, top]), levels=[top - 9.0, top - 4.0, top], x=x, h=0.5)
+    found = {(0, 0): place(90.0, [1.4, 0, 0]), (1, 0): place(100.0, [0, 0, 0]), (2, 0): place(80.0, [6.0, 0, 0])}
+    look_closer(SimpleNamespace(size=2.0), found, lambda key, v: len(v["levels"]) < 4)
+    assert made == [(2.5, [0, 0, 0]), (2.5, [6.0, 0, 0])]                      # 1.4 mm are 0.7 elements, 6 mm are three
+    assert [v["levels"][-1] for v in found.values()] == [91, 101, 81]
+
+
+def test_a_ball_beside_the_peak_reads_the_same_step(cavity):
+    m, v = cavity
+    part = WholePart(m.problem, m.nodes, m.tets, m.regions, m.exclude)
+    x, steps = np.array(max(v.checks, key=lambda c: c.upper).x), []
+    for beside in ([0, 0, 0], [0, 0, 0.75], [0, 0, -0.75]):
+        ball = Ball(part, x + np.array(beside)*part.size, 2.5)
+        ball.refine()
+        ball.refine()
+        steps.append(ball.peaks[-1][0, 0] - ball.peaks[-2][0, 0])
+    assert np.allclose(steps, steps[0], atol=0.003*200)                        # 0.3% of the stress
+
+
 def test_nothing_counts_as_over_its_limit_on_the_word_of_two_meshes():
     """A tapered bar: 100 MPa at the thick end, 200 at the thin one. The bound from two meshes lies
     20% and more above the truth. That is good enough to see that the peak is elsewhere, but not
@@ -356,7 +390,6 @@ def test_a_reading_is_not_trusted_where_the_stress_jumps_from_element_to_element
 
 def test_a_plain_miss_is_not_hidden_behind_a_lower_stress_that_still_rises():
     """A GE bracket had 760 of 706 MPa at one place, and at another 473 MPa that were still rising. The log said "473 and rising"."""
-    from types import SimpleNamespace
     from caldera.verify import Check, _limits
     problem, name = load_problem({**copy.deepcopy(BAR), "constraints": {"max_stress": 706}}), "max_stress (MPa)"
 

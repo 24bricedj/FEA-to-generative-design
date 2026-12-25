@@ -33,7 +33,14 @@ before the first run. No code was changed for them. **Neither part passed.** Bot
    (5% in round 1, 9% in round 5). `margin` covers stress only.
 4. **The best round is hard to see.** The program delivered round 3 of the cover (768 g, over the mass limit), although round 4 (739.5 g) met the mass limit and had the same stress, 286 instead of 281 MPa.
 
-None of this was corrected. These are observations for you to decide about.
+None of this was corrected during the trial. **Point 2 was fixed on 25 December.** The same two parts, taken from their stored first rounds:
+
+| | Before | Now |
+|---|---|---|
+| Bell crank | 5 rounds, 41 minutes | stops after round 1, which had ended after 8 of the 41 minutes. "Round the edge from [30, -24, 24] to [30, -24, 0], 24 mm long ... the edge from [56, -18, 7] to [56, 16, 7], 34 mm long" |
+| Pressure cover | 5 rounds, 66 minutes | stops after round 1, which had ended after 17 of the 66 minutes. It names the closed edges at the bottom of five of the six bolt pockets, each 40.5 mm long |
+
+These are the corners I had to find by hand the day before.
 
 ## Afterwards: the crank with its corners rounded (not blind)
 

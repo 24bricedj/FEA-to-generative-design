@@ -51,5 +51,6 @@ On the winner, "at most 1,389" stands where 957 is computed. That errs on the sa
 ## Outside the verifier
 
 - **Without a graphics driver the program dies while drawing the report.** VTK ends the whole process, although `report.pictures` means to catch this. The part and its numbers are saved before that. Seen on both GitHub systems; there the tests now get a virtual display.
-- **`check` finds sharp corners in the drawing, but `run` does not act on it** and fights them for five rounds (`blind/BLIND.md`).
+- **`check` finds sharp corners in the drawing, but `run` did not act on it** and fought them for five rounds (`blind/BLIND.md`). *Fixed on 25 December:* it stops after the
+  first round that such a corner decides, and names every edge to round.
 - **The two GE brackets are held differently** (`ROBUSTNESS.md`, last section).
