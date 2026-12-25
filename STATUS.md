@@ -11,7 +11,7 @@ Branch `side-loads`. Updated 2026-12-25.
 | 1 | README: what the bolts are really held by, 626 MPa beside 523 | done |
 | 2 | Verifier flaws 1, 2 and 3 (`break-testing/VERIFIER_FLAWS.md`), each with a test that fails first. Then all final numbers again | fixed, and frozen with commit `2f7c1dd`. The final numbers are calculated again after the first design run. **All numbers below are still from the verifier of 24 December** |
 | 3 | `caldera run` stops when a sharp inside corner of the drawing decides the result, and names the corner | done. The two parts from the blind trial that failed at such corners now stop after round 1 and name the edges I had to find by hand (`break-testing/blind/BLIND.md`) |
-| 4 | Two new GE brackets from scratch, held at the hole walls only: one for a side force of 5% of each pull, one for pulls tilted by 5° | the first one is being designed. Its first part has 286 g and misses: at most 787 of 706 MPa, near the bolts 611 of 600. Round 2 is running |
+| 4 | Two new GE brackets from scratch, held at the hole walls only: one for a side force of 5% of each pull, one for pulls tilted by 5° | the first one is being designed. Round 1: 286 g, misses with at most 787 of 706 MPa, near the bolts 611 of 600. Round 2: 293.7 g, passes near the bolts (561) and everywhere else in the part, but a small new hole beside a pin lug reads up to 907. Round 3 is running |
 | 5 | Verify both, tilt study, table and chart of mass against allowed tilt | scripts are written (`break-testing/tilt_study.py`, `tilt_chart.py`) |
 | 6 | One page report | open |
 
