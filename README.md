@@ -944,9 +944,11 @@ python rescore_smooth.py 1.0 ../phase9-mma/ge_stress_result.vtu   # smooth STL, 
 
 Phase 9's bracket was 387 g with a 481 MPa peak, but much of it was gray material: intermediate densities that can't be printed, cost mass in proportion to their density, and carry little load (stiffness goes as ρ³). This phase makes the design crisp (Heaviside projection), protects the bolted joints, and then asks a harder question than any earlier phase: **is the reported peak stress actually converged?** Answering it took a new check: a nested mesh-convergence study at every hot spot, run on the part's true smooth surface. That check turned out to have a blind spot of its own.
 
-**Headline:** the optimizer's design weighs **254 g, 26% less than the winning entry (345 g)**. The STL made from it here is **not shown to stay below the 706 MPa design limit**: the best check computes up to 696 MPa, with an upper bound of 760 MPa. The `caldera` package has since made a part that passes every check, from the problem file alone: **284.5 g, 17% less than the winner, with a verified peak stress of at most 645 MPa**. The 254 g design passes too, once its surface is drawn anew and repaired: 268.4 g, at most 656 MPa. See [Two sound parts](#two-sound-parts). The same check gives the winner 1,229 MPa: see [The winner under the same check](#the-winner-under-the-same-check).
+**Headline:** the optimizer's design weighs **254 g, 26% less than the winning entry (345 g)**. The STL made from it here is **not shown to stay below the 706 MPa design limit**: the best check computes up to 696 MPa, with an upper bound of 760 MPa. The `caldera` package has since made a part from the problem file alone: **284.5 g, 17% less than the winner, with a verified peak stress of at most 645 MPa**. It meets every limit when its bolts are held as in GE's design space, at the walls of the holes and at the flat rings around them. Held at the walls only, like the winner, it misses its limit at one bolt by 4% (626 of 600 MPa): see [Two ways to hold the bolts](#two-ways-to-hold-the-bolts). The 254 g design passes too, once its surface is drawn anew and repaired: 268.4 g, at most 656 MPa. See [Two sound parts](#two-sound-parts). The same check gives the winner 1,229 MPa: see [The winner under the same check](#the-winner-under-the-same-check).
 
 > **Correction, 23 December 2026.** This page used to claim a verified peak stress of at most 682 MPa. That claim is withdrawn. The check behind it reads too low in thin walls: see [Why the 682 MPa claim is withdrawn](#why-the-682-mpa-claim-is-withdrawn).
+
+> **Correction, 25 December 2026.** This page used to say that the winner was checked with the same supports as my own parts. It was not. My parts are held at the walls of their bolt holes **and** at the flat rings around them, the winner at the walls only. The comparisons with the winner in Phases 8 and 9 have the same difference.
 
 ![Phase 10 GE bracket, peak von Mises over the four load cases](images/ge_phase10_stress.png)
 
@@ -1083,12 +1085,12 @@ These values never settle, because the STL has a sharp inside edge at each of th
 
 The `caldera/` package made two parts for the same problem. The first starts from the stored density of the 254 g design, without optimizing again. The second starts from the problem file alone. Both are designed with a margin of 5%: the optimizer and the repairs aim at 670 MPa, and at 570 near the bolts. The finished parts are judged by the full limits. The verifier chose the hot places itself.
 
-| | Mass | Verified peak stress (limit 706 MPa) | Near the bolts (limit 600 MPa) | Thinnest wall (1.27 mm needed) | Openings |
-|:---|:---:|:---:|:---:|:---:|:---:|
-| 254 g design, new surface, repaired in two rounds | 268.4 g | at most 656 MPa | at most 551 MPa | 1.39 mm | 6 + 1 |
-| **New design** | **284.5 g** | **at most 645 MPa** | **at most 523 MPa** | **1.40 mm** | 6 + 3 |
+| | Mass | Verified peak stress (limit 706 MPa) | Near the bolts (limit 600 MPa) | Near the bolts, held at the hole walls only | Thinnest wall (1.27 mm needed) | Openings |
+|:---|:---:|:---:|:---:|:---:|:---:|:---:|
+| 254 g design, new surface, repaired in two rounds | 268.4 g | at most 656 MPa | at most 551 MPa | not checked | 1.39 mm | 6 + 1 |
+| **New design** | **284.5 g** | **at most 645 MPa** | **at most 523 MPa** | **at most 626 MPa: misses by 4%** | **1.40 mm** | 6 + 3 |
 
-Six openings belong to the design space, the others are the optimizer's. Both parts meet every limit. The 254 g design is the lighter one. It went through this phase's long chain of optimizations, and here it only got more material where it was too hot. The new design comes from one command. It is stiffer and has more room near the bolts. Its first finished part (281.1 g) missed its limits by 12%, at a bolt. The optimizer was told the measured stress and went on for 56 steps, and the second part passes.
+Six openings belong to the design space, the others are the optimizer's. Held as in GE's design space, both parts meet every limit. The 254 g design is the lighter one. It went through this phase's long chain of optimizations, and here it only got more material where it was too hot. The new design comes from one command. It is stiffer and has more room near the bolts. Its first finished part (281.1 g) missed its limits by 12%, at a bolt. The optimizer was told the measured stress and went on for 56 steps, and the second part passes.
 
 Why the margin? An earlier new design without one had 265.3 g and ended right at its limit. The check first gave it at most 676 MPa and, after four corrections of the surface and the check, 712 of 706.
 
@@ -1099,9 +1101,20 @@ caldera run examples/ge_bracket.yaml                                            
 caldera run examples/ge_bracket.yaml --design phase10-printability/ge_jk3_rho.npy         # the 254 g design: an hour and a half
 ```
 
+### Two ways to hold the bolts
+
+In GE's design space the bolt faces are the walls of the four holes **and the flat rings around them**, up to 8 mm from the axis. On the winner, SimJEB marks the walls only. So my parts are held on 488 mm² per bolt and the winner on 255 mm². Stress is not read closer than 3 mm to a support, so on my parts this unread zone also reaches 3 mm farther out. The same new part, checked both ways:
+
+| New design, 284.5 g | Held at the walls and the rings | Held at the walls only, like the winner |
+|:---|:---:|:---:|
+| Highest stress (limit 706 MPa) | at most 645 MPa | at most 691 MPa |
+| Near the bolts (limit 600 MPa) | at most 523 MPa | **at most 626 MPa: misses by 4%** |
+
+Which column is right depends on the washers. One that is stiff, 16 mm wide and pressed on hard holds the ring as well, a loose one does not. So "meets every limit" is true for the first column only.
+
 ### The winner under the same check
 
-Phases 8 and 9 took the winner's peak from a mesh of 0.9 mm with linear elements. The next check gives the winner the same study as my own parts: the same loads, supports, rule for the bolts and verifier. Highest stress in MPa, more than 3 mm from bolts and pin:
+Phases 8 and 9 took the winner's peak from a mesh of 0.9 mm with linear elements. The next check gives the winner the same study as my own parts: the same loads, the same rule for the bolts and the same verifier. Its supports are the walls of its bolt holes, without the rings (see above). Highest stress in MPa, more than 3 mm from bolts and pin:
 
 | Load case | Linear elements (OptiStruct, SimJEB's mesh) | Quadratic elements, the same mesh | Nested meshes |
 |:---|:---:|:---:|:---:|
@@ -1119,8 +1132,9 @@ The last column leaves out 3 spots where SimJEB's triangles form a sharp inside 
 | Winner, SimJEB's model | 345 g | 1,229 MPa computed | 1 |
 | 254 g design, new surface, repaired in two rounds | 268.4 g | at most 656 MPa | 0.62 / 0.88 / 0.74 / 0.92 |
 | **New design** | **284.5 g** | **at most 645 MPa** | 0.58 / 0.79 / 0.70 / 0.82 |
+| **New design, held at the hole walls only, like the winner** | **284.5 g** | **at most 691 MPa** | 0.62 / 0.87 / 0.74 / 0.87 |
 
-So under the same check, the new design has 17% less mass than the winner and about half its peak stress, and it is stiffer in all four load cases.
+The last row is the fair comparison. Held in the same way, the new design has 17% less mass than the winner and a little over half its peak stress, and it is stiffer in all four load cases. Near the bolts, both miss my limit of 600 MPa: the new design with at most 626 MPa, the winner with at most 741.
 
 Three things this does **not** say:
 

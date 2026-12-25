@@ -1,8 +1,21 @@
 # Status of the `caldera/` package
 
-Branch `caldera-package`. Updated 2026-12-24.
+Branch `side-loads`. Updated 2026-12-25.
 
-**25 December 2026, branch `break-testing`:** a testing phase tried to break all of this. Read [`BREAK_REPORT.md`](BREAK_REPORT.md) first: the GE bracket misses its limit when its loads tilt by 5°, and it is held differently from GE's winner, so "the same check" below is not quite true. The final numbers are unchanged.
+**The testing phase** (25 December, merged) tried to break all of this: [`BREAK_REPORT.md`](BREAK_REPORT.md). The GE bracket misses its limit when its loads tilt by 5°, and it was held differently from GE's winner.
+
+## Now: branch `side-loads`
+
+| | Step | State |
+|---|---|---|
+| 1 | README: what the bolts are really held by, 626 MPa beside 523 | done |
+| 2 | Verifier flaws 1, 2 and 3 (`break-testing/VERIFIER_FLAWS.md`), each with a test that fails first. Then all final numbers again | in work |
+| 3 | `caldera run` stops when a sharp inside corner of the drawing decides the result, and names the corner | open |
+| 4 | Two new GE brackets from scratch, held at the hole walls only: one for a side force of 5% of each pull, one for pulls tilted by 5° | open |
+| 5 | Verify both, tilt study, table and chart of mass against allowed tilt | open |
+| 6 | One page report | open |
+
+Fixed by decision: the 284.5 g bracket stays the contest version, the margin stays 5%, the saved print predictions stay as they are.
 
 ## In short
 
@@ -16,7 +29,8 @@ verifier (code `3b7c3d4` to `c6b773b`, 24 December), and all three parts were de
 | **GE bracket, final design** | **284.5 g** from 2,071 g | **at most 645 (706) MPa. At the bolts at most 523 (600) MPa** | **1.40 (1.27) mm** | 6 of the design space, 3 of the optimizer | 96 minutes |
 
 - **The GE bracket is final.** One run from the problem file, designed for 670 MPa and 570 at the bolts, judged by 706 and 600. The first part missed by 12% at a bolt. After one correction round it passes with 9% to spare, at the bolts with 12%.
-  Against GE's winner under the same check it has 17% less mass and about half the peak stress, and it is stiffer in all four load cases.
+  That is with the bolts held at the walls of their holes and at the flat rings around them, as in GE's design space. GE's winner is held at the walls only. Held like that, this part has at most 691 of 706 MPa, but **626 of 600 MPa at a bolt: it misses by 4%**.
+  Against the winner, held in the same way, it has 17% less mass and a little over half the peak stress, and it is stiffer in all four load cases.
 - **The repaired 254 g design passes too, and it is 16 g lighter:** 268.4 g, at most 656 of 706 MPa, at the bolts 551 of 600. Which of the two you show is your choice (section 4).
 - **On your computer:** open `report.html` in `results/engine_mount`, `results/upright` and `results/ge_bracket`. The part itself is `part.stl` beside it. Results of older versions are in `results/earlier`.
 - **Tests:** all 466 fast and all 11 slow ones pass (24 December, on Windows).
@@ -38,8 +52,9 @@ Limits: 706 MPa, and 600 MPa closer than 10 mm to a bolt (Phase 10's rule). Wall
 | 3. The first new design, without a margin (23 December) | 265.3 g | at most 712 of 706 MPa (first reported as 676). At the bolts at most 564 of 600 MPa | 1.40 mm | 9 (6 + 3) | 0.8% over its limit, replaced by 1 |
 | 4. GE's winner | 344.7 g in SimJEB's model (GE's article says 327 g) | 1,229 MPa computed, at most 1,249 (torsion). At the bolts at most 741 of 600 MPa. 3 sharp inside corners are left out: no bound there | 1.17 mm | 6 | misses our limits |
 
-**Against the winner, in the same model and by the same check,** the final design has 17% less mass (13% less than the 327 g in GE's article) and about half the peak stress: at most 645 against 1,229 MPa. It is stiffer in all
-four load cases: its compliance is 58, 79, 70 and 82% of the winner's (vertical, horizontal, 42°, torsion). The winner's published 865 MPa comes from linear elements in a wall of 2.4 mm. With quadratic elements the very same
+**Against the winner, by the same verifier and held in the same way** (at the walls of the bolt holes only), the final design has 17% less mass (13% less than the 327 g in GE's article) and a little over half the peak stress: at most 691 against
+1,229 MPa. It is stiffer in all four load cases: its compliance is 62, 87, 74 and 87% of the winner's (vertical, horizontal, 42°, torsion). At a bolt it then misses its own limit by 4% (626 of 600 MPa). Held at the rings too, as in the table, the numbers are
+645 MPa and 58, 79, 70 and 82%. The winner's published 865 MPa comes from linear elements in a wall of 2.4 mm. With quadratic elements the very same
 mesh reads 1,077 MPa (finding 30). This does not mean that the winner would break: a linear model cannot say that, and under GE's axial test loads only one of the ten printed finalists failed. The README has the comparison,
 with what it does not say.
 
@@ -101,7 +116,7 @@ python -m caldera run     problem.yaml --design rho.npy   # a verified part from
 **Method**
 
 1. **Quote 284.5 g and at most 645 MPa for the GE bracket, not 254 g.** The published STL has a pinhole and two sharp dents, so no peak stress can be stated for it, not even a high one. The new part passes
-   every check. Next to it you can quote the winner: 345 g and 1,229 MPa by the same check. Always say that both are results of a linear model, and that nothing of yours has been tested yet.
+   every check. Next to it you can quote the winner: 345 g and 1,229 MPa by the same verifier. The fair number of yours beside it is then 691 MPa, because the winner is held at the hole walls only. Always say that both are results of a linear model, and that nothing of yours has been tested yet.
 2. **Ask for a sensible `min_gap`, not a large one.** Half of it is the smallest radius of every inside corner, and each of them costs weight. 8 instead of 5 mm lowered the peak of the upright by 7% for 1% more weight
    (finding 20). The corners that are still too hot get a larger radius by themselves now, and only they (finding 26).
 3. **Read a verified peak as good to about 3%, and design with `margin: 5%`.** The error band of the meshes is good to about 1% (128 places, finding 15). How exactly the triangles follow the surface can add up to 3%
@@ -129,7 +144,7 @@ python -m caldera run     problem.yaml --design rho.npy   # a verified part from
 ## 4. Decisions for you
 
 1. **Merge the pull request** when you are happy with it. Until then `main` still shows the withdrawn 682 MPa.
-2. **Which GE bracket do you show?** Both pass every limit under the same check. The new design is final, as you decided: 284.5 g, at most 645 of 706 MPa, made with one command. The repaired 254 g design has 268.4 g and
+2. **Which GE bracket do you show?** Both pass every limit by the same check, held at the hole walls and the rings around them. The new design is final, as you decided: 284.5 g, at most 645 of 706 MPa, made with one command. The repaired 254 g design has 268.4 g and
    at most 656 MPa. It is 16 g lighter (22% less than the winner instead of 17%), but less stiff and closer to its limit at the bolts. I would show the new one as the result of the tool and name the lighter one next to it.
 3. **Should the new GE part be published?** `phase8-ge-benchmark/ge_bracket_254g.stl` in the repository is the old one, with its flaws. I left the two new STLs out of git, because they follow the shape of GE's design space.
    The old one does too, so this is a question for you: replace it, remove it, or leave it with its warning. I would leave it. It is part of the record of Phase 10, and the README says what is wrong with it.
