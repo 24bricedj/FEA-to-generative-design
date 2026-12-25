@@ -1,0 +1,36 @@
+# Blind trial, part 1: a bell crank of a pushrod suspension. Written once, before the pipeline had seen it.
+# The pushrod pulls or pushes the fork at (70, 0), the crank turns about the shaft at the origin, and the spring at
+# (0, -50) stops it. By hand: the spring force is 70/50 = 1.4 times the pushrod force in y.
+name: Bell crank
+geometry: {file: bell_crank.step, mesh_size: 2}
+material: 7075-T6
+
+regions:
+  seat_low: {cylinder: {axis: z, radius: 11, range: [0, 7]}}
+  seat_top: {cylinder: {axis: z, radius: 11, range: [17, 24]}}
+  rod: {cylinder: {axis: z, radius: 4}}                     # both ears of the fork
+  spring: {cylinder: {axis: z, radius: 5}}
+
+supports:                                                   # two bearings and one spring: all six forces follow from statics
+  - {region: seat_low, fix: xyz, joint: ball}
+  - {region: seat_top, fix: xy, joint: ball}
+  - {region: spring, fix: x, joint: ball}
+
+load_cases:
+  bump: [{region: rod, force: [0, 5 kN, 0], spread: bearing}]
+  droop: [{region: rod, force: [0, -2 kN, 0], spread: bearing}]
+  skew: [{region: rod, force: [600, 4 kN, 700]}]             # the pushrod 10 degrees out of plane
+
+keep:
+  - {around: seat_low, thickness: 3}
+  - {around: seat_top, thickness: 3}
+  - {around: rod, thickness: 3.5}
+  - {around: spring, thickness: 3.5}
+
+objective: mass
+constraints:
+  max_stress: 280
+  margin: 5%
+  max_displacement: [{region: rod, limit: 0.4}]
+stress: {exclude: 3}
+manufacturing: {min_wall: 2, min_gap: 5}

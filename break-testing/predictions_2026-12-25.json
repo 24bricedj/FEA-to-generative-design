@@ -1,0 +1,72 @@
+{
+ "saved": "2026-12-25",
+ "before_any_test": true,
+ "load": "straight up at the pin, full size, Clear Resin V5, 5 min cure at room temperature, feet clamped",
+ "material": {
+  "E_MPa": [
+   2100,
+   2575,
+   2750
+  ],
+  "nu_assumed": 0.38,
+  "crack_stress_MPa": {
+   "low": 35,
+   "likely": 51,
+   "high": 115
+  }
+ },
+ "brackets": {
+  "ours": {
+   "clamped": {
+    "stiffness_N_per_mm": [
+     693,
+     1211
+    ],
+    "first_crack_N": {
+     "low": 2130.0,
+     "likely": 3100.0,
+     "high": 7000.0
+    },
+    "tension_MPa_per_kN": 16.4
+   },
+   "tilting": {
+    "stiffness_N_per_mm": [
+     320,
+     419
+    ],
+    "first_crack_N": {
+     "low": 510.0,
+     "likely": 740.0,
+     "high": 1670.0
+    },
+    "tension_MPa_per_kN": 68.8
+   }
+  },
+  "winner": {
+   "clamped": {
+    "stiffness_N_per_mm": [
+     427,
+     745
+    ],
+    "first_crack_N": {
+     "low": 1330.0,
+     "likely": 1940.0,
+     "high": 4370.0
+    },
+    "tension_MPa_per_kN": 26.3
+   },
+   "tilting": {
+    "stiffness_N_per_mm": [
+     443,
+     580
+    ],
+    "first_crack_N": {
+     "low": 740.0,
+     "likely": 1080.0,
+     "high": 2450.0
+    },
+    "tension_MPa_per_kN": 47.0
+   }
+  }
+ }
+}
