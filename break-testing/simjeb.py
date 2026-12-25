@@ -9,6 +9,7 @@ lies on the bolt holes and pin bores of the winner (566), whose labels are here.
 
 Fixed beforehand: loads, material, limits and zones are those of examples/ge_winner.py. Elements are 1.7 mm (as for the winner in
 robustness.py, because of the memory), and larger in proportion for parts with more volume, so that the number of elements stays about the same.
+Every surface is smoothed first by the package's own step for this (part.even_and_fill), because SimJEB's flat facets fake a rising stress.
 """
 import csv
 import json
@@ -26,11 +27,10 @@ from scipy.sparse.csgraph import connected_components
 from simjeb_choice import TABLE, chosen
 
 sys.path[:0] = [str(ROOT), str(ROOT/"examples")]
-from caldera.geometry import fill_surface, load_geometry                                  # noqa: E402
+from caldera.geometry import load_geometry                                  # noqa: E402
 from caldera.loads import fit_cylinder, triangle_areas                               # noqa: E402
-from caldera.mesh import boundary_faces                                      # noqa: E402
 from caldera.model import build_model                                          # noqa: E402
-from caldera.part import adopt                           # noqa: E402
+from caldera.part import adopt, even_and_fill                      # noqa: E402
 from caldera.problem import load_problem                                       # noqa: E402
 from caldera.verify import verify                                              # noqa: E402
 from ge_winner import PROBLEM                                                 # noqa: E402
@@ -105,25 +105,24 @@ def problem_for(number, X, F):
     folder = FOLDER/str(number)
     folder.mkdir(exist_ok=True)
     tag = labels(X, F)
-    P, T = fill_surface(X, F, 2.5)
-    skin = boundary_faces(T)[0]
-    mark = labels(P, skin)
+    volume = abs(np.einsum("ij,ij->", X[F[:, 0]], np.cross(X[F[:, 1]], X[F[:, 2]]))/6)
+    size = round(1.7*max(1.0, (volume/76798)**(1/3)), 2)
+    before = [float(triangle_areas(X, F[tag == k]).sum()) for k in (2, 3)]
+    X, F, tag, P, T, skin, mark = even_and_fill(X, F, tag, size)
     groups = [mark, np.ones(len(T), int)]
     meshio.write(folder/"part.msh", meshio.Mesh(P, [("triangle", skin), ("tetra", T)], cell_data={"gmsh:physical": groups, "gmsh:geometrical": groups},
                  field_data={"domain": np.array([1, 3]), "bolt": np.array([2, 2]), "pin": np.array([3, 2]), "rest": np.array([4, 2])}),
                  file_format="gmsh22", binary=True)
-    volume = abs(np.einsum("ij,ij->", X[F[:, 0]], np.cross(X[F[:, 1]], X[F[:, 2]]))/6)
-    size = round(1.7*max(1.0, (volume/76798)**(1/3)), 2)
     text = PROBLEM.replace("GE challenge winner (SimJEB 566)", f"SimJEB {number}").replace("winner.msh", "part.msh").replace("part_mesh_size: 1.15 mm", f"part_mesh_size: {size} mm")
     assert f"{size} mm" in text and "part.msh" in text
     (folder/"part.yaml").write_text(text, encoding="utf-8")
-    return folder/"part.yaml", dict(volume=volume, size=size, bolt_area=float(triangle_areas(X, F[tag == 2]).sum()), pin_area=float(triangle_areas(X, F[tag == 3]).sum()))
+    return X, F, folder/"part.yaml", dict(volume=volume, size=size, bolt_area=before[0], pin_area=before[1])
 
 
 def judge(number):
     t, row = time.time(), next(r for r in csv.DictReader(open(TABLE, encoding="utf-8")) if r["id"] == str(number))
     X, F = surface(number)
-    file, info = problem_for(number, X, F)
+    X, F, file, info = problem_for(number, X, F)
     print(number, json.dumps(info), flush=True)
     problem = load_problem(file)
     model = build_model(problem, load_geometry(problem.geometry, problem.regions))

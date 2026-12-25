@@ -33,7 +33,7 @@ from caldera.element import signed_volumes                                      
 from caldera.geometry import load_geometry                                                      # noqa: E402
 from caldera.mesh import boundary_faces                                                         # noqa: E402
 from caldera.model import build_model                                                           # noqa: E402
-from caldera.part import adopt, read_stl                                                        # noqa: E402
+from caldera.part import adopt, even_and_fill, read_stl                                                   # noqa: E402
 from caldera.problem import Load, load_problem                                                  # noqa: E402
 from caldera.verify import WholePart, mises, quadratic_corner_stress, verify                         # noqa: E402
 
@@ -56,7 +56,9 @@ def the_part(name):
     file = OUT/f"winner_part_{WINNER_SIZE}.npz"
     saved = store.load(file, "winner")
     if saved is None:
-        saved = (adopt(model, *read_stl(ROOT/"results"/"break"/"winner_input"/"winner.stl")),)
+        X, F = read_stl(ROOT/"results"/"break"/"winner_input"/"winner.stl")
+        X, F, *_ = even_and_fill(X, F, np.ones(len(F), np.int64), WINNER_SIZE)       # smooth, as for the final numbers: facets fake a rising stress
+        saved = (adopt(model, X, F),)
         store.save(file, "winner", saved)
     return problem, model, saved[0]
 
