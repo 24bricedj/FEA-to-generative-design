@@ -5,6 +5,7 @@ One table and one chart: the mass of every GE bracket against the tilt of its lo
 """
 import json
 import sys
+from math import ceil
 from pathlib import Path
 
 import matplotlib
@@ -55,7 +56,7 @@ def table(rows):
         cells = []
         for angle in (0, 5, 10):
             stress = r["at"].get(angle)
-            cells.append(", ".join(f"{v:.0f}" if ok else f"**{v:.0f}**" for _, v, _, ok in stress) if stress else "–")
+            cells.append(", ".join(f"{ceil(v)}" if ok else f"**{ceil(v)}**" for _, v, _, ok in stress) if stress else "–")       # rounded up: they are upper bounds
         allowed = "none: it misses a limit without any tilt" if r["passes"] is None else f"**{r['passes']:.1f}°** (not {r['fails']:.1f}°)" if r["fails"] < 90 else f"more than {r['passes']:.0f}°"
         lines.append(f"| {r['title']} | {'walls' if r['walls'] else 'walls and rings'} | {r['mass']:.1f} g | {allowed} | " + " | ".join(cells) + " |")
     return "\n".join(lines)
