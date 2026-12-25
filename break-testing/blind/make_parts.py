@@ -15,7 +15,8 @@ HERE = Path(__file__).parent
 
 
 def save(occ, body, tools, name):
-    occ.cut([(3, body)], [(3, t) for t in tools])
+    if tools:
+        occ.cut([(3, body)], [(3, t) for t in tools])
     occ.synchronize()
     volume = sum(occ.getMass(3, t) for _, t in gmsh.model.getEntities(3))
     gmsh.write(str(HERE/name))
@@ -36,6 +37,19 @@ def crank(occ):
                   occ.addCylinder(0, -50, 0, 0, 0, 24, 5)]            # spring eye
 
 
+def rounded_crank(occ):
+    """Not part of the blind trial: the same crank with its sharp inside corners rounded, drawn after the blind run had failed at them."""
+    body, tools = crank(occ)
+    solid = occ.cut([(3, body)], [(3, t) for t in tools])[0][0][1]
+    occ.synchronize()
+    at = lambda *box: [t for _, t in gmsh.model.getEntitiesInBoundingBox(*box, 1)]
+    corner = at(29.9, -24.1, -0.1, 30.1, -23.9, 24.1)                     # where the two arms meet
+    solid = occ.fillet([solid], corner, [6])[0][1]
+    occ.synchronize()
+    slot = at(55.9, -20, 6.9, 56.1, 17, 7.1) + at(55.9, -20, 16.9, 56.1, 17, 17.1)          # the bottom of the fork
+    return occ.fillet([solid], slot, [3])[0][1], []
+
+
 def cover(occ):
     """Axis along z, pressure from below. The recess is 3 mm deep, the bolt heads sit 8 mm above the bottom."""
     from math import cos, pi, sin
@@ -51,7 +65,7 @@ def cover(occ):
 
 
 if __name__ == "__main__":
-    for draw, name in ((crank, "bell_crank.step"), (cover, "pressure_cover.step")):
+    for draw, name in ((crank, "bell_crank.step"), (cover, "pressure_cover.step"), (rounded_crank, "bell_crank_rounded.step")):
         gmsh.initialize()
         gmsh.option.setNumber("General.Terminal", 0)
         save(gmsh.model.occ, *draw(gmsh.model.occ), name)

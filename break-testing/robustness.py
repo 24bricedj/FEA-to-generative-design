@@ -12,6 +12,7 @@ tilt5, tilt10   Every load (for torsion: the axis of the moment) is tilted by 5 
 load10          All loads 10% larger.
 thin            Every surface moves 0.05 mm into the material, so every wall loses 0.1 mm. Bolt holes and pin bore too.
 
+walls           Our bracket held at the walls of its bolt holes only, as GE's winner is (without the flat rings around the holes).
 as_made         Nothing changed: the comparison for the others.
 
 It needs results/ge_bracket, and the winner's files from examples/ge_winner.py in results/break/winner_input. They follow GE's and
@@ -31,10 +32,12 @@ sys.path.insert(0, str(ROOT))
 from caldera import store                                                                       # noqa: E402
 from caldera.element import signed_volumes                                                      # noqa: E402
 from caldera.geometry import load_geometry                                                      # noqa: E402
+from caldera.loads import triangle_areas, triangle_normals                                   # noqa: E402
 from caldera.mesh import boundary_faces                                                         # noqa: E402
 from caldera.model import build_model                                                           # noqa: E402
 from caldera.part import adopt, even_and_fill, read_stl                                                   # noqa: E402
 from caldera.problem import Load, load_problem                                                  # noqa: E402
+from caldera.regions import Region                                                          # noqa: E402
 from caldera.verify import WholePart, mises, quadratic_corner_stress, verify                         # noqa: E402
 
 OUT = ROOT/"results"/"break"
@@ -160,6 +163,15 @@ def thinner(part, by):
     return new, note
 
 
+def walls_only(part):
+    """The bolts hold only the walls of their holes, as on GE's winner. GE's design space marks the flat rings around the holes as well."""
+    r = part.regions["bolts"]
+    n, a = triangle_normals(part.nodes, r.faces), triangle_areas(part.nodes, r.faces)
+    wall = np.abs(n[:, 2]) < 0.5
+    held = Region(r.name, r.faces[wall], np.unique(r.faces[wall]), None if r.patch is None else np.asarray(r.patch)[wall] if np.ndim(r.patch) and len(r.patch) == len(wall) else r.patch)
+    return part.regions | {"bolts": held}, dict(area_all=float(a.sum()), area_walls=float(a[wall].sum()))
+
+
 def results(v):
     """Per load case and zone: the highest bound among places that settle, and what still rises."""
     rows = {}
@@ -181,7 +193,7 @@ def main(name, scenarios):
     for scenario in scenarios:
         if (OUT/f"{name}_{scenario}.json").exists():
             continue                                                     # done before an interruption
-        t, nodes, info, scan = time.time(), part.nodes, {}, {}
+        t, nodes, regions, info, scan = time.time(), part.nodes, part.regions, {}, {}
         loads = {n: (l.region, l.force, l.moment) for n, (l,) in problem.load_cases.items()}
         if scenario.startswith("tilt"):
             units = units or Units(problem, model, part)
@@ -192,9 +204,12 @@ def main(name, scenarios):
         elif scenario == "thin":
             nodes, info = thinner(part, 0.05)
             print(json.dumps(info), flush=True)
+        elif scenario == "walls":
+            regions, info = walls_only(part)
+            print(json.dumps(info), flush=True)
         elif scenario != "as_made":
             raise SystemExit(f"unknown scenario {scenario}")
-        v = verify(with_loads(problem, loads), nodes, part.tets, part.regions, model.exclude, log=lambda s: None)
+        v = verify(with_loads(problem, loads), nodes, part.tets, regions, model.exclude, log=lambda s: None)
         rows = results(v)
         done = dict(part=name, scenario=scenario, loads={n: dict(force=np.round(f, 1).tolist(), moment=np.round(m, 1).tolist()) for n, (r, f, m) in loads.items()},
                     scan=scan, thinning=info, cases=rows, limits=v.limits, bounded=v.bounded, compliance=v.compliance, places=v.places, needed=v.needed,

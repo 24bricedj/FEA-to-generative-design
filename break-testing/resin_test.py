@@ -4,7 +4,7 @@ Predictions for a print of both brackets in Formlabs Clear Resin V5, loaded thro
     python break-testing/resin_test.py        -> results/break/resin.json
 
 Written and run before any test. A linear model: deflection scales with 1/E, stress does not depend on E at all.
-Two ways to hold the bolts bracket the truth: every bolt hole clamped rigidly (as in all other runs), and every hole free to
+The bolts hold the walls of their holes. Two ways to hold the bolts bracket the truth: every bolt hole clamped rigidly (as in all other runs), and every hole free to
 tilt about its bolt (as with loose bolts and soft washers). Needs the parts in results/, like robustness.py.
 """
 import dataclasses
@@ -12,7 +12,7 @@ import json
 import sys
 
 import numpy as np
-from robustness import OUT, ROOT, the_part
+from robustness import OUT, ROOT, the_part, walls_only
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial.transform import Rotation
@@ -27,7 +27,7 @@ from caldera.verify import WholePart, mises, quadratic_corner_stress           #
 
 E, NU, RHO = 2600.0, 0.38, 1.21e-3          # MPa, -, g/mm^3. NU is a typical value for such resins, not from the data sheet
 LOAD = 1000.0                               # N, straight up at the pin
-PRINTERS = {"Form 4": (200, 125, 210), "Form 3+": (145, 145, 193), "Form 4L": (353, 196, 350), "Form 3L": (335, 200, 300)}
+PRINTERS = {"Form 4": (200, 125, 210), "Form 3+": (145, 145, 185), "Form 4L": (353, 196, 350), "Form 3L": (335, 200, 300)}
 
 
 def holes(region, n):
@@ -77,12 +77,13 @@ def main():
         steel = problem.load_cases["vertical"][0]
         resin = dataclasses.replace(problem, material=Material("Clear V5", E, NU, RHO),
                                     load_cases={"up": [Load(steel.region, np.array([0, 0, LOAD]), np.zeros(3), 0.0, steel.spread)]})
-        bolts, pin = part.regions["bolts"], part.regions["pin"]
+        walls = walls_only(part)[0]                                                # both brackets are held the same way
+        bolts, pin = walls["bolts"], walls["pin"]
         each = holes(bolts, len(part.nodes))
         assert len(each) == 4, len(each)
         rows = {}
         for hold in ("clamped", "tilting"):
-            p, regions = resin, part.regions
+            p, regions = resin, walls
             if hold == "tilting":
                 p = dataclasses.replace(resin, supports=[Support(h.name, (0, 1, 2), "ball") for h in each],
                                         stress=dataclasses.replace(resin.stress, joints=[]))
