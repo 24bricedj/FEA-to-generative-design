@@ -9,9 +9,9 @@ Branch `side-loads`. Updated 2026-12-25.
 | | Step | State |
 |---|---|---|
 | 1 | README: what the bolts are really held by, 626 MPa beside 523 | done |
-| 2 | Verifier flaws 1, 2 and 3 (`break-testing/VERIFIER_FLAWS.md`), each with a test that fails first. Then all final numbers again | fixed, and frozen with commit `2f7c1dd`. The final numbers are calculated again after the first design run. **All numbers below are still from the verifier of 24 December** |
+| 2 | Verifier flaws 1, 2 and 3 (`break-testing/VERIFIER_FLAWS.md`), each with a test that fails first. Then all final numbers again | fixed, and frozen with commit `2f7c1dd`. The final numbers are being calculated again, one part after the other. **All numbers below are still from the verifier of 24 December** |
 | 3 | `caldera run` stops when a sharp inside corner of the drawing decides the result, and names the corner | done. The two parts from the blind trial that failed at such corners now stop after round 1 and name the edges I had to find by hand (`break-testing/blind/BLIND.md`) |
-| 4 | Two new GE brackets from scratch, held at the hole walls only: one for a side force of 5% of each pull, one for pulls tilted by 5° | the first one is being designed. Round 1: 286 g, misses with at most 787 of 706 MPa, near the bolts 611 of 600. Round 2: 293.7 g, passes near the bolts (561) and everywhere else in the part, but a small new hole beside a pin lug reads up to 907. Round 3 is running |
+| 4 | Two new GE brackets from scratch, held at the hole walls only: one for a side force of 5% of each pull, one for pulls tilted by 5° | the side force bracket is done after 3 rounds: **296.9 g, at most 700 of 706 MPa, near the bolts 550 of 600**, thinnest wall 1.41 mm. Round 1 (286.0 g) missed by 11.5%. Round 2 (293.7 g) missed by 28%, because the optimizer had opened a small hole in a loaded web. The part is being judged once more now, on its own. The tilt bracket comes after the final numbers |
 | 5 | Verify both, tilt study, table and chart of mass against allowed tilt | scripts are written (`break-testing/tilt_study.py`, `tilt_chart.py`) |
 | 6 | One page report | open |
 
@@ -36,7 +36,7 @@ verifier (code `3b7c3d4` to `c6b773b`, 24 December), and all three parts were de
   Against the winner, held in the same way, it has 17% less mass and a little over half the peak stress, and it is stiffer in all four load cases.
 - **The repaired 254 g design passes too, and it is 16 g lighter:** 268.4 g, at most 656 of 706 MPa, at the bolts 551 of 600. Which of the two you show is your choice (section 4).
 - **On your computer:** open `report.html` in `results/engine_mount`, `results/upright` and `results/ge_bracket`. The part itself is `part.stl` beside it. Results of older versions are in `results/earlier`.
-- **Tests:** all 487 fast ones pass with the frozen verifier (25 December, on Windows). The 11 slow ones last passed on 24 December and are run again before the pull request.
+- **Tests:** all 487 fast ones pass with the frozen verifier (25 December, on Windows). Of the 11 slow ones, the 6 that are not about the GE bracket pass too. The 5 GE ones are running.
 - **Nothing has been printed or loaded yet.** All of this is the result of a linear model.
 - **The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
   The README on this branch says so. `main` still shows the old number until this branch is merged.
