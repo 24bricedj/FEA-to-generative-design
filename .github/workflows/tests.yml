@@ -1,0 +1,50 @@
+# The fast tests on every push, on Windows and Linux. They need no licensed data.
+# The slow tests (pytest -m slow) need GE's and SimJEB's files, so they only run on a computer that has them.
+name: tests
+
+on: push
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fast:
+    strategy:
+      fail-fast: false              # a failure on one system must not hide the result of the other
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-lock.txt
+      - name: Libraries that Gmsh needs
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libglu1-mesa libxcursor1 libxft2 libxinerama1 libxi6 libxrender1 libgl1 libgomp1
+      - name: Install the versions of the published numbers
+        run: |
+          python -m pip install -r requirements-lock.txt
+          python -m pip install --no-deps -e .
+      - name: Fast tests
+        env:
+          PYTHONUTF8: "1"
+        run: python -m pytest -n 2 -q --durations=15 --junitxml=results.xml
+      - name: Show each failure as a note on the run
+        if: failure()
+        shell: python
+        run: |
+          import os, xml.etree.ElementTree as E
+          if os.path.exists("results.xml"):
+              for case in E.parse("results.xml").iter("testcase"):
+                  for bad in [*case.findall("failure"), *case.findall("error")]:
+                      text = (bad.get("message") or "")[:1500] + "\n...\n" + (bad.text or "")[-1500:]
+                      text = text.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+                      print(f"::error title={case.get('name')}::{text}")
