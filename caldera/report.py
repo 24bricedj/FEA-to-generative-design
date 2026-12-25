@@ -385,9 +385,9 @@ def _stress(r):
     v = r.checked
     if not v:
         return ""
-    shown = [k for k in v.checks if k.upper > 0.5*v.peak] or v.checks
+    shown = [k for k in v.checks if k.upper > 0.5*min(v.peak, k.limit or np.inf)] or v.checks
     row = lambda k: (", ".join(f"{q:.1f}" for q in k.x), k.case + (f" (near {k.zone})" if k.zone else ""), " → ".join(num(q) for q in k.levels), num(k.estimate),
-                     num(k.upper, up=True), num(k.limit) if k.limit else "-", "still growing" if k.growing else "settles" if len(k.levels) > 2 else "ruled out early")
+                     num(k.upper, up=True), num(k.limit) if k.limit else "-", "does not settle" if k.growing else "settles" if len(k.levels) > 2 else "ruled out early")
     head = ["Place (mm)", "Load case", "MPa on finer and finer meshes", "Extrapolated", "At most", "Limit", "Trend"]
     far = (f" At the hottest place left out, the stress would have to be at least {np.floor(100*v.needed)/100:.2f} times what the whole part reads there. "
            f"Among the places checked, the largest such factor was {np.ceil(100*v.rise)/100:.2f}.") if np.isfinite(v.needed) else ""

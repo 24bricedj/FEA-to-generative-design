@@ -24,11 +24,16 @@ What is new compared with Phases 8 and 10:
     for any surface, also for one that only exists as an STL file.
   * Where the steps grow instead of shrink, the band means nothing, and where it is wide, the limit
     may lie inside it. Those places get a fourth mesh in a smaller ball, and if need be a
-    fifth (look_closer). If the stress still speeds up, the result is called unbounded.
+    fifth (look_closer). If the stress still does not settle, the result is called unbounded.
+    At a sharp inside corner the exact stress is infinite. There the readings themselves have to
+    show that they settle, on four meshes (verdict).
   * The hottest place on the whole part need not hold the highest stress. Every place is
-    checked that could exceed the verified peak if finer meshes added as much there as at the
-    worst place so far. The places tried first may all be easy ones, though. So in a part that
-    meets its limit, every place is checked that could exceed the peak with RISE times its reading.
+    checked that could exceed the highest one so far, if finer meshes added as much there as at
+    the worst place yet, and at least RISE times its reading. Where the stress jumps from one element
+    to the next, the mesh does not resolve it, and the reading says little: at a cavity of 0.5 mm a
+    mesh of 1.4 mm read 117 MPa, and finer ones 269 and more. So JUMP times that jump is added there.
+  * Every limit has a search of its own: a place near a joint is only held against others near that
+    joint. So each number is the highest of its zone, also when another limit is missed.
 """
 from dataclasses import dataclass, field
 
@@ -45,11 +50,14 @@ from .problem import ProblemError
 from .regions import Region
 from .solver import NestedSolver, free_memory_gb, have_pardiso, make_solver, settle
 
+RULES = 2                               # goes up when a verdict changes its meaning; pipeline does not take the word of an older verifier
 RADIUS, GAP, APART = 4.5, 1.0, 4.5      # in elements: ball, zone next to the cut that is not read, spacing
 GB_PER_MILLION = 12                     # memory the whole part takes, measured with 0.2 to 1 million tets
 CLOSER = 2.5, 1.6                       # smaller balls, for the places that need a fourth and a fifth mesh
 FS, P_MIN, P_MAX = 1.25, 0.5, 1.0       # Roache's safety factor; the range the rate is clipped to
 RISE = 1.4                              # how many times its reading on the whole part the stress of an unchecked place may have
+JUMP = 2.0                              # and how many times the jump of the stress between its elements it may lie above that reading
+MATTERS = 0.6                           # a stress without a bound counts from this share of the highest one that settles, or of the limit
 
 
 # ------------------------------------------------------------------ from levels to a number
@@ -82,6 +90,28 @@ def judge(levels):
     k = 1/(2**p - 1)
     return dict(finest=last, estimate=float(max(last, last + d[-1]*k)), upper=float(last + FS*abs(d[-1])*k),
                 rate=rate, growing=bool(d[-1] > max(d[:-1].max(), 0.005*abs(last))))
+
+
+def settles(levels):
+    """Do the readings themselves show that they settle? The band of `judge` takes for granted that each further step is at most
+    0.71 of the one before (p = 0.5). Here the last step has to be that much smaller, and all steps have to go the same way.
+    Steps of less than half a percent do not count."""
+    d = np.diff(levels)
+    d = d[np.abs(d) > 0.005*abs(levels[-1])]
+    if abs(levels[-1] - levels[-2]) <= 0.005*abs(levels[-1]):
+        return True
+    return len(d) > 1 and bool((d > 0).all() or (d < 0).all()) and bool(abs(d[-1]) <= 2**-P_MIN*abs(d[-2]))
+
+
+def verdict(part, levels, x, h):
+    """`judge` with a look at the surface. On a smooth one, theory says that the peak settles. At a sharp inside corner it says the
+    opposite: the exact stress is infinite there. So a place beside one only counts as settled if its readings show it (`settles`),
+    and on four meshes: 719, 1100, 1330 MPa looked good too, and went on to 1608. A slit in a surface read 792, 7725, 7261, 8134 MPa.
+    Its first step was the largest, so the last one looked harmless."""
+    v = dict(judge(levels), levels=levels, x=x, h=h)
+    if len(levels) > 2 and not v["growing"] and not (len(levels) > 3 and settles(levels)):
+        v["growing"] = _sharp_inside_corner(part, np.array(x))
+    return v
 
 
 def unclear(v, share, limit):
@@ -144,7 +174,7 @@ class Check:
     estimate: float
     upper: float
     rate: float
-    growing: bool
+    growing: bool                 # the stress does not settle, so `upper` is no bound
 
 
 @dataclass
@@ -234,11 +264,13 @@ class WholePart:
 
         around = np.bincount(T.ravel(), np.repeat(self.V, 4), n)
         average = lambda q: np.bincount(T.ravel(), (self.V[:, None]*q).ravel(), n)/np.maximum(around, 1e-30)
-        self.stress, self.stiffness_error = np.zeros((n, len(self.cases))), 0.0
+        self.stress, self.jump, self.stiffness_error = np.zeros((n, len(self.cases))), np.zeros((n, len(self.cases))), 0.0
         for c in range(len(self.cases)):
             s = quadratic_corner_stress(X, T, T2, U[:, c], m.E, m.nu)
             self.stress[:, c] = average(mises(s))
-            self.stiffness_error = max(self.stiffness_error, self._error_energy(s, average)/C[c])
+            off = np.stack([average(s[..., k])[T] for k in range(6)], axis=2) - s               # the average at a node, minus what each element says there
+            np.maximum.at(self.jump[:, c], T.ravel(), mises(off).ravel())
+            self.stiffness_error = max(self.stiffness_error, self._error_energy(off)/C[c])
 
         self.faces, _ = boundary_faces(T)
         self.curved = Curved(X, self.faces)
@@ -247,17 +279,16 @@ class WholePart:
         self.held = np.zeros(n, bool)
         self.held[np.concatenate([regions[k].nodes for k in self.named])] = True
 
-    def _error_energy(self, s, average):
+    def _error_energy(self, off):
         """How much strain energy this mesh misses (Zienkiewicz and Zhu, 1987).
 
         The stress jumps from element to element, and averaged at the nodes it is closer to the
         truth. The energy of the difference estimates the error, and the compliance is too low
-        by exactly the energy of the error. s: (ne, 4 corners, 6)."""
+        by exactly the energy of the error. off: that difference, (ne, 4 corners, 6)."""
         m = self.problem.material
         C = np.linalg.inv(iso_D_3d(m.E, m.nu))
         mass = (np.ones((4, 4)) + np.eye(4))/20                            # integrals of L_i L_j over a tet of volume 1
-        d = np.stack([average(s[..., k])[self.T] for k in range(6)], axis=2) - s
-        return float(np.einsum("e,eik,eik->", self.V, np.einsum("ij,ejk->eik", mass, d), d @ C))
+        return float(np.einsum("e,eik,eik->", self.V, np.einsum("ij,ejk->eik", mass, off), off @ C))
 
     def _code(self, faces):
         n = len(self.X)
@@ -372,9 +403,9 @@ class Ball:
         self.peaks.append(peaks)
 
     def verdicts(self):
-        """{(case, zone): judge of its peaks} for all that are read on every mesh."""
+        """{(case, zone): verdict on its peaks} for all that are read on every mesh."""
         P = np.array(self.peaks)
-        return {(c, z): dict(judge(P[:, c, z]), levels=P[:, c, z].tolist(), x=self.where[c, z].tolist(), h=self.part.size/2**(len(P) - 1))
+        return {(c, z): verdict(self.part, P[:, c, z].tolist(), self.where[c, z].tolist(), self.part.size/2**(len(P) - 1))
                 for c in range(P.shape[1]) for z in range(P.shape[2]) if np.isfinite(P[:, c, z]).all()}
 
 
@@ -399,7 +430,18 @@ def look_closer(part, found, doubtful):
             step = ball.peaks[-1][key] - ball.peaks[-2][key]
             if np.isfinite(step):
                 levels = old + [float(old[-1] + step)]
-                found[key] = dict(judge(levels), levels=levels, x=ball.where[key].tolist(), h=part.size/2**(len(levels) - 1))
+                found[key] = verdict(part, levels, ball.where[key].tolist(), part.size/2**(len(levels) - 1))
+
+
+def unsettled(checks):
+    """The checks without a bound that matter in their zone: those above 60% of its highest stress that settles, or of its limit if
+    that is lower. They are not held against each other. A value without a bound means nothing, and a very high one would hide the
+    rest: "10,828 MPa" at a slit once hid real corners at 1,608 MPa that were still rising."""
+    top = {}
+    for zone in {c.zone for c in checks}:
+        mine = [c for c in checks if c.zone == zone]
+        top[zone] = max([c.upper for c in mine if not c.growing] or [c.upper for c in mine])
+    return [c for c in checks if c.growing and c.upper > MATTERS*min(top[c.zone], c.limit or np.inf)]
 
 
 # --------------------------------------------------------------------------- everything
@@ -426,40 +468,49 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=150, log
     if not ok.any():
         raise ProblemError(f"stress.exclude = {exclude:g} mm covers the whole part, so stress can be read nowhere")
     limit, share = problem.constraints.max_stress, 1 + part.stiffness_error
-    top = limit or 1.0
-    relative = [1.0] + [top/j.max_stress for j in joints]                    # stress in a joint counts more: its limit is lower
-    hot = np.where(ok, 1.0, 0.0)[:, None]*part.stress*np.array(relative)[joint + 1][:, None]
+    top, zone = limit or 1.0, joint + 1                                      # zone 0 is the part, and every joint has one more
+    limits = [part.limit_at(z - 1) or np.inf for z in range(1 + len(joints))]
+    for z, j in enumerate(joints, 1):
+        if not (ok & (zone == z)).any():
+            notes.append(f"the limit of {j.max_stress:g} MPa near {j.region} is not checked: all of the part there is closer than stress.exclude = {exclude:g} mm to a "
+                         "support or load, where no stress is read")
+    relative = np.array([1.0] + [top/j.max_stress for j in joints])          # stress in a joint counts more: its limit is lower
+    read = np.where(ok[:, None], part.stress, 0.0)
+    hot = read*relative[zone][:, None]
     checks, done, covered = [], [], np.zeros(len(X), bool)
-    peak, factor = 0.0, 1.0                                                  # verified so far; largest correction seen
-
-    def worst(verdicts):
-        return max([share*v["upper"]*relative[z] for (_, z), v in verdicts.items()], default=0.0)
+    calm, sure = np.zeros(len(limits)), np.zeros(len(limits))                # per zone, the highest stress that settles; or that was read where it does not
+    peak, rise, factor = 0.0, 1.0, 1.0                                       # verified so far; largest correction seen; largest where the stress settles
 
     def study(node, why):
         """Finer and finer meshes around one node of the whole part, until its peak is settled or ruled out."""
-        nonlocal peak, factor
+        nonlocal peak, rise, factor
         P = X[node]
         ball = Ball(part, P, RADIUS)
         ball.refine()
-        # Two meshes can only rule a place out: as the peak, and as one that misses its limit
-        if worst(ball.verdicts()) > min(peak, limit or peak) or _sharp_inside_corner(part, P):
+        # Two meshes can only rule a place out: as the highest stress of its zone, and as one that misses its limit
+        if any(share*v["upper"] > min(sure[z], limits[z]) for (_, z), v in ball.verdicts().items()) or _sharp_inside_corner(part, P):
             ball.refine()
         found = ball.verdicts()
 
         def doubtful(key, v):
-            """Is the stress still speeding up, or its bound too vague this close to the limit?"""
-            r = share*relative[key[1]]
-            return (v["growing"] and r*v["upper"] > 0.6*max(peak, worst(found))
-                    or unclear(v, r, limit or peak))
+            """Does the stress not settle, or is its bound too vague this close to the limit?"""
+            z = key[1]
+            here = max([calm[z]] + [share*q["upper"] for (_, y), q in found.items() if y == z and not q["growing"]])
+            matters = share*v["upper"] > MATTERS*min(here or np.inf, limits[z]) or not here
+            return v["growing"] and matters or unclear(v, share, limits[z] if limit else here)
 
         look_closer(part, found, doubtful)
+        inside, best, settled = np.linalg.norm(X - P, axis=1) < (RADIUS - GAP)*s, 0.0, 0.0
         for (c, z), v in found.items():
             v["upper"] *= share
+            best = max(best, v["upper"]*relative[z])
+            sure[z] = max(sure[z], v["finest"] if v["growing"] else v["upper"])
+            if not v["growing"]:
+                calm[z], settled = max(calm[z], v["upper"]), max(settled, v["upper"]*relative[z])
             checks.append(Check(why=why, case=cases[c], zone=joints[z - 1].region if z else "", limit=part.limit_at(z - 1), **v))
-        best, inside = max([v["upper"]*relative[z] for (_, z), v in found.items()], default=0.0), np.linalg.norm(X - P, axis=1) < (RADIUS - GAP)*s
-        peak = max(peak, best)
-        if best > 0.6*peak:
-            factor = max(factor, best/max(hot[inside].max(), 1e-300))
+        peak, reads = max(peak, best), max(hot[inside].max(), 1e-300)
+        rise = max(rise, best/reads) if best > 0.6*peak else rise
+        factor = max(factor, settled/reads) if settled > 0.6*(calm*relative).max() else factor
         done.append(node)
         covered[inside] = True
         log(f"[{len(done):2d}] {why:14s} at ({P[0]:.0f}, {P[1]:.0f}, {P[2]:.0f}): {hot[inside].max():.0f} MPa on the whole part, "
@@ -477,26 +528,28 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=150, log
     for _, i, why in sorted(first, reverse=True):
         if all(np.linalg.norm(X[i] - X[j]) > 0.5*APART*s for j in done):
             study(i, why)
-    while True:                                                # could any other place still beat the peak?
-        rest = np.where(covered[:, None], 0.0, hot)
-        i, c = np.unravel_index(rest.argmax(), rest.shape)
-        rise = factor if limit and peak > limit else max(factor, RISE)           # a part that misses its limit needs no longer search
-        if rest[i, c]*rise <= peak:
+    while True:                                                # could any other place still beat the highest stress of its zone?
+        could = np.where((ok & ~covered)[:, None], np.maximum(max(factor, RISE)*read, read + JUMP*part.jump), 0.0)
+        over = could/np.maximum(sure, 1e-9)[zone][:, None]
+        i, c = np.unravel_index(over.argmax(), over.shape)
+        if over[i, c] <= 1:
             break
         if len(done) >= most:
-            notes.append(f"stopped after {most} places. The highest stress among the unchecked ones is {rest[i, c]:.0f} MPa on the "
-                         f"whole part, so up to about {rest[i, c]*rise:.0f} MPa is possible there")
+            where = f" near {joints[zone[i] - 1].region}" if zone[i] else ""
+            notes.append(f"stopped after {most} places, so the search{where} is not complete. An unchecked place there reads {read[i, c]:.0f} MPa on the "
+                         f"whole part, and up to about {could[i, c]:.0f} MPa are possible")
             break
         study(int(i), f"{cases[c]} (extra)")
-    needed = float(peak/rest[i, c]) if rest[i, c] > 0 else np.inf
+    left = np.where(covered[:, None], 0.0, read)/np.maximum(sure, 1e-9)[zone][:, None]
+    needed = float(1/left.max()) if left.max() > 0 else np.inf
 
     checks.sort(key=lambda c: -c.upper*(top/c.limit if c.limit else 1))
     raw = max(c.upper for c in checks)
-    bad = [c for c in checks if c.growing and c.upper > 0.6*raw]
+    bad = unsettled(checks)
     for c in _apart(bad, APART*s):
-        notes.append(f"the stress near {np.round(c.x, 1).tolist()} (case {c.case!r}) still speeds up as the mesh gets finer: "
+        notes.append(f"the stress near {np.round(c.x, 1).tolist()} (case {c.case!r}) does not settle as the mesh gets finer: "
                      + " -> ".join(f"{q:.0f}" for q in c.levels) + " MPa. "
-                     + ("There is a sharp inside corner, where the exact stress is infinite. Round it in the geometry file"
+                     + ("The part has a sharp inside corner there, where the exact stress is infinite"
                         if _sharp_inside_corner(part, np.array(c.x)) else "So the peak is not bounded there"))
     moved = []
     for d in problem.constraints.max_displacement:
@@ -506,7 +559,7 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=150, log
     v = Verification(peak=raw, finest=max(max(c.levels) for c in checks), estimate=max(c.estimate for c in checks),
                      whole=float(part.stress[ok].max()), bounded=not bad, checks=checks, limits=[], compliance=part.compliance,
                      displacement=moved, stiffness_error=part.stiffness_error, linear_error=part.linear_error, size=s,
-                     stress={n: part.stress[:, i] for i, n in enumerate(cases)}, U=part.U, places=len(done), rise=float(factor), needed=needed, notes=notes, forces=part.forces,
+                     stress={n: part.stress[:, i] for i, n in enumerate(cases)}, U=part.U, places=len(done), rise=float(rise), needed=needed, notes=notes, forces=part.forces,
                      allowed=np.where(ok, np.array([problem.constraints.max_stress or np.nan] + [j.max_stress for j in joints])[joint + 1], np.nan))
     v.limits = _limits(problem, v, float(part.V.sum()), share, X, T)
     return v
@@ -520,7 +573,7 @@ def _limits(problem, v, volume, share, X, T):
             mine = [k for k in v.checks if k.zone == zone]
             if mine:
                 worst, name = max(mine, key=lambda k: k.upper), "max_stress" + (f" near {zone}" if zone else "") + " (MPa)"
-                rising = [k.finest for k in mine if k.growing and k.upper > 0.6*v.peak]
+                rising = [k.finest for k in unsettled(mine)]
                 settled = max((k for k in mine if not k.growing), key=lambda k: k.upper, default=None)
                 if rising and settled and settled.upper > max(settled.limit, *rising):
                     worst = settled                                              # a plain miss says more than a lower stress that still rises

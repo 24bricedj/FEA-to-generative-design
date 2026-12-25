@@ -33,6 +33,9 @@ the same command is given again.
 3. Copy `engine_mount.yaml`, change `geometry.file`, and describe the regions, loads and supports.
 4. Run `check` until it finds nothing to complain about, then `preview`, then `run`.
 
+If material stays at a sharp inside corner of the drawing and the stress there decides the result, `run` stops after that round, because no design can win
+against such a corner. It names every edge to round, with its two ends, its length and the smallest radius that the mesh can follow. Round those edges in CAD and start again.
+
 ## Using a design that exists already
 
 ```bash

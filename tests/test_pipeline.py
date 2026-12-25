@@ -11,7 +11,7 @@ from test_design_field import design, hole
 from test_end_to_end import write_problem
 from test_optimize import model
 
-from caldera import __version__, pipeline
+from caldera import __version__, pipeline, store
 from caldera.geometry import load_geometry
 from caldera.optimize import fingerprint, optimize
 from caldera.part import PartError
@@ -52,6 +52,28 @@ def plate_with_a_hole(m, **k):
     d = design(m, hole)
     d.info["mass"] = d.info["volume"]*m.problem.material.density
     return d
+
+
+def test_the_word_of_an_older_verifier_is_not_taken(tmp_path, monkeypatch):
+    """After a change of its rules the design and the part stay, and only the part is judged again. A file from before the rules had a number is older."""
+    monkeypatch.setattr("caldera.pipeline.optimize", plate_with_a_hole)
+    source, file, judge, judged = write_problem(tmp_path), tmp_path/"out"/"work"/"result0.npz", pipeline.verify, []
+    monkeypatch.setattr("caldera.pipeline._deliver", quiet)                             # pictures and a report take most of the time
+    run(source, tmp_path/"out", rounds=0, log=quiet)
+
+    def never(*a, **k):
+        raise AssertionError("the design and its part are there")
+    monkeypatch.setattr("caldera.pipeline.optimize", never)
+    monkeypatch.setattr("caldera.pipeline.make_part", never)
+    monkeypatch.setattr("caldera.pipeline.verify", lambda *a, **k: judged.append(1) or judge(*a, **k))
+    run(source, tmp_path/"out", rounds=0, log=quiet)
+    assert not judged
+    with np.load(file) as f:
+        key = str(f["key"])
+    store.save(file, key, store.load(file, key)[:3])
+    for _ in range(2):
+        run(source, tmp_path/"out", rounds=0, log=quiet)
+        assert len(judged) == 1
 
 
 def test_a_round_that_breaks_off_does_not_cost_the_ones_before_it(tmp_path, monkeypatch):
@@ -396,6 +418,13 @@ def test_a_place_without_a_bound_is_repaired_although_it_is_below_the_limit():
     m, part = COARSE, bracket()
     q = repair(m, part, verified(part, [replace(check(CORNER, 0.8*14), growing=True)]))
     assert len(q.places) == 1 and q.radius[0] > 2.7
+
+
+def test_a_false_peak_does_not_hide_a_place_that_needs_a_repair():
+    """The readings at a slit never settle, so their bound means nothing. It must not decide which other places matter."""
+    m, part = COARSE, bracket()
+    slit, corner, calm = replace(check([20, 1, 1], 15*14), growing=True), replace(check(CORNER, 0.8*14), growing=True), check(LEG, 0.7*14)
+    assert CORNER in repair(m, part, verified(part, [slit, corner, calm])).places.tolist()
 
 
 def strained(design, peak=None, moved=None, lessons=None):

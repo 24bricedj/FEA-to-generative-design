@@ -9,13 +9,16 @@ Branch `side-loads`. Updated 2026-12-25.
 | | Step | State |
 |---|---|---|
 | 1 | README: what the bolts are really held by, 626 MPa beside 523 | done |
-| 2 | Verifier flaws 1, 2 and 3 (`break-testing/VERIFIER_FLAWS.md`), each with a test that fails first. Then all final numbers again | in work |
-| 3 | `caldera run` stops when a sharp inside corner of the drawing decides the result, and names the corner | open |
-| 4 | Two new GE brackets from scratch, held at the hole walls only: one for a side force of 5% of each pull, one for pulls tilted by 5° | open |
+| 2 | Verifier flaws 1, 2 and 3 (`break-testing/VERIFIER_FLAWS.md`), each with a test that fails first. Then all final numbers again | the three fixes are written and tested. Not frozen yet: first I measure how long the longer search takes on a GE part. The numbers below are still the old ones |
+| 3 | `caldera run` stops when a sharp inside corner of the drawing decides the result, and names the corner | written and tested on small parts. The bell crank from the blind trial is next |
+| 4 | Two new GE brackets from scratch, held at the hole walls only: one for a side force of 5% of each pull, one for pulls tilted by 5° | the first one is being designed |
 | 5 | Verify both, tilt study, table and chart of mass against allowed tilt | open |
 | 6 | One page report | open |
 
 Fixed by decision: the 284.5 g bracket stays the contest version, the margin stays 5%, the saved print predictions stay as they are.
+
+**The side force design started with the old verifier.** It runs from its own read-only copy of commit `547c88f` in `results/code/`, so no edit in `caldera/` can reach it. Any number it prints is not final:
+its last part is judged again by the fixed, frozen verifier, and only that number will be reported.
 
 ## In short
 

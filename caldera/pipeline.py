@@ -7,6 +7,7 @@ The whole way in one call: problem file -> results folder.
     verify      its true peak stress and stiffness
     learn       where a limit is missed, tell the optimizer by how much, and go again
     strengthen  if only a little is missing, or that is still not enough, keep the best layout and add material where it is needed
+    stop        if the stress has no bound at a sharp inside corner of the drawing: no design can win there, so name it
     report      the STL, and everything that can be said about it
 
 The optimizer needs hundreds of solutions, so its elements are 1 to 3 mm. They read stress too
@@ -27,8 +28,9 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from . import __version__, store
+from .curved import inside_corners
 from .geometry import load_geometry
-from .mesh import MeshError
+from .mesh import MeshError, boundary_faces
 from .model import E_MIN, build_model, check_targets
 from .optimize import fingerprint, given, optimize
 from .overhang import STEEP, hanging, islands, least_support
@@ -37,7 +39,7 @@ from .problem import ProblemError, load_problem
 from .regions import RegionError, as_written
 from .solver import SolveError, installed_memory_gb
 from .surface import Repair
-from .verify import GB_PER_MILLION, verify
+from .verify import GB_PER_MILLION, RULES, unsettled, verify
 
 KNOWN = (ProblemError, MeshError, RegionError, PartError, SolveError)       # errors that explain themselves
 COARSER = 1.6             # preview: element sizes times this, so a quarter of the elements
@@ -236,9 +238,7 @@ def stronger(model, tries):
     of a part is drawn so that it encloses the volume of its design (surface.design_field), so asking for
     more volume moves the whole surface outward. The stiffness of a member with the cross-section A goes
     with A in tension and with A^1.5 to A^2 in bending; the exponent used here is 1.25."""
-    best, c = tries[0], model.problem.constraints
-    for t in tries:
-        best = t if better(best.row, t.row) else best
+    best, c = best_of(tries), model.problem.constraints
     best = [t for t in tries if np.array_equal(t.design.nodal, best.design.nodal)][-1]       # with everything that was added since
     d, own, free = best.design, best.design.info["volume"], best.design.info["volume"] - model.V[model.keep].sum()
     missed = {name: value/limit for name, value, limit, met in best.checked.limits if not met}
@@ -297,7 +297,8 @@ def repair(model, part, checked, before=()):
     before : the repairs that this part has already had."""
     size, hot, goal = model.mesh.size, telling(checked.checks), aim(model)
     adds = refining_adds(hot)
-    spots = [(k.x, max(k.upper/k.limit, goal)) for k in checked.checks if k.limit and (k.upper > goal*k.limit or k.growing and k.upper > 0.6*checked.peak)]
+    rising = unsettled(checked.checks)
+    spots = [(k.x, max(k.upper/k.limit, goal)) for k in checked.checks if k.limit and (k.upper > goal*k.limit or any(k is q for q in rising))]
     spots += [(x, adds*share) for x, _, share in hot_spots(part.nodes, checked, size, least=goal/adds)]
     if not spots:
         return None
@@ -369,8 +370,67 @@ def better(old, new):
     return new["objective"] < old["objective"] if new["ok"] else new["over"] < old["over"]
 
 
+def best_of(tries):
+    best = tries[0]
+    for t in tries:
+        best = t if better(best.row, t.row) else best
+    return best
+
+
+def drawn_corners(model, checked):
+    """The sharp inside corners of the geometry file that decide the verdict on a part: [(the hottest check there, the edge)], the worst first.
+    An edge is the points along it, (k, 3).
+
+    The exact stress at such a corner is infinite. If the part has material there, no change of the design can meet a stress limit, and only
+    the designer of the geometry can help. So a place counts if its stress does not settle and matters for the verdict (verify.unsettled)."""
+    X = model.mesh.nodes
+    edges = inside_corners(X, boundary_faces(model.mesh.tets)[0])
+    found, a, way = [], X[edges[:, 0]], X[edges[:, 1]] - X[edges[:, 0]]
+    for c in sorted(unsettled(checked.checks), key=lambda c: -c.finest/(c.limit or 1)) if len(edges) else ():
+        along = np.clip(np.einsum("ij,ij->i", c.x - a, way)/np.einsum("ij,ij->i", way, way), 0, 1)
+        off = np.linalg.norm(a + along[:, None]*way - c.x, axis=1)
+        k = int(off.argmin())
+        if off[k] < 1.5*checked.size and not any(k in pieces for _, pieces, _ in found):
+            found.append((c, *_whole_edge(X, edges, k)))
+    return [(c, X[line]) for c, _, line in found]
+
+
+def _whole_edge(X, edges, k, bend=50.0):
+    """The edge that its piece k belongs to: (its pieces, its nodes in order). It ends where it turns by more than `bend` degrees or meets
+    nothing. The first node is the last one too if it is closed."""
+    at = {}
+    for i, pair in enumerate(edges.tolist()):
+        for n in pair:
+            at.setdefault(n, []).append((i, pair[0] if pair[1] == n else pair[1]))
+    pieces, line = {k}, edges[k].tolist()
+    for _ in range(2):                                                         # on from one end, then from the other
+        while line[0] != line[-1]:
+            here, d = X[line[-1]], X[line[-1]] - X[line[-2]]
+            ahead = [(float(d @ (X[n] - here))/np.linalg.norm(d)/np.linalg.norm(X[n] - here), i, n) for i, n in at[line[-1]] if i not in pieces]
+            straight, i, n = max(ahead, default=(-1.0, 0, 0))
+            if straight < np.cos(np.radians(bend)):
+                break
+            pieces.add(i)
+            line.append(n)
+        line.reverse()
+    return pieces, line
+
+
+def round_them(model, corners):
+    """What `drawn_corners` found, as a sentence that tells the designer which edges to round."""
+    names = []
+    for c, line in corners:
+        long, point = np.linalg.norm(np.diff(line, axis=0), axis=1).sum(), lambda x: str(np.round(np.asarray(x, float), 1).tolist())
+        where = f"the closed edge around {point(line[:-1].mean(axis=0))}" if np.array_equal(line[0], line[-1]) else f"the edge from {point(line[0])} to {point(line[-1])}"
+        names.append(f"{where}, {long:.3g} mm long (load case {c.case!r}: " + " -> ".join(f"{q:.0f}" for q in c.levels) + " MPa on finer and finer meshes"
+                     + (f", limit {c.limit:g}" if c.limit else "") + ")")
+    many = len(names) > 1
+    return (f"{'sharp inside corners' if many else 'a sharp inside corner'} of the drawing {'decide' if many else 'decides'} the result. The exact stress there is infinite, so no design "
+            f"can meet a stress limit. Round in {model.problem.geometry.file.name}, with a radius of at least {np.ceil(3*model.mesh.size)/2:g} mm: " + "; ".join(names) + ". Then run it again")
+
+
 def verdict(value, limit, met, rising=False):
-    """In words, whether a limit is met. rising: the stress speeds up on finer meshes. Then nobody knows where
+    """In words, whether a limit is met. rising: the stress does not settle on finer meshes. Then nobody knows where
     it ends, and by how much it misses its limit cannot be said."""
     return "met" if met else "not bounded" if rising or value <= limit else f"missed by {100*(value/limit - 1):.1f}%"
 
@@ -486,7 +546,7 @@ def too_large_to_check(model):
 
 def _run(problem, out, preview, rounds, say, density=None):
     model, notes = _begin(problem, COARSER if preview else 1.0, say)
-    lessons, tries, histories, start, more = Lessons.none(model), [], [], None, None
+    lessons, tries, histories, start, more, corners = Lessons.none(model), [], [], None, None, []
     if density:
         more = given(model, np.load(density)), ""
     for k in range(1 if preview else rounds + 1):
@@ -518,7 +578,14 @@ def _run(problem, out, preview, rounds, say, density=None):
         say(f"round {k + 1}: {part.mass:.4g} g, " + "; ".join(
             f"{n} {checked.rising[n]:.4g} and rising, limit {l:.4g}" if n in checked.rising else f"{n} {v:.4g} of {l:.4g}{'' if ok else ', ' + verdict(v, l, ok)}"
             for n, v, l, ok in checked.limits))
-        if tries[-1].row["ok"] or k == rounds:
+        if tries[-1].row["ok"]:
+            break
+        corners = drawn_corners(model, best_of(tries).checked)
+        if corners:
+            notes.append(f"stopped after round {k + 1}: " + round_them(model, corners))
+            say(notes[-1])
+            break
+        if k == rounds:
             break
         if density:
             more = stronger(model, tries)
@@ -527,11 +594,9 @@ def _run(problem, out, preview, rounds, say, density=None):
         else:
             lessons, start, more = correct(model, tries, left=rounds - k)
     if tries:
-        best = tries[0]
-        for t in tries:
-            best = t if better(best.row, t.row) else best
+        best = best_of(tries)
         design, part, checked = best.design, best.part, best.checked
-        if not best.row["ok"]:
+        if not best.row["ok"] and not corners:
             notes.append(f"no design met every limit after {len(tries)} rounds. This is the closest one, from round {best.row['round']}")
     notes += [n for n in [*design.notes, *part.notes, *(checked.notes if checked else [])] if n not in notes]
     ok = bool(tries and best.row["ok"] and _printable(problem, part))
@@ -543,7 +608,10 @@ def _round(k, model, m, start, more, preview, file, key, say):
 
     m: the model as the optimizer should see it (taught). more: (design, what was added to it), if this round does not optimize."""
     problem = model.problem
-    design, part, checked = store.load(file, key) or (None, None, None)
+    design, part, checked, *rules = store.load(file, key) or (None, None, None)
+    if checked and rules != [RULES]:
+        say(f"round {k + 1} was judged by an older verifier, so its part is judged again")
+        checked = None
     if part is not None:
         say(f"round {k + 1}: " + ("already done" if checked or preview else "the part is there, only its verification is missing")
             + ", taken from the results folder")
@@ -561,7 +629,7 @@ def _round(k, model, m, start, more, preview, file, key, say):
         store.save(file, key, (design, part, None))
     if checked is None and not preview:
         checked = verify(problem, part.nodes, part.tets, part.regions, model.exclude, log=say)
-        store.save(file, key, (design, part, checked))
+        store.save(file, key, (design, part, checked, RULES))
     return design, part, checked
 
 
