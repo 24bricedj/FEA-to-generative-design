@@ -1,0 +1,28 @@
+# Blind trial, part 2: the cover of a pressure housing. Written once, before the pipeline had seen it.
+# 5 MPa inside, a pipe that is pulled sideways, and the stiffest cover within a given mass.
+name: Pressure cover
+units: {length: mm, force: N, stress: MPa}
+geometry: {file: pressure_cover.step, mesh_size: 3}
+material: {name: 316L, E: 193 GPa, nu: 0.29, density: 7.99 g/cm^3, yield: 205}
+
+regions:
+  bolts: {cylinder: {axis: z, radius: 3.3}}                 # six
+  inside: {plane: {normal: z, offset: 3}}                   # the bottom of the recess
+  pipe: {cylinder: {axis: z, radius: 9}}
+
+supports: [{region: bolts, fix: xyz}]
+load_cases:
+  pressure: [{region: inside, pressure: 5}]
+  pressure_and_pipe:
+    - {region: inside, pressure: 5}
+    - {region: pipe, force: [1200, 0, 0], moment: [0, 60 N*m, 0]}
+
+keep:
+  - {around: bolts, thickness: 3}
+  - {around: inside, thickness: 3}                          # the skin that holds the pressure
+  - {around: pipe, thickness: 3}
+
+objective: compliance
+constraints: {max_mass: 750 g, max_stress: 160, margin: 5%}
+stress: {exclude: 3}
+manufacturing: {min_wall: 2, min_gap: 6, build_direction: z}
