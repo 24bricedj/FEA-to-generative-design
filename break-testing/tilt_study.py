@@ -36,14 +36,16 @@ from robustness import Units, results, tilted, tilted_cases, with_loads         
 from caldera.element import mises                                                               # noqa: E402
 from caldera.verify import verify                                                               # noqa: E402
 
-OUT = RESULTS/"tilt"
+OUT, FINAL = RESULTS/"tilt", RESULTS/"final"/"numbers.json"
 PLANNED = "vertical", "horizontal", "diagonal", "torsion"                    # GE's four. The new problems have more load cases
 PIN = np.array([1.0, 0, 0])                                                  # its axis (not for the winner, which comes in SimJEB's axes)
 
 
 class Study:
     def __init__(self, name, pin=False):
-        (problem, self.model, self.part), self.name, self.pin = robustness.the_part("winner") if name == "ge_winner" else the_part(name), name + "_pin"*pin, pin
+        problem, self.model, self.part = robustness.the_part("winner") if name == "ge_winner" else the_part(name)
+        self.straight, self.name, self.pin = name, name + "_pin"*pin, pin                     # without a tilt it is the same question, with or without `pin`
+        self.final = name != "ge_winner" and set(problem.load_cases) == set(PLANNED)          # the final numbers have answered it already
         self.problem = dataclasses.replace(problem, load_cases={n: problem.load_cases[n] for n in PLANNED})
         self.limits = np.array([self.problem.constraints.max_stress, self.problem.stress.joints[0].max_stress])
         self._units = self._scan = None
@@ -85,10 +87,10 @@ class Study:
         t, scan, lines = time.time(), {}, []
         v = verify(self.cases(angle, scan), self.part.nodes, self.part.tets, self.part.regions, self.model.exclude, log=lambda s: lines.append(str(s)))
         stress = [(n, a, b, bool(k)) for n, a, b, k in v.limits if n.startswith("max_stress")]
-        done = dict(part=self.name, mass=self.part.mass, angle=angle, verifier=JUDGE, passes=all(k for *_, k in stress), stress=stress, rising=v.rising, cases=results(v), scan=scan,
+        done = dict(part=self.name if angle else self.straight, mass=self.part.mass, angle=angle, verifier=JUDGE, passes=all(k for *_, k in stress), stress=stress, rising=v.rising, cases=results(v), scan=scan,
                     compliance=v.compliance, limits=v.limits, places=v.places, needed=v.needed, notes=v.notes, log=lines, seconds=time.time() - t)
         OUT.mkdir(parents=True, exist_ok=True)
-        (OUT/f"{self.name}_{angle:g}.json").write_text(json.dumps(done, indent=1, default=float), encoding="utf-8")
+        (OUT/f"{done['part']}_{angle:g}.json").write_text(json.dumps(done, indent=1, default=float), encoding="utf-8")
         print(f"{self.name} at {angle:g} degrees: " + "; ".join(f"{n} {a:.4g} of {b:.4g} {'ok' if k else 'MISSED'}" for n, a, b, k in stress)
               + (f"; rising: {v.rising}" if v.rising else "") + f"; {v.places} places, {done['seconds']:.0f} s", flush=True)
         return done
@@ -112,11 +114,15 @@ class Study:
 
     def known(self):
         """What this verifier has found so far: angle -> result."""
-        found = {}
-        for file in OUT.glob(f"{self.name}_*.json"):
+        found, same = {}, lambda old: old.get("verifier") == JUDGE and abs(old["mass"] - self.part.mass) < 1e-6*self.part.mass
+        for file in OUT.glob(f"{self.straight}_*.json"):
             old = json.loads(file.read_text(encoding="utf-8"))
-            if (old.get("part"), old.get("verifier")) == (self.name, JUDGE) and "angle" in old and abs(old["mass"] - self.part.mass) < 1e-6*self.part.mass:
+            if "angle" in old and old["part"] == (self.name if old["angle"] else self.straight) and same(old):
                 found[old["angle"]] = old
+        numbers = FINAL.exists() and json.loads(FINAL.read_text(encoding="utf-8")).get(self.straight)
+        if self.final and numbers and same(numbers) and 0.0 not in found:
+            stress = [(q["name"], q["value"], q["limit"], q["met"]) for q in numbers["limits"] if q["name"].startswith("max_stress")]
+            found[0.0] = dict(part=self.straight, mass=numbers["mass"], angle=0.0, verifier=JUDGE, passes=all(k for *_, k in stress), stress=stress)
         return dict(sorted(found.items()))
 
     def allowed(self, most=15.0, close=0.3):
