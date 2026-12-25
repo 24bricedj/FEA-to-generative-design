@@ -418,15 +418,18 @@ def _whole_edge(X, edges, k, bend=50.0):
 
 def round_them(model, corners):
     """What `drawn_corners` found, as a sentence that tells the designer which edges to round."""
-    names = []
+    names, X = [], model.mesh.nodes
+    rest = np.linalg.norm(np.diff(X[inside_corners(X, boundary_faces(model.mesh.tets)[0])], axis=1), axis=2).sum()
     for c, line in corners:
         long, point = np.linalg.norm(np.diff(line, axis=0), axis=1).sum(), lambda x: str(np.round(np.asarray(x, float), 1).tolist())
+        rest -= long
         where = f"the closed edge around {point(line[:-1].mean(axis=0))}" if np.array_equal(line[0], line[-1]) else f"the edge from {point(line[0])} to {point(line[-1])}"
         names.append(f"{where}, {long:.3g} mm long (load case {c.case!r}: " + " -> ".join(f"{q:.0f}" for q in c.levels) + " MPa on finer and finer meshes"
                      + (f", limit {c.limit:g}" if c.limit else "") + ")")
     many = len(names) > 1
     return (f"{'sharp inside corners' if many else 'a sharp inside corner'} of the drawing {'decide' if many else 'decides'} the result. The exact stress there is infinite, so no design "
-            f"can meet a stress limit. Round in {model.problem.geometry.file.name}, with a radius of at least {np.ceil(3*model.mesh.size)/2:g} mm: " + "; ".join(names) + ". Then run it again")
+            f"can meet a stress limit. Round in {model.problem.geometry.file.name}, with a radius of at least {np.ceil(3*model.mesh.size)/2:g} mm: " + "; ".join(names)
+            + (f". The drawing has {rest:.0f} mm more of such corners. They did not decide this time" if rest > 0.5 else "") + ". Then run it again")
 
 
 def verdict(value, limit, met, rising=False):

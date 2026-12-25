@@ -253,7 +253,10 @@ def test_a_slit_is_not_called_settled(monkeypatch):
     """The first step there is the largest of all, so the last one looked harmless: "at most 10,828 MPa", settled, without a remark.
     But the steps do not shrink, and the surface has a sharp inside fold there, where the exact stress is infinite."""
     monkeypatch.setattr("caldera.verify.Ball", readings(lambda P: SLIT if at_slit(P) else CALM))
-    m, v = bar(*bar_with_two_slots(), constraints={"max_stress": 706})
+    lines = []
+    m = build_model(load_problem({**copy.deepcopy(BAR), "constraints": {"max_stress": 706}}), Mesh(*bar_with_two_slots()))
+    v = verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, log=lines.append)
+    assert any("8134 and not settled after 4 meshes" in s for s in lines) and not any("at most 8" in s or "at most 1" in s for s in lines)
     assert any(at_slit(c.x) for c in v.checks) and not v.bounded
     assert v.rising == {"max_stress (MPa)": 8134.0} and any("sharp inside corner" in n and "8134" in n for n in v.notes)
 

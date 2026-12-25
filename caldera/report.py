@@ -395,7 +395,7 @@ def _stress(r):
     return (f"<section><h2>How sure is the stress?</h2><p>One mesh reads peaks too low. So the whole part was solved with {len(r.part.tets):,} quadratic elements of about "
             f"{num(v.size, 2)} mm, and {v.places} hot places were cut out and solved again with elements half and a quarter that size, and finer still where that left a doubt. “At most” is the finest reading "
             "plus 1.25 times the change still expected (grid convergence index). It is an estimate with a safety factor, not a proof. Places were added until no "
-            f"other one was likely to exceed the peak.{far}</p>{table(head, map(row, shown[:12]), (3, 4, 5))}{more}</section>")
+            f"other one was likely to exceed the highest one, separately for every stress limit.{far}</p>{table(head, map(row, shown[:12]), (3, 4, 5))}{more}</section>")
 
 
 def _joints(r):

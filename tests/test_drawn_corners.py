@@ -1,5 +1,6 @@
 """A run stops when sharp inside corners of the drawing decide the result, and names them. No design can win against one:
 a bell crank went through five rounds around two such corners, and the last two rounds nearly doubled its mass."""
+from pathlib import Path
 from types import SimpleNamespace
 
 import meshio
@@ -10,7 +11,7 @@ from test_design_field import design
 from test_end_to_end import write_problem
 
 from caldera.mesh import Mesh
-from caldera.pipeline import drawn_corners, run
+from caldera.pipeline import drawn_corners, round_them, run
 from caldera.verify import Check
 
 quiet = lambda *a, **k: None
@@ -52,6 +53,16 @@ def test_an_edge_ends_where_it_turns():
     found = drawn_corners(drawing(*pocket_plate()), judged(([10, 6, 8], 40, True), ([14, 14, 10.5], 30, True)))
     ends = [sorted(line[[0, -1]].tolist()) for _, line in found]
     assert ends == [[[6, 6, 8], [14, 6, 8]], [[14, 14, 8], [14, 14, 12]]]                # one at the bottom, one upright, the hottest first
+
+
+def test_the_other_sharp_corners_are_mentioned_too():
+    """Else the next run would stop at the next one."""
+    m = drawing(*pocket_plate())
+    m.problem = SimpleNamespace(geometry=SimpleNamespace(file=Path("block.step")))
+    text = round_them(m, drawn_corners(m, judged(([10, 6, 8], 40, True))))
+    assert "[6.0, 6.0, 8.0]" in text and "[14.0, 6.0, 8.0]" in text and ", 8 mm long" in text and "40 mm more" in text       # 4 x 8 mm at the bottom, 4 x 4 upright
+    m.mesh = Mesh(*step_plate())
+    assert "more" not in round_them(m, drawn_corners(m, judged(([20, 2, 12], 40, True))))
 
 
 @pytest.mark.parametrize("places", [

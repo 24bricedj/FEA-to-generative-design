@@ -500,12 +500,14 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=150, log
             return v["growing"] and matters or unclear(v, share, limits[z] if limit else here)
 
         look_closer(part, found, doubtful)
-        inside, best, settled = np.linalg.norm(X - P, axis=1) < (RADIUS - GAP)*s, 0.0, 0.0
+        inside, best, settled, risen = np.linalg.norm(X - P, axis=1) < (RADIUS - GAP)*s, 0.0, 0.0, 0.0
         for (c, z), v in found.items():
             v["upper"] *= share
             best = max(best, v["upper"]*relative[z])
             sure[z] = max(sure[z], v["finest"] if v["growing"] else v["upper"])
-            if not v["growing"]:
+            if v["growing"]:
+                risen = max(risen, v["finest"]*relative[z])
+            else:
                 calm[z], settled = max(calm[z], v["upper"]), max(settled, v["upper"]*relative[z])
             checks.append(Check(why=why, case=cases[c], zone=joints[z - 1].region if z else "", limit=part.limit_at(z - 1), **v))
         peak, reads = max(peak, best), max(hot[inside].max(), 1e-300)
@@ -514,7 +516,7 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=150, log
         done.append(node)
         covered[inside] = True
         log(f"[{len(done):2d}] {why:14s} at ({P[0]:.0f}, {P[1]:.0f}, {P[2]:.0f}): {hot[inside].max():.0f} MPa on the whole part, "
-            f"at most {best:.0f} after {max(len(v['levels']) for v in found.values())} meshes")
+            + (f"at most {settled:.0f}" if settled >= risen else f"{risen:.0f} and not settled") + f" after {max(len(v['levels']) for v in found.values())} meshes")
 
     first = []
     for c, case in enumerate(cases):
