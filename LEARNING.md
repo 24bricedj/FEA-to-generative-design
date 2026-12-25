@@ -1,0 +1,462 @@
+# Learning notes: the new math in `caldera/`
+
+In the phase folders the math came first and the code second. For the package it was the other
+way round. This file lists every piece of math that is new, so it can still be derived by hand:
+what it does, what to derive, a hint or two, and where it lives. The full derivations are in
+`LEARNING_SOLUTIONS.md`. Try first, then compare.
+
+What was moved over from the phases without a change (element stiffness, stress measure and its
+adjoint, Heaviside projection, PDE filter, asymptotes) is not repeated here. The header of each
+module says which function comes from which phase.
+
+| | Topic | Worth doing first because |
+|---|---|---|
+| 1 | A force and a moment on any set of nodes | it explains the 1.93% torsion mismatch of Phase 8 |
+| 2 | Several constraints at once | it is the step from Phase 9's bisection to a general optimizer |
+| 3 | Checked steps (GCMMA) | it explains why the design no longer jumps over the stress limit |
+| 4 | A limit on a displacement | it is the adjoint method in its simplest form |
+| 5 | Which rigid motions are still free | |
+| 6 | Why linear tets are too stiff in a thin wall | it is the reason the verifier of Phases 8 and 10 can read low |
+| 7 | A quadratic tet from the linear one | |
+| 8 | Multigrid on meshes that contain each other | |
+| 9 | How much energy a mesh misses | |
+| 10 | Closing a gap | |
+| 11 | How thick is a wall? | it is the check behind "printable" |
+| 12 | How wide is a gap? | |
+| 13 | A normal at a node | |
+| 14 | Curved triangles | |
+| 15 | Learning from the finished part | it decides how many rounds a design needs |
+| 16 | Overhangs of a density field | it is how a property of a surface becomes a constraint before there is a surface |
+| 17 | More material, but where? | it is the notch theory of a textbook, used on a part that has no simple shape |
+| 18 | Ball joints | it is where statics by hand and finite elements meet |
+| 19 | A sharper projection without a jump | it is short, and it shows what the optimizer's variable really means |
+| 20 | One needle, 48,000 elements | |
+| 21 | Which places may be left out? | it is short, and it decides what "at most" is worth |
+
+---
+
+## 1. A force and a moment on any set of nodes
+
+**What it does.** Phase 8 shares a force equally over the pin's nodes and a torque about z by the
+bolt-group formula. `spread_load` does the same for any force and any moment on any nodes, also
+when they are not balanced around the axis.
+
+**Derive.** Find nodal forces f_i with `sum f_i = F` and `sum r_i x f_i = M` that keep
+`sum |f_i|^2 / w_i` as small as possible. Then show that `rbe3_moment_z` is the special case in
+which the group's products of inertia are zero, and work out which stray moment it adds when they
+are not.
+
+**Hints.**
+- Use one Lagrange multiplier for the force (a vector) and one for the moment (a vector).
+- `omega . (r x f) = f . (omega x r)`, and `r x (omega x r) = |r|^2 omega - r (r . omega)`.
+
+**Where.** `caldera/loads.py`: `spread_load`. Tests: `test_spread_load_contains_the_phase8_formulas`,
+`test_phase8_moment_formula_adds_a_stray_moment_on_a_lopsided_group`.
+
+## 2. Several constraints at once
+
+**What it does.** With one constraint, Phase 9 finds the multiplier by bisection. With several, one
+multiplier changes what the others should be, so they have to be found together. `MMAMulti`
+maximizes the dual function W(lam) with Newton's method. The closed form for x stays the same.
+
+**Derive.**
+1. The minimizer x(lam) of the approximate Lagrangian (this is Phase 9's formula again).
+2. The slope of W: `dW/dlam_i = f_i~(x(lam))`. Why does the change of x with lam not appear?
+3. The second derivatives of W, and why variables at a bound do not contribute.
+4. Why a slack `y_i` with the price `c y_i + y_i^2/2` keeps lam_i near c when no design in reach
+   can satisfy the constraint.
+
+**Hints.**
+- For 2: x(lam) is a minimizer. What is the derivative of the Lagrangian with respect to x there?
+- For 3: differentiate the condition `dL/dx_j = 0` with respect to lam_k.
+- Count the unknowns: 390,000 densities, but only one multiplier per constraint.
+
+**Where.** `caldera/mma.py`: `MMAMulti.solve_subproblem`. Tests:
+`test_one_constraint_gives_the_same_step_as_bisection`, `test_several_constraints_solve_the_subproblem_exactly`.
+
+## 3. Checked steps (GCMMA)
+
+**What it does.** An MMA step only trusts an approximation. For stress it is often too optimistic:
+the step lands over the limit, the next one repairs that with extra material, and the design
+wanders. `GCMMA` compares the promise with the real values. Where the promise was too good, it adds
+curvature to that approximation and takes the step again.
+
+**Derive.**
+1. If every approximation lies above the real function at the new design, and the old design is
+   feasible, then the new design is feasible and no heavier. (Three lines.)
+2. Adding `raa/R` to both slopes in p and q changes neither value nor slope at x, and raises the
+   approximation elsewhere by `raa d`, with
+   `d = sum (U - L)(x_new - x)^2 / ((U - x_new)(x_new - L) R)`.
+3. How large raa must be for the approximation to reach the real value.
+4. Every repeated step costs one more solve. Which `raa` should the next step start with: Svanberg's small
+   starting value, all of what this step ended with, or something in between? What does each choice cost?
+
+**Hint.** For 2, write `a = U - x`, `b = x - L`, `e = x_new - x` and bring
+`a^2/(a - e) + b^2/(b + e) - a - b` over one denominator. Almost everything cancels.
+
+**Where.** `caldera/mma.py`: `GCMMA.step`. Tests: `test_gcmma_only_ever_improves_a_feasible_design`,
+`test_plain_mma_breaks_the_limit_on_the_same_problem`, `test_gcmma_remembers_how_strongly_the_limit_curves`.
+
+## 4. A limit on a displacement
+
+**What it does.** "The pin may move by at most 0.5 mm" becomes a constraint with a gradient for
+every element, for one extra solve per load case.
+
+**Derive.** The displacement of a region is `g = L^T u`, where L averages over its nodes. Show that
+`dg/drho_e = -E'(rho_e) lam_e^T K_e u_e` with `K lam = L`. Then show that compliance is the case in
+which lam is u itself, so that it needs no extra solve.
+
+**Hints.**
+- Add `lam^T (F - K u)`, which is zero, and choose lam so that `du/drho` drops out.
+- lam has a meaning you can picture: the displacements under a unit force on that region.
+
+**Where.** `caldera/responses.py`: `Responses.evaluate`. Test: `test_every_gradient_matches_finite_differences`.
+
+## 5. Which rigid motions are still free
+
+**What it does.** A part that is not held gives a singular stiffness matrix, and an error message
+nobody understands. `free_motions` says "free to rotate about y" before anything is solved.
+
+**Derive.** Write the six rigid motions as columns of a matrix B (3n x 6). Show that a combination v
+is free exactly when `B_held v = 0`, B_held being the rows of the held degrees of freedom. Then show
+that `B_held = Q R` has the same null space as the 6 x 6 matrix R.
+
+**Hint.** The full singular value decomposition of B_held also returns a square matrix with one row
+per held degree of freedom. How many GB is that for 45,000 of them?
+
+**Where.** `caldera/loads.py`: `free_motions`. Tests: `test_free_motions_are_named`,
+`test_free_motions_needs_little_memory`.
+
+## 6. Why linear tets are too stiff in a thin wall
+
+**What it does.** This is the reason the verifier now solves the whole part with quadratic tets. In a
+wall that is two elements thick, linear ones bend too little. The ball that is cut out for the fine
+meshes is then held at displacements that are too small, and its stress settles on a value that is
+far too low.
+
+**Derive.** Take a strip of thickness t in pure bending with zero Poisson's ratio,
+`u = k x z`, `w = -k x^2/2`. Cut it into n layers of right triangles with legs a (along x) and
+b = t/n (through the thickness), and interpolate the exact displacements linearly on each triangle.
+1. Which strains does one triangle report, compared with the exact ones?
+2. Show that the energy is too large by the factor `1 + 2/n^2 + 3 (G/E) (a/t)^2`.
+3. Why can the finite element solution not be stiffer than that, and why is it a little softer?
+4. Why is a quadratic element exact here?
+5. Programs report the stress at a node as the average over the elements around it. Show that a node on the surface gets
+   `1 - 2/(3n)` of the exact stress, if the curvature k is right.
+6. Where GE's winner has its highest stress, the wall is 2.4 mm thick and the elements of SimJEB's mesh are 0.92 mm. OptiStruct lists
+   865 MPa there. If the wall only bends, which range do 2 and 5 give for the exact stress?
+
+**Hints.**
+- On the triangle (0, z0), (a, z0), (0, z0 + b), work out the three corner values first.
+- The layers sample z^2 like the trapezoidal rule.
+- Three triangles meet at a node on the surface. Two of them have their horizontal edge on it, the third one layer deeper.
+- For the range: once the wall is held at a curvature, once it carries a given moment.
+
+**Check yourself.** For square cells and G/E = 1/2 the formula gives 1.88, 1.22 and 1.05 for 2, 4
+and 8 layers. The error falls with 1/n^2. On a plate with a hole the package measured 1.53, 1.13
+and 1.034, the same 1/n^2. The nested meshes read 1,172 MPa at that spot of the winner.
+
+**Where.** `caldera/element.py`: `quadratic_stiffness`; `caldera/verify.py`: `WholePart`. Tests:
+`test_quadratic_tets_bend_exactly_and_linear_ones_do_not`, `test_a_thin_wall_in_bending`.
+
+## 7. A quadratic tet from the linear one
+
+**What it does.** The 30 x 30 stiffness of a quadratic tet is put together from the 3 x 3 blocks of the
+linear one that Phase 7 already computes. No new B matrix is needed.
+
+**Derive.** With the linear shape functions L_1..L_4, the quadratic ones are `L_a (2 L_a - 1)` at the
+corners and `4 L_i L_j` on the edges.
+1. Their gradients, as combinations of the four constant gradients of the linear tet.
+2. The stiffness block between nodes a and b as a sum over blocks of the linear stiffness.
+3. The factors in closed form.
+
+**Hints.**
+- The integral of `L_i L_j` over a tet is V/20 for i != j and V/10 for i = j. That of L_i is V/4.
+- Check: two corners a and b get 0.6 K_aa if they are the same, and -0.2 K_ab if not.
+
+**Where.** `caldera/element.py`: `quadratic_slopes`, `quadratic_table`, `quadratic_stiffness`. Test:
+`test_quadratic_stiffness_has_exactly_six_free_motions`.
+
+## 8. Multigrid on meshes that contain each other
+
+**What it does.** Splitting every tet into 8 makes 8 times the elements. A direct solver takes far more
+than 8 times as long on a solid lump. `NestedSolver` uses the coarser mesh, which is already solved,
+as the main step for the finer one.
+
+**Derive.**
+1. For a chain of n linear bar elements, the eigenvalues of `D^-1 K` (D = diagonal of K). Which errors does
+   a damped Jacobi step remove quickly, and which does it hardly touch?
+2. Let P give each new node the mean of its two ends. Show that `P^T K_fine P = K_coarse` exactly.
+3. Of all corrections `P d`, show that the one with `K_coarse d = P^T r` leaves the least energy in the error.
+4. The smoother needs the largest eigenvalue of `D^-1 K` (D = the 3 x 3 diagonal blocks). Show that it is never
+   more than the number of nodes of an element.
+5. One flat tet gave an eigenvalue of 3.33, and the smoother believed 2.75. By how much does a smoothing step
+   multiply that part of the error? What does conjugate gradients make of it?
+6. Twelve products `D^-1 K x` can be used in two ways: keep only the last vector, or keep all of them and take the best
+   combination (Lanczos). How much does each amplify the eigenvalue 3.33 over all those below 2.70?
+
+**Hints.**
+- For 1, try `u_j = sin(j theta)`.
+- For 2, no algebra is needed: a function that is linear on the big tet is also one on the 8 small ones.
+  What does that say about its energy?
+- For 4, look at one element, and at the squared length of a sum of n vectors.
+- For 6, "the best combination" is a polynomial. Which one stays below 1 on an interval and grows fastest outside?
+
+**Where.** `caldera/solver.py`: `NestedSolver`, for 4 to 6 `_widen` and `_largest_eigenvalue`. Tests:
+`test_nested_multigrid_matches_the_direct_solver`, `test_nested_multigrid_needs_no_more_steps_on_a_finer_mesh`,
+`test_one_flat_tet_does_not_derail_nested_multigrid`.
+
+## 9. How much energy a mesh misses
+
+**What it does.** The report says by how much the model of the whole part is too stiff. The true answer is
+not known, so it has to be estimated from the solution itself.
+
+**Derive.** For given loads and exact displacements u, let u_h be the finite element solution. Show that
+the compliance is too low by exactly the energy of the error: `C - C_h = a(u - u_h, u - u_h)`, where
+`a(v, w)` is the integral of `eps(v) . D eps(w)`. Then replace the unknown stress by the one
+averaged at the nodes, and integrate the difference over a tet in which it is linear.
+
+**Hint.** `a(u, v) = F . v` and `a(u_h, v) = F . v` for every v in the finite element space. Subtract.
+
+**Where.** `caldera/verify.py`: `WholePart._error_energy`. The idea is by Zienkiewicz and Zhu (1987).
+
+## 10. Closing a gap
+
+**What it does.** A gap that is too narrow to get powder out of, or a pinhole, is filled. Everything else
+stays as it is. With a signed distance field this takes two steps: grow the solid by r, then shrink
+it by r.
+
+**Derive.** Show that a point is filled exactly when no ball of radius r that covers it is free of solid. What
+happens to a slot of width 2.1 r, to one of width 1.9 r, and to an inside corner?
+
+**Hint.** After growing, the centre of a free ball lies outside the grown solid. How far from there does
+shrinking reach?
+
+**Where.** `caldera/surface.py`: `close_gaps`. Tests: `test_closing_fills_a_pinhole_and_leaves_everything_else_alone`,
+`test_closing_rounds_an_inside_corner_with_its_radius`.
+
+## 11. How thick is a wall?
+
+**What it does.** The thickness at a place is the diameter of the ball that touches both sides there. That works
+for flat walls, wedges and rods alike.
+
+**Derive.**
+1. A ball touches one surface at a (direction out of the material: n_a) and another at b (n_b). Show that its
+   radius is `r = |b - a| / |n_b - n_a|`. Check it for a flat wall and for a round rod.
+2. The ball touches a triangle at p and the plane of another triangle, which contains q. Show that
+   `r = (q - p) . n_q / (1 - n_p . n_q)`.
+
+**Hints.**
+- Write the centre of the ball twice, once from each side.
+- Why is the straight way through the material not good enough? Look at a point near a sharp edge.
+
+**Where.** `caldera/surface.py`: `find_walls` (on a grid, to repair walls); `caldera/part.py`: `thin_walls` (on the
+finished triangles, to check them). Tests: `test_a_thin_rod_becomes_a_rod_of_the_right_diameter`,
+`test_the_rounded_end_of_a_wall_is_as_thick_as_the_wall`.
+
+## 12. How wide is a gap?
+
+**What it does.** The width of a gap at a point is the diameter of the widest free ball that covers the point. It is not
+the distance between the two sides.
+
+**Derive.** Two round tips of radius R face each other at a distance g. Show that the widest free ball that covers
+the point in the middle has the diameter `g + g^2/(4R)`. What does that mean for blunt tips, and for sharp ones?
+
+**Hint.** Move the ball sideways, away from the middle. It gets larger, but it must still cover the point.
+
+**Where.** `caldera/part.py`: `room`. Test: `test_the_room_between_two_tips_is_wider_than_their_distance`.
+
+## 13. A normal at a node
+
+**What it does.** A node of a triangulated surface belongs to several flat triangles with different normals. `corner_normals`
+averages them with weights that give the exact normal on a sphere, however uneven the triangles are.
+
+**Derive.** Put the node at the origin and let v_1, v_2, ... be its neighbours, all on a sphere. Show that
+`sum (v_i x v_i+1) / (|v_i|^2 |v_i+1|^2)` points along the sphere's normal at the node.
+
+**Hints.**
+- Show first that `v . n = -|v|^2/(2R)` for every point v on the sphere.
+- Then look at the points `v/|v|^2`. In which surface do they all lie?
+
+**Where.** `caldera/curved.py`: `corner_normals`. The formula is by Max (1999).
+
+## 14. Curved triangles
+
+**What it does.** When triangles are split, the new nodes should lie on the real, curved surface. There may be no
+CAD file to ask, so the surface is rebuilt from the corners and their normals.
+
+**Derive.** An edge of length c runs between two points of a circle with radius R. (3 and 4 are about neighbouring patches.)
+1. The middle of the straight edge is about `c^2/(8R)` too deep.
+2. Make the edge a cubic curve whose control points are moved into the tangent planes at its two ends. Show that
+   it is still too deep, but only by the share `3/16 (c/R)^2` of that.
+3. Two patches with the same edge curve still meet in a kink unless they share their tangent planes along the whole edge. What does a kink
+   cost? Beside an inside corner of a solid whose angle is `pi + delta`, stress grows like `r^(lambda - 1)`, with
+   `sin((pi + delta) lambda) = -lambda sin(pi + delta)`. Show that for a small delta `1 - lambda` is about `2 delta/pi`. By how
+   much does a peak rise every time the elements are halved, if the kink is 2 degrees?
+4. Along an edge, let W(t) be its direction and A(t) a direction across it that depends on the two ends alone. Show that two patches that
+   leave the edge in the directions `lam W + mu A` have the same tangent plane there, whatever their lam(t) and mu(t) are.
+
+**Hint.** For 2, use the half angle `alpha` with `c = 2 R sin(alpha)`, find the height of the middle in closed form, and only
+then expand in alpha. The terms with alpha^2 cancel. For 3, set `lambda = 1 - eps` and keep only what is linear in eps and delta.
+
+**Where.** `caldera/curved.py`: `Curved`. Tests: `test_new_surface_nodes_land_on_the_curved_surface`,
+`test_neighbouring_patches_do_not_meet_in_a_kink`, `test_the_rim_of_a_round_bar_follows_the_circle`. The edges are those of Vlachos and
+others (2001), the inside is by Walton and Meek (1996).
+
+## 15. Learning from the finished part
+
+**What it does.** The optimizer reads stress on a coarse mesh. The verifier finds the true stress of the finished part. Their ratio
+at a place, r, becomes that place's `kappa` in the next round, and the optimizer keeps `kappa s` below the limit. But the design
+answers: material moves, a corner gets sharper, and r is not what it was.
+
+**Derive.** Look at one corner. Let `k = ln(kappa)` be the correction it had and `rho(k)` the logarithm of the ratio that is found afterwards.
+1. Which k is the right one? What happens in the first round if r does not depend on the design?
+2. Near the right value k\* let `rho(k) = k* + a (k - k*)`. By what factor does the error `k - k*` shrink per round if the new correction
+   is simply the ratio that was found?
+3. `learn` gives a corner that was corrected and still misses its shortfall twice: `kappa_new = r^2/kappa`. Find the factor for that, and
+   the range of a in which it is better.
+4. Why must this rule not be used for a = 0, and why does that case never reach it?
+5. A corner had r = 1.20 and got kappa = 1.20. In the next round r = 1.26. What is a, and which kappa does it ask for?
+
+**Hint.** Write every rule as `k_new = k + w (rho(k) - k)`. Only w differs.
+
+**Think about.** Corrections are never taken back. Imagine two layouts, each with one bad corner. What would the rounds do if a correction
+were dropped as soon as its corner is gone?
+
+**Where.** `caldera/pipeline.py`: `learn`, `next_try`. Tests: `test_a_corner_that_was_corrected_and_still_misses_gets_the_shortfall_twice`,
+`test_a_correction_is_remembered_and_never_shrinks`.
+
+## 16. Overhangs of a density field
+
+**What it does.** A printer has to support every underside that lies flatter than 45 degrees. On the finished part that is a sum over
+triangles (`hanging`). The optimizer has no triangles, only the filtered density phi, and its surface is the contour phi = 1/2. The area
+of the undersides is then an integral over the volume, which has a gradient like any other response.
+
+**Derive.**
+1. In one dimension phi(x) rises from 0 to 1 somewhere. Show that the integral of `H'(phi) |phi'| dx` is 1, no matter how phi rises. What
+   does that give for a flat layer in 3D?
+2. The coarea formula says: the integral of `f |grad phi|` over a volume is the integral over t of the integral of f over the contour
+   phi = t. Use it to say what the integral of `chi H'(phi) |grad phi|` over the volume really is.
+3. b is the build direction and `n = grad phi/|grad phi|`. Why is n.b the cosine of the angle between an underside and the plate, and
+   why does a top side never count?
+4. The gradient needs the derivative of `s(g) = |g| chi(c)` with `g = grad phi` and `c = g.b/|g|`. Derive it.
+5. Which share of a ball's surface needs support?
+
+**Hint.** For 1, substitute t = phi(x). For 4, check the result with Euler's rule: s(2g) = 2 s(g), so `g . ds/dg = s`.
+
+**Think about.** The optimizer could turn a flat underside into a row of teeth that point down. What would this integral say about it, and
+what would a printer say? `islands` counts such places. How would you find them if you raise a plane through the part?
+
+**Where.** `caldera/overhang.py`: `Undersides`, `hanging`, `islands`. Tests: `test_a_ball_of_density_has_the_cap_of_a_sphere`,
+`test_gradient_of_the_area`, `test_a_leg_that_ends_in_the_air_is_found`.
+
+## 17. More material, but where?
+
+**What it does.** When a finished part misses its stress limit by less than 10%, or when only two rounds are left, its layout is kept and it gets more material (`stronger`). A missed limit
+on stiffness belongs to the whole part, so all its members get thicker. Stress is too high at single places, and only they get more (`repair`): a larger radius in a hollow, a thicker
+wall elsewhere.
+
+**Derive.**
+1. How does the stress of a bar in tension change with its cross-section A? Now take a beam in bending whose cross-section grows but keeps its shape.
+   Show that its stress goes with A^(-3/2).
+2. A wall can only grow in thickness. Which exponent does bending give then?
+3. The whole part grows by moving its surface outward by the same distance d. Show that its volume V grows by about S d (S: the area of its surface),
+   and that a wall thinner than 2V/S gains more than the average.
+4. Inglis (1913): next to an elliptical hole with the half-length a across the pull and the radius r at its ends, the stress is `K = 1 + 2 sqrt(a/r)` times as high as far
+   away. What does that give for a round hole? How much does the peak fall if only r grows by half, for a = r and for a much larger than r?
+5. Near one value of r, K goes with a power of r. Show that the exponent is `-sqrt(a/r)/K`. On the engine mount I measured exponents from -0.2 to -0.4. How deep are such
+   notches, compared with their radius?
+6. The code makes a radius need^5 times as large, where need is how many times too high the stress is. Which exponent does that assume? Is it a careful choice?
+7. The radius has to be read from triangles first. A parabola `w = u^2/(2R)` is only right near the bottom of a circular hollow. Show that `w = s^2/(2R)` holds on the whole circle, if s is
+   the straight distance from the bottom and not its projection u.
+8. An inside corner of 90 degrees gets a fillet of radius R. How much material is that per mm of its length? What do 300 mm of such corners cost in aluminium when R goes from 2.5 to 4 mm?
+9. A hollow is filled by rolling a ball over the surface from outside: whatever the ball cannot reach becomes material. A small hole of radius a in a thin web of thickness t is to be closed that way. How deep does a
+   ball of radius R reach into it? Which is the smallest ball that closes a hole of 2.7 mm in a web of 1.3 mm, and how thick is the plug with a ball of twice the hole's width?
+
+**Hint.** For 1, use `sigma = M c/I`. If every length of a cross-section grows by a factor q, how do A, c and I grow? For 7, write down the circle that touches the line w = 0 at the origin.
+
+**Think about.** In the engine mount 3% more material in the whole part lowered the peak by 8% and 6% by 16%, but in another try 3.5% lowered it by only 4.5%. Which exponents
+are these? What do they say about how well a verified peak can be repeated?
+In the hottest corner of the upright, 4 instead of 2.5 mm lowered the stress from 134 to 114 MPa. How deep is the notch it acts like (4)? And why did the peak of the whole part
+only fall to 124 MPa?
+The worst place of a later upright had a radius of 9.4 mm in a wall of 3.6 mm. Why would a larger radius do nothing there?
+
+**Where.** `caldera/pipeline.py`: `correct`, `stronger`, `repair`. `caldera/part.py`: `hollows` reads the radius. `caldera/surface.py`: `reinforce` fills and thickens, and both fade out with
+the distance, because a step would be the next notch. Tests: `test_a_hot_hollow_gets_rounder_and_a_hot_wall_thicker`, `test_the_radius_of_a_hollow_is_measured`,
+`test_only_the_hollow_at_a_hot_place_gets_rounder`, `test_a_window_in_a_thin_web_is_really_closed`.
+
+## 18. Ball joints
+
+**What it does.** A rigid support sets single DOFs to zero: you strike out their rows and columns of K. A ball joint lets its surface turn and holds only the
+average displacement. That is one equation `c . u = 0` per held direction, and it ties hundreds of DOFs together. The rows c are collected in C.
+
+**Derive.**
+1. Minimise the energy `u.K u/2 - u.F` under the condition `C u = 0`, with one Lagrange multiplier per row, f. Which two equations come out, and what are
+   the multipliers in the real part?
+2. Take away the joints, and nothing holds the part. K is then singular. Which displacements does it map to zero, and which right-hand sides can
+   `K u = F + C^T f` have at all?
+3. The code holds r single DOFs for a moment, just enough to stop the part (`hang`). Show that they carry no force once loads and joint forces are in balance,
+   whichever ones were picked.
+4. x is the solution for the loads and Z the one for a unit force in every joint, both with the temporary DOFs held. R contains the rigid motions.
+   Show that `u = x + Z f + R a` solves everything, and find the small system for f and a. How many equations has it for the upright?
+5. The upright is held by six forces: three in the lower joint, two in the upper one, one in the steering link. Why do they not depend on the design?
+   What changes with a seventh?
+6. The adjoint method needs the same solve with another right-hand side. Why is that allowed here? Show that `F2 . u1 = F1 . u2`.
+
+**Hint.** For 3, multiply `K u = F + C^T f + P p` by a rigid motion. p are the forces in the temporary supports, P puts them on their DOFs.
+
+**Think about.** The first upright held its three joints rigidly, and every load acted on the steering axis. After 16 minutes the optimizer had cut off the
+steering link. Which two things were wrong with the model? Which of them could you have found with a pencil?
+
+**Where.** `caldera/solver.py`: `settle`, `OnJoints`. `caldera/loads.py`: `hang`, `free_motions`. Tests: `test_the_solution_fits_the_full_system_of_equations`,
+`test_joint_forces_follow_from_statics_whatever_the_design`, `test_a_joint_that_carries_nothing_is_pointed_out`.
+
+## 19. A sharper projection without a jump
+
+**What it does.** The projection gets sharper in steps: beta = 1, 2, 4, 8. The phases kept the design variable rho when beta doubled. But the same rho
+then stands for less material wherever it is below 1/2. The coarse design of the upright lost 30% of its mass in one step, and its peak stress rose to 16 times
+the limit. `optimize` now keeps what rho *stands for*: it takes the rho that gives the same density with the new beta.
+
+**Derive.**
+1. The inverse of the tanh projection: rho_t as a function of rho_b.
+2. rho = 0.35 everywhere, and beta goes from 4 to 8. By how much does the density drop, and by how much the stiffness (penalty 3)? Which rho would have kept both?
+3. The projection acts on the filtered density, but the code corrects the design variable. Where is that exact? What happens at the surface of a member,
+   where rho jumps from 0 to 1? Does the surface move?
+
+**Hint.** For 3: which value is the same for every beta when eta = 1/2?
+
+**Where.** `caldera/filters.py`: `Projection.inverse`. `caldera/optimize.py`: `optimize`. Tests: `test_inverse_undoes_the_projection`,
+`test_a_sharper_projection_does_not_throw_the_design`.
+
+## 20. One needle, 48,000 elements
+
+**What it does.** Before TetGen fills the finished surface, `merge_close` and `without_flat` take out triangles that are far narrower than the others. One such triangle, 0.5 mm long and
+0.000015 mm wide, once got 48,000 elements in a part that needs 20,000. And because the typical element size of a mesh was its median, it fell from 1 mm to 0.0001 mm.
+
+**Derive.**
+1. Two long sides of a triangle meet at a small angle theta. At the distance s from that corner the triangle is `theta s` wide. An element next to it has to be about as small as
+   that width, or it gets a bad shape. How many elements lie along the triangle, from s0 to its full length L? Put in the numbers above.
+2. A mesh of N elements of 1 mm gets M more of 0.0001 mm. For which M does the median element jump to the small size? By how much does the size change below which a quarter of the
+   *volume* lies?
+3. Two corners may be merged if they have exactly two neighbours in common. Draw a thin three-sided tube, merge two corners across it, and see what goes wrong when there are three.
+
+**Hint.** For 1: a stretch ds holds ds/(theta s) elements.
+
+**Where.** `caldera/part.py`: `merge_close`, `without_flat`, `even_and_fill`. `caldera/mesh.py`: `typical_size`. Tests: `test_a_tiny_jog_in_a_sharp_edge_disappears`,
+`test_merging_never_folds_the_surface`, `test_a_triangle_without_height_is_taken_out`.
+
+## 21. Which places may be left out?
+
+**What it does.** The verifier solves the whole part once and then looks at single places with finer meshes. It cannot do that everywhere, so it leaves out the places whose stress is too low
+to hold the peak. For that it has to guess how much finer meshes would add there. The first rule took the largest rise at the places tried so far, and it was wrong: the hottest places
+of a finished part are easy ones. In the engine mount they rose by 11% at most, so the search ended after 9 places. One that was left out would have risen from 238 to 279 MPa, past the peak of 274.
+
+**Derive.**
+1. Of 329 places in three finished parts, 6 rose by more than 25%. A search leaves out 30 places that would beat the peak with such a rise. How likely is it that none of them does?
+2. The peak has 92% of the limit. Which readings may be left out if the stress can be 1.11 times the reading? And with 1.4 times?
+3. A round cavity in a pulled bar has about twice the stress of the bar beside it, however small it is. The elements of the whole part are larger than the cavity and hardly see it. Up to which peak
+   elsewhere does a rule with 1.4 find it? Which other information would you use, so that no factor is needed?
+
+**Hint.** For 1: multiply the chances. For 3: the package knows the smallest radius that it gave to the surface itself (`min_gap`), but not that of a part from somewhere else.
+
+**Where.** `caldera/verify.py`: `verify`, `RISE`. Test: `test_a_place_that_the_whole_part_reads_far_too_low_is_found`.

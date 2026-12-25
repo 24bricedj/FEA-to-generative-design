@@ -25,3 +25,10 @@ desktop.ini
 
 # SimJEB / GE data (licensed; not redistributed)
 phase8-ge-benchmark/data/
+
+# results written by the caldera package
+results/
+*.egg-info/
+
+# the demo parts are ours, so their CAD can be shared
+!examples/*.step

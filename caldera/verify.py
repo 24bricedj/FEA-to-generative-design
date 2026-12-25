@@ -1,0 +1,555 @@
+"""
+A peak stress that can be trusted.
+
+One mesh reads the peak low: up to 30% at 1 mm on the GE bracket. Meshing the part again
+at another size does not help, because a new element layout alone moves the peak by 5%. So,
+as in Phase 8's submodel_converge.py:
+
+  1. Solve the whole part once, with elements of size s.
+  2. Around a hot place, cut out a ball of radius 4.5 s and hold its cut surface at the
+     displacements of step 1. Displacements converge faster than stress, so they are good
+     enough when the stress is not.
+  3. Split every tet in the ball into 8, twice. Each mesh contains the one before, so the
+     element size is the only thing that changes.
+  4. From the stress at h, h/2 and h/4 follow the rate of convergence, the value for h -> 0,
+     and a band that covers the uncertainty (judge; Phase 10's summarize_verification.py).
+
+What is new compared with Phases 8 and 10:
+
+  * Step 1 uses quadratic tets. "Good enough" is not true for linear ones where a thin wall
+    bends: with two layers through the thickness they are 50% too stiff, so the ball is
+    pulled too gently, and the stress settles neatly on 180 MPa where 286 is right. Nothing in the
+    ball itself can show that. (tests/test_verify.py has this case.)
+  * New nodes on a curved surface are moved onto it by curved patches (Curved). That works
+    for any surface, also for one that only exists as an STL file.
+  * Where the steps grow instead of shrink, the band means nothing, and where it is wide, the limit
+    may lie inside it. Those places get a fourth mesh in a smaller ball, and if need be a
+    fifth (look_closer). If the stress still speeds up, the result is called unbounded.
+  * The hottest place on the whole part need not hold the highest stress. Every place is
+    checked that could exceed the verified peak if finer meshes added as much there as at the
+    worst place so far. The places tried first may all be easy ones, though. So in a part that
+    meets its limit, every place is checked that could exceed the peak with RISE times its reading.
+"""
+from dataclasses import dataclass, field
+
+import numpy as np
+from scipy.spatial import cKDTree
+
+from .curved import Curved, inside_corners, split_faces
+from .element import add_midpoints, fix_orientation, iso_D_3d, mises, precompute_3d_fast, quadratic_corner_stress, signed_volumes
+from .loads import free_motions, hang
+from .mesh import boundary_faces, typical_size
+from .model import average_displacement, may_read, near, supports_and_loads
+from .overhang import hanging
+from .problem import ProblemError
+from .regions import Region
+from .solver import NestedSolver, free_memory_gb, have_pardiso, make_solver, settle
+
+RADIUS, GAP, APART = 4.5, 1.0, 4.5      # in elements: ball, zone next to the cut that is not read, spacing
+GB_PER_MILLION = 12                     # memory the whole part takes, measured with 0.2 to 1 million tets
+CLOSER = 2.5, 1.6                       # smaller balls, for the places that need a fourth and a fifth mesh
+FS, P_MIN, P_MAX = 1.25, 0.5, 1.0       # Roache's safety factor; the range the rate is clipped to
+RISE = 1.4                              # how many times its reading on the whole part the stress of an unchecked place may have
+
+
+# ------------------------------------------------------------------ from levels to a number
+def judge(levels):
+    """Peak stress on each mesh -> finest value, extrapolated value and upper bound.
+
+    With three meshes or more, from the last three:
+
+        2^p = (s1 - s0) / (s2 - s1),    estimate = s2 + (s2 - s1)/(2^p - 1),
+        upper = s2 + 1.25 |s2 - s1|/(2^p - 1)        (grid convergence index, Roache 1994)
+
+    with p clipped to [0.5, 1]. Below 0.5 the formula blows small changes up. Above 1 lies what
+    only quadratic tets can do, and only away from sharp corners, so nothing is claimed for
+    it and the band errs on the wide side. This is Phase 10's rule, unchanged.
+
+    With two meshes the rate is unknown. The slowest one (0.5) plus 20% of the stress gives a
+    bound that is only good for ruling a place out. The 20% come from experience: at 51 places
+    of a finished GE bracket the third mesh went past the bound 7 times without them (by up to
+    5%), and never with them.
+
+    `growing`: the last step is the largest of all, and more than half a percent. A peak
+    that settles does not do that; at a sharp inside corner it goes on forever."""
+    d = np.diff(levels)
+    last = float(levels[-1])
+    if len(levels) == 2:
+        k = 1/(2**P_MIN - 1)
+        return dict(finest=last, estimate=last, upper=float(1.2*last + FS*abs(d[0])*k), rate=np.nan, growing=False)
+    rate = float(np.log2(d[-2]/d[-1])) if d[-2]*d[-1] > 0 else np.nan
+    p = P_MIN if not np.isfinite(rate) else float(np.clip(rate, P_MIN, P_MAX))
+    k = 1/(2**p - 1)
+    return dict(finest=last, estimate=float(max(last, last + d[-1]*k)), upper=float(last + FS*abs(d[-1])*k),
+                rate=rate, growing=bool(d[-1] > max(d[:-1].max(), 0.005*abs(last))))
+
+
+def unclear(v, share, limit):
+    """Does this place need another mesh for a clear answer? It does if the finest reading is below the limit and its
+    bound above it, and if the two are more than 5% apart at a place that matters. `share` turns stress into stress
+    against `limit`. A place with only two meshes is not meant: it has been ruled out, or gets its third."""
+    finest, upper = share*v["finest"], share*v["upper"]
+    return len(v["levels"]) > 2 and (finest <= limit < upper or upper > max(1.05*finest, 0.9*limit))
+
+
+# -------------------------------------------------------------------- nested refinement
+def children(X, T10):
+    """The 8 linear tets inside every quadratic one: one at each corner, and 4 in the
+    octahedron that is left in the middle, around the shortest of its 3 diagonals."""
+    v0, v1, v2, v3, m01, m02, m03, m12, m13, m23 = T10.T
+    corners = [np.c_[v0, m01, m02, m03], np.c_[m01, v1, m12, m13], np.c_[m02, m12, v2, m23], np.c_[m03, m13, m23, v3]]
+    ways = [(m01, m23, (m02, m03, m13, m12)), (m02, m13, (m01, m03, m23, m12)), (m03, m12, (m01, m02, m23, m13))]
+    shortest = np.argmin([np.linalg.norm(X[a] - X[b], axis=1) for a, b, _ in ways], axis=0)
+    middle = [np.c_[a, b, ring[j], ring[(j + 1) % 4]][shortest == k] for k, (a, b, ring) in enumerate(ways) for j in range(4)]
+    return fix_orientation(X, np.vstack(corners + middle))
+
+
+def onto(X, T, nodes, target, least=0.2):
+    """Move nodes to their places on the curved surface, or as far as the tets allow.
+
+    Under a hollow surface they move into the part, and could go right through a tet that is
+    flatter than their way is long. Where a tet would lose more than 80% of its volume, its
+    nodes go only half the way, or a quarter, and so on."""
+    way, share = np.zeros_like(X), np.ones(len(X))
+    way[nodes] = target - X[nodes]
+    T = T[(way[T] != 0).any(axis=(1, 2))]
+    before = signed_volumes(X, T)
+    while True:
+        new = X + share[:, None]*way
+        bad = signed_volumes(new, T) < least*before
+        if not bad.any():
+            return new
+        share[T[bad]] *= 0.5
+
+
+def split(X, T, faces):
+    """Every tet into 8 at the midpoints of its edges, every face into 4. Returns the nodes
+    (old ones first), tets, faces and, for each new node, the two old nodes it lies between."""
+    P, T10, ends = add_midpoints(X, T)
+    return P, children(P, T10), split_faces(faces, ends, len(X)), ends
+
+
+# --------------------------------------------------------------------------- the results
+@dataclass
+class Check:
+    """One place in one load case."""
+    x: list                       # where the stress peaks on the finest mesh
+    why: str
+    case: str
+    zone: str                     # name of a joint region with its own limit, or ""
+    limit: float                  # MPa, or None
+    levels: list                  # peak von Mises stress on each mesh
+    h: float                      # mm, elements of the finest mesh
+    finest: float
+    estimate: float
+    upper: float
+    rate: float
+    growing: bool
+
+
+@dataclass
+class Verification:
+    """What the finished part really does under its loads, and how that compares with the limits."""
+    peak: float                   # MPa: the largest upper bound
+    finest: float                 # the largest stress computed on any mesh
+    estimate: float               # the largest extrapolated value
+    whole: float                  # what the whole-part model alone says
+    bounded: bool                 # False: somewhere the stress keeps growing with refinement
+    checks: list                  # [Check], worst first
+    limits: list                  # [(name, value, limit, met)]
+    compliance: dict              # load case -> N mm
+    displacement: list            # one per displacement limit: {case: mm}
+    stiffness_error: float        # estimated share by which the whole-part model is too stiff
+    linear_error: float           # the same for linear tets on the same mesh
+    size: float                   # mm, elements of the whole-part mesh
+    stress: dict                  # load case -> von Mises stress at the nodes of the whole-part model
+    allowed: np.ndarray           # the stress limit at each of these nodes, nan where stress is not read
+    U: np.ndarray                 # displacements of the mesh nodes (nodes, 3, cases)
+    places: int = 0               # how many places were studied
+    rise: float = 1.0             # largest upper bound at one of them, over what the whole part reads there
+    needed: float = np.inf        # what that would have to be at the hottest of all other places to exceed the peak
+    rising: dict = field(default_factory=dict)       # name of a stress limit -> MPa on the finest mesh, if the stress there has no bound
+    forces: dict = field(default_factory=dict)       # ball joint -> {load case: [x, y, z] in N, what the joint pushes the part with}
+    notes: list = field(default_factory=list)
+
+
+# ------------------------------------------------------------------------ the whole part
+class WholePart:
+    """The finished part, solved once with quadratic tets."""
+
+    def __init__(self, problem, X, T, regions, exclude, size=None):
+        self.problem, self.regions, self.exclude, self.cases = problem, regions, exclude, list(problem.load_cases)
+        m, supports = problem.material, {s.region for s in problem.supports}
+        self.named = sorted(supports | {l.region for ls in problem.load_cases.values() for l in ls})
+        for name in self.named:
+            if len(regions[name].faces) == 0:
+                raise ProblemError(f"nothing is left of region {name!r} on this part, but it is needed as a "
+                                   + ("support" if name in supports else "load surface"))
+        need, free = GB_PER_MILLION*len(T)/1e6, free_memory_gb()
+        if need > free:                                                    # it would run for hours, and nothing else would
+            raise ProblemError(f"the finished part has {len(T)} elements. To check its stress takes about {need:.2g} GB of memory, and only "
+                               f"{free:.2g} GB are free. Close other programs and give the same command again (it goes on where it stopped), or "
+                               "set a larger settings.part_mesh_size. Without it, elements of the finished part are half as long as mesh_size")
+        KE, self.V, edof, T = precompute_3d_fast(X, T, m.E, m.nu)
+        self.X, self.T, self.centre, n = X, T, X[T].mean(axis=1), len(X)
+        self.size = size or typical_size(self.V)
+        X2, T2, self.ends = add_midpoints(X, T)
+        on2 = {}
+        for k, r in regions.items():
+            f = split_faces(r.faces, self.ends, n)
+            on2[k] = Region(k, f[3*len(r.faces):], np.unique(f), r.patch)                # all nodes, but only the middle quarters
+        fixed, means, F = supports_and_loads(X2, on2, problem, area=4.0)
+        loose = free_motions(X2, fixed, means)
+        if loose:
+            raise ProblemError(f"the finished part is not held, it can still move: {', '.join(loose)}. "
+                               "Too little of the support surfaces is left on it")
+        cases, balls = F.shape[1], [s for s in problem.supports if s.joint == "ball"]
+        self.forces = {s.region: {c: [0.0]*3 for c in self.cases} for s in balls}
+        if balls:                                                          # see solver.settle
+            R, pins = hang(X2, fixed, np.concatenate([regions[s.region].nodes for s in balls]))
+            fixed, F = np.union1d(fixed, pins), np.column_stack([F, means.T])
+        if have_pardiso():
+            linear = NestedSolver(KE, T, 3*n, fixed[fixed < 3*n])
+        else:
+            linear = make_solver(KE, edof, 3*n, fixed[fixed < 3*n], X, "multigrid")
+            linear.factor(np.ones(len(T)))
+        solver = NestedSolver(KE, T2, 3*len(X2), fixed, linear, self.ends)
+        del KE
+        F1 = solver.carry(solver.down, F)                                  # the same loads on the linear mesh
+        U1 = linear.solve(F1)
+        U = solver.solve(F, solver.carry(solver.up, U1))
+        del solver, linear
+        if balls:
+            U1, _ = settle(F1[:, :cases], U1[:, :cases], F1[:, cases:], U1[:, cases:], R[:3*n])
+            U, forces = settle(F[:, :cases], U[:, :cases], F[:, cases:], U[:, cases:], R)
+            for (name, k), row in zip([(s.region, k) for s in balls for k in s.axes], forces):
+                for c, f in zip(self.cases, row):
+                    self.forces[name][c][k] += float(f)
+            F1, F = F1[:, :cases], F[:, :cases]
+        C1, C = np.einsum("ij,ij->j", F1, U1), np.einsum("ij,ij->j", F, U)
+        self.compliance = dict(zip(self.cases, C.tolist()))
+        self.linear_error = float((1 - C1/C).max())
+        self.U2 = U.reshape(-1, 3, len(self.cases))                        # all nodes, midpoints last
+        self.U = self.U2[:n]
+
+        around = np.bincount(T.ravel(), np.repeat(self.V, 4), n)
+        average = lambda q: np.bincount(T.ravel(), (self.V[:, None]*q).ravel(), n)/np.maximum(around, 1e-30)
+        self.stress, self.stiffness_error = np.zeros((n, len(self.cases))), 0.0
+        for c in range(len(self.cases)):
+            s = quadratic_corner_stress(X, T, T2, U[:, c], m.E, m.nu)
+            self.stress[:, c] = average(mises(s))
+            self.stiffness_error = max(self.stiffness_error, self._error_energy(s, average)/C[c])
+
+        self.faces, _ = boundary_faces(T)
+        self.curved = Curved(X, self.faces)
+        self.codes = self._code(self.faces)
+        self.order = np.argsort(self.codes)
+        self.held = np.zeros(n, bool)
+        self.held[np.concatenate([regions[k].nodes for k in self.named])] = True
+
+    def _error_energy(self, s, average):
+        """How much strain energy this mesh misses (Zienkiewicz and Zhu, 1987).
+
+        The stress jumps from element to element, and averaged at the nodes it is closer to the
+        truth. The energy of the difference estimates the error, and the compliance is too low
+        by exactly the energy of the error. s: (ne, 4 corners, 6)."""
+        m = self.problem.material
+        C = np.linalg.inv(iso_D_3d(m.E, m.nu))
+        mass = (np.ones((4, 4)) + np.eye(4))/20                            # integrals of L_i L_j over a tet of volume 1
+        d = np.stack([average(s[..., k])[self.T] for k in range(6)], axis=2) - s
+        return float(np.einsum("e,eik,eik->", self.V, np.einsum("ij,ejk->eik", mass, d), d @ C))
+
+    def _code(self, faces):
+        n = len(self.X)
+        return np.sort(faces, axis=1) @ np.array([n*n, n, 1])
+
+    def zones(self, X):
+        """For each point: may stress be read there, and which joint does it belong to (-1: none)?"""
+        ok = may_read(self.problem, self.regions, X, self.exclude, self.size)
+        joint = np.full(len(X), -1)
+        for j, rule in enumerate(self.problem.stress.joints):
+            joint[near(self.regions[rule.region], X, rule.within)] = j
+        return ok, joint
+
+    def limit_at(self, joint):
+        limit, rules = self.problem.constraints.max_stress, self.problem.stress.joints
+        return rules[joint].max_stress if joint >= 0 else limit
+
+
+# ------------------------------------------------------------------------------ one place
+class Ball:
+    """A ball cut out of the part, with its cut surface held at the displacements of the
+    whole part, on finer and finer meshes that contain each other.
+
+    The first level is the whole part's own solution. Each further one splits every tet into
+    8 and solves again with quadratic tets. Multigrid goes down through the linear tets of
+    all meshes so far."""
+
+    def __init__(self, part, P, radius):
+        self.part = part
+        ids, t = np.unique(part.T[np.linalg.norm(part.centre - P, axis=1) < radius*part.size], return_inverse=True)
+        self.X, self.T, m = part.X[ids], t.reshape(-1, 4), part.problem.material
+        self.faces, _ = boundary_faces(self.T)
+        # which of its faces belong to the part's own surface, and which one is it there?
+        glob = ids[self.faces]
+        codes = part._code(glob)
+        at = part.order[np.minimum(np.searchsorted(part.codes, codes, sorter=part.order), len(part.codes) - 1)]
+        self.skin, self.patch = part.codes[at] == codes, at
+        same = part.faces[at][:, None, :] == glob[:, :, None]                    # the corners may be listed in another order
+        self.turn = np.where(self.skin, same[:, 0].argmax(axis=1), 0)
+        # Displacements are given on the cut and on supports and load surfaces. The six nodes of
+        # those faces in the whole part's mesh define them everywhere on the face.
+        self.given = ~self.skin | part.held[glob].all(axis=1)
+        middle = split_faces(glob, part.ends, len(part.X))[-len(glob):]          # midpoints of ab, bc, ca
+        self.six = part.U2[np.hstack([glob, middle])]
+        self.first = np.arange(len(self.faces))                                  # each face's ancestor among them
+        self.w = np.tile(np.eye(3), (len(self.faces), 1, 1))                     # its corners in barycentric coordinates there
+        self.known = part.held[ids].copy()
+        self.known[self.faces[~self.skin]] = True
+        self.U = part.U[ids]
+        KE, *_ = precompute_3d_fast(self.X, self.T, m.E, m.nu)
+        self.solver = NestedSolver(KE, self.T, 3*len(self.X), self._fixed())
+        self.peaks = []
+        self._read(part.stress[ids])
+        self._midpoints()
+
+    def _fixed(self):
+        return (3*np.where(self.known)[0][:, None] + np.arange(3)).ravel()
+
+    def _midpoints(self):
+        """Add the midpoints of all edges, with the displacements that are given there."""
+        n = len(self.X)
+        self.X, self.T10, self.ends = add_midpoints(self.X, self.T)
+        self.faces, self.first = split_faces(self.faces, self.ends, n), np.tile(self.first, 4)
+        w, mid = self.w, 0.5*(self.w + self.w[:, [1, 2, 0]])                     # midpoints of ab, bc, ca
+        self.w = np.concatenate([np.stack(q, axis=1) for q in ((w[:, 0], mid[:, 0], mid[:, 2]), (w[:, 1], mid[:, 1], mid[:, 0]),
+                                                               (w[:, 2], mid[:, 2], mid[:, 1]), (mid[:, 0], mid[:, 1], mid[:, 2]))])
+        new = self.faces >= n
+        self.new = self.faces[new], np.broadcast_to(self.first[:, None], self.faces.shape)[new], self.w[new]
+        node, f, w = self.new
+        g = self.given[f]
+        self.known = np.r_[self.known, np.zeros(len(self.ends), bool)]
+        self.known[node[g]] = True
+        a, b, c = w[g].T
+        shape = np.stack([a*(2*a - 1), b*(2*b - 1), c*(2*c - 1), 4*a*b, 4*b*c, 4*c*a], axis=1)
+        self.U = np.vstack([self.U, 0.5*(self.U[self.ends[:, 0]] + self.U[self.ends[:, 1]])])
+        self.U[node[g]] = np.einsum("ns,nsdc->ndc", shape, self.six[f[g]])
+
+    def refine(self):
+        """Split every tet into 8, put new surface nodes on the curved surface, solve again."""
+        m, nc = self.part.problem.material, self.U.shape[2]
+        node, f, w = self.new
+        s = self.skin[f]
+        turned = np.take_along_axis(w[s], (np.arange(3) - self.turn[f[s], None]) % 3, axis=1)
+        self.T = children(self.X, self.T10)
+        self.X = onto(self.X, self.T, node[s], self.part.curved(self.patch[f[s]], turned))
+        KE, V, _, self.T = precompute_3d_fast(self.X, self.T, m.E, m.nu)
+        self.solver = NestedSolver(KE, self.T, 3*len(self.X), self._fixed(), self.solver, self.ends)
+        X, n = self.X, len(self.X)
+        self._midpoints()
+        lift = np.where(self.known[:, None, None], self.U, 0.0).reshape(-1, nc)
+        quadratic = NestedSolver(KE, self.T10, len(lift), self._fixed(), self.solver, self.ends)
+        U = lift + quadratic.solve(-quadratic.force(lift), self.U.reshape(-1, nc))           # K u = 0, with some of u given
+        self.U = U.reshape(-1, 3, nc)
+        around = np.bincount(self.T.ravel(), np.repeat(V, 4), n)
+        vm = [mises(quadratic_corner_stress(X, self.T, self.T10, U[:, c], m.E, m.nu)) for c in range(nc)]
+        self._read(np.stack([np.bincount(self.T.ravel(), (V[:, None]*q).ravel(), n)/np.maximum(around, 1e-30) for q in vm], axis=1))
+
+    def _read(self, stress):
+        """The peak in every load case and zone. stress: (corner nodes, cases)."""
+        part, X = self.part, self.X[:len(stress)]
+        nz = 1 + len(part.problem.stress.joints)
+        ok, joint = part.zones(X)
+        cut = np.unique(self.faces[~self.skin[self.first]])
+        cut = cut[cut < len(X)]
+        if len(cut):
+            ok &= cKDTree(X[cut]).query(X, workers=-1)[0] > GAP*part.size
+        peaks, self.where = np.full((stress.shape[1], nz), np.nan), np.zeros((stress.shape[1], nz, 3))
+        for z in range(nz):
+            q = np.where(ok & (joint == z - 1))[0]
+            if len(q):
+                peaks[:, z], self.where[:, z] = stress[q].max(axis=0), X[q[stress[q].argmax(axis=0)]]
+        self.peaks.append(peaks)
+
+    def verdicts(self):
+        """{(case, zone): judge of its peaks} for all that are read on every mesh."""
+        P = np.array(self.peaks)
+        return {(c, z): dict(judge(P[:, c, z]), levels=P[:, c, z].tolist(), x=self.where[c, z].tolist(), h=self.part.size/2**(len(P) - 1))
+                for c in range(P.shape[1]) for z in range(P.shape[2]) if np.isfinite(P[:, c, z]).all()}
+
+
+def look_closer(part, found, doubtful):
+    """Give every place where `doubtful(key, verdict)` holds a fourth mesh, and if that is not enough a fifth.
+
+    Each finer mesh has 8 times as many tets, so its ball has to be smaller, and the cut comes closer to the
+    peak. That lowers all its readings a little, but hardly changes the step from one mesh to the next. So a
+    smaller ball only adds its last step to what the larger one has read."""
+    for radius in CLOSER:
+        balls = []
+        for key in [k for k, v in found.items() if doubtful(k, v)]:
+            old, x = found[key]["levels"], np.array(found[key]["x"])
+            if radius == CLOSER[-1] and _sharp_inside_corner(part, x):
+                continue                                                         # the exact stress is infinite there
+            ball = next((b for at, n, b in balls if n == len(old) and np.linalg.norm(at - x) < 0.3*part.size), None)
+            if ball is None:                                                     # often several load cases peak at one place
+                ball = Ball(part, x, radius)
+                for _ in old:
+                    ball.refine()
+                balls.append((x, len(old), ball))
+            step = ball.peaks[-1][key] - ball.peaks[-2][key]
+            if np.isfinite(step):
+                levels = old + [float(old[-1] + step)]
+                found[key] = dict(judge(levels), levels=levels, x=ball.where[key].tolist(), h=part.size/2**(len(levels) - 1))
+
+
+# --------------------------------------------------------------------------- everything
+def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=150, log=print):
+    """Verified stress, stiffness and limits of a finished part.
+
+    Parameters
+    ----------
+    X, T : nodes and tets of the part (part.make_part, or an STL filled by geometry.fill_surface)
+    regions : dict
+        The named surfaces on this mesh.
+    exclude : float
+        mm around supports and loads where stress is not read. Use the optimizer's value:
+        this is not a knob for getting a nicer number.
+    per_case : int
+        Hot places to start with, per load case. More are added until none is left that
+        could matter, or `most` places have been checked.
+    """
+    part, notes = WholePart(problem, X, T, regions, exclude, size), []
+    X, s, cases, joints = part.X, part.size, part.cases, problem.stress.joints
+    log(f"whole part: {len(T)} quadratic tets of {s:.2g} mm, about {100*part.stiffness_error:.1f}% too stiff "
+        f"(linear ones: {100*part.linear_error:.0f}%)")
+    ok, joint = part.zones(X)
+    if not ok.any():
+        raise ProblemError(f"stress.exclude = {exclude:g} mm covers the whole part, so stress can be read nowhere")
+    limit, share = problem.constraints.max_stress, 1 + part.stiffness_error
+    top = limit or 1.0
+    relative = [1.0] + [top/j.max_stress for j in joints]                    # stress in a joint counts more: its limit is lower
+    hot = np.where(ok, 1.0, 0.0)[:, None]*part.stress*np.array(relative)[joint + 1][:, None]
+    checks, done, covered = [], [], np.zeros(len(X), bool)
+    peak, factor = 0.0, 1.0                                                  # verified so far; largest correction seen
+
+    def worst(verdicts):
+        return max([share*v["upper"]*relative[z] for (_, z), v in verdicts.items()], default=0.0)
+
+    def study(node, why):
+        """Finer and finer meshes around one node of the whole part, until its peak is settled or ruled out."""
+        nonlocal peak, factor
+        P = X[node]
+        ball = Ball(part, P, RADIUS)
+        ball.refine()
+        # Two meshes can only rule a place out: as the peak, and as one that misses its limit
+        if worst(ball.verdicts()) > min(peak, limit or peak) or _sharp_inside_corner(part, P):
+            ball.refine()
+        found = ball.verdicts()
+
+        def doubtful(key, v):
+            """Is the stress still speeding up, or its bound too vague this close to the limit?"""
+            r = share*relative[key[1]]
+            return (v["growing"] and r*v["upper"] > 0.6*max(peak, worst(found))
+                    or unclear(v, r, limit or peak))
+
+        look_closer(part, found, doubtful)
+        for (c, z), v in found.items():
+            v["upper"] *= share
+            checks.append(Check(why=why, case=cases[c], zone=joints[z - 1].region if z else "", limit=part.limit_at(z - 1), **v))
+        best, inside = max([v["upper"]*relative[z] for (_, z), v in found.items()], default=0.0), np.linalg.norm(X - P, axis=1) < (RADIUS - GAP)*s
+        peak = max(peak, best)
+        if best > 0.6*peak:
+            factor = max(factor, best/max(hot[inside].max(), 1e-300))
+        done.append(node)
+        covered[inside] = True
+        log(f"[{len(done):2d}] {why:14s} at ({P[0]:.0f}, {P[1]:.0f}, {P[2]:.0f}): {hot[inside].max():.0f} MPa on the whole part, "
+            f"at most {best:.0f} after {max(len(v['levels']) for v in found.values())} meshes")
+
+    first = []
+    for c, case in enumerate(cases):
+        rest = hot[:, c].copy()
+        for rank in range(per_case):
+            i = int(rest.argmax())
+            if rest[i] <= 0:
+                break
+            first.append((rest[i], i, f"{case} #{rank + 1}"))
+            rest[np.linalg.norm(X - X[i], axis=1) < APART*s] = 0
+    for _, i, why in sorted(first, reverse=True):
+        if all(np.linalg.norm(X[i] - X[j]) > 0.5*APART*s for j in done):
+            study(i, why)
+    while True:                                                # could any other place still beat the peak?
+        rest = np.where(covered[:, None], 0.0, hot)
+        i, c = np.unravel_index(rest.argmax(), rest.shape)
+        rise = factor if limit and peak > limit else max(factor, RISE)           # a part that misses its limit needs no longer search
+        if rest[i, c]*rise <= peak:
+            break
+        if len(done) >= most:
+            notes.append(f"stopped after {most} places. The highest stress among the unchecked ones is {rest[i, c]:.0f} MPa on the "
+                         f"whole part, so up to about {rest[i, c]*rise:.0f} MPa is possible there")
+            break
+        study(int(i), f"{cases[c]} (extra)")
+    needed = float(peak/rest[i, c]) if rest[i, c] > 0 else np.inf
+
+    checks.sort(key=lambda c: -c.upper*(top/c.limit if c.limit else 1))
+    raw = max(c.upper for c in checks)
+    bad = [c for c in checks if c.growing and c.upper > 0.6*raw]
+    for c in _apart(bad, APART*s):
+        notes.append(f"the stress near {np.round(c.x, 1).tolist()} (case {c.case!r}) still speeds up as the mesh gets finer: "
+                     + " -> ".join(f"{q:.0f}" for q in c.levels) + " MPa. "
+                     + ("There is a sharp inside corner, where the exact stress is infinite. Round it in the geometry file"
+                        if _sharp_inside_corner(part, np.array(c.x)) else "So the peak is not bounded there"))
+    moved = []
+    for d in problem.constraints.max_displacement:
+        u = average_displacement(X, regions[d.region], part.U.reshape(-1, len(cases)))
+        size_ = np.abs(d.direction @ u) if d.direction is not None else np.linalg.norm(u, axis=0)
+        moved.append({n: float(size_[i]) for i, n in enumerate(cases) if d.case in (None, n)})
+    v = Verification(peak=raw, finest=max(max(c.levels) for c in checks), estimate=max(c.estimate for c in checks),
+                     whole=float(part.stress[ok].max()), bounded=not bad, checks=checks, limits=[], compliance=part.compliance,
+                     displacement=moved, stiffness_error=part.stiffness_error, linear_error=part.linear_error, size=s,
+                     stress={n: part.stress[:, i] for i, n in enumerate(cases)}, U=part.U, places=len(done), rise=float(factor), needed=needed, notes=notes, forces=part.forces,
+                     allowed=np.where(ok, np.array([problem.constraints.max_stress or np.nan] + [j.max_stress for j in joints])[joint + 1], np.nan))
+    v.limits = _limits(problem, v, float(part.V.sum()), share, X, T)
+    return v
+
+
+def _limits(problem, v, volume, share, X, T):
+    """Every limit of the problem against the finished part."""
+    c, rho, rows = problem.constraints, problem.material.density, []
+    if c.max_stress:
+        for zone in ["", *dict.fromkeys(j.region for j in problem.stress.joints)]:
+            mine = [k for k in v.checks if k.zone == zone]
+            if mine:
+                worst, name = max(mine, key=lambda k: k.upper), "max_stress" + (f" near {zone}" if zone else "") + " (MPa)"
+                rising = [k.finest for k in mine if k.growing and k.upper > 0.6*v.peak]
+                settled = max((k for k in mine if not k.growing), key=lambda k: k.upper, default=None)
+                if rising and settled and settled.upper > max(settled.limit, *rising):
+                    worst = settled                                              # a plain miss says more than a lower stress that still rises
+                elif rising:
+                    v.rising[name] = max(rising)
+                rows.append((name, worst.upper, worst.limit, worst.upper <= worst.limit and not rising))
+    if c.max_volume:
+        rows.append(("max_mass (g)", volume*rho, c.max_volume*rho, volume <= 1.005*c.max_volume))
+    for case, limit in c.max_compliance.items():
+        rows.append((f"max_compliance {case} (N mm)", v.compliance[case]*share, limit, v.compliance[case]*share <= limit))
+    for d, u in zip(c.max_displacement, v.displacement):
+        worst = max(u.values())*share
+        rows.append((f"max_displacement {d.region} (mm)", worst, d.limit, worst <= d.limit))
+    if c.max_overhang:
+        area = hanging(X, boundary_faces(T)[0], [problem.manufacturing.build_direction])[0]
+        rows.append(("max_overhang (mm²)", area, c.max_overhang, area <= c.max_overhang))
+    return [(n, float(a), float(b), bool(k)) for n, a, b, k in rows]
+
+
+def _apart(checks, distance):
+    """One check per place."""
+    out = []
+    for c in checks:
+        if all(np.linalg.norm(np.subtract(c.x, q.x)) > distance for q in out):
+            out.append(c)
+    return out
+
+
+def _sharp_inside_corner(part, x):
+    """Is there an edge near x where the surface folds inward?"""
+    near_x = np.linalg.norm(part.X[part.faces].mean(axis=1) - x, axis=1) < 3*part.size
+    return near_x.any() and len(inside_corners(part.X, part.faces[near_x])) > 0

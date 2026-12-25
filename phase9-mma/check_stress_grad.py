@@ -9,10 +9,17 @@ Two checks, from the inside out:
  1. d sig_PN / du  (your JOBs 1-3) against finite differences in u:
         [sig_PN(u + h e_i) - sig_PN(u - h e_i)] / 2h       for a few DOFs i
  2. the full chain  rho -> filter -> K u = F -> sig_PN  (adds JOB 4, the adjoint
-    solve and the filter transpose) against finite differences in rho:
-        [sig_PN(rho + h e_j) - sig_PN(rho - h e_j)] / 2h   for a few elements j
-    Each of those costs two full FEA solves -- the adjoint gets ALL of them
-    from one extra solve. That's the whole point of the adjoint method.
+    solve and the filter transpose) against finite differences in rho, along
+    random directions d in which every density changes at once:
+        [sig_PN(rho + h d) - sig_PN(rho - h d)] / 2h   against   gradient . d
+    Each difference costs two full FEA solves -- the adjoint gets the whole
+    gradient from one extra solve. That's the whole point of the adjoint method.
+
+Why directions and not single elements: on a fine mesh most elements change sig_PN so
+little that their difference is lost in round-off. The check then failed at h = 2 and 1 mm
+although the gradient was right. A direction adds up all elements, so the slope is large, and
+a mistake in any part of the gradient still shows. The three elements with the largest
+gradient are checked one by one as well.
 
 Central differences are accurate to ~h^2, so expect agreement to 1e-5 or better.
 """
@@ -83,18 +90,16 @@ def main(fname="lbracket.msh", rmin=8.0):
 
     # ---- check 2: the full chain
     print("\ncheck 2: d sig_PN/d rho through filter + FEA   (adds JOB 4)")
-    els = np.concatenate([np.argsort(-np.abs(dpn))[:3], rng.choice(len(tris), 3, replace=False)])
     h = 1e-5
     worst2 = 0.0
-    for j in els:
-        rp, rm = rho.copy(), rho.copy()
-        rp[j] += h
-        rm[j] -= h
-        fd = (pn_of_rho(rp) - pn_of_rho(rm))/(2*h)
-        err = abs(fd - dpn[j])/max(abs(fd), 1e-12)
-        if abs(fd) > 1e-6*np.abs(dpn).max():
-            worst2 = max(worst2, err)
-        print(f"  elem {j:5d}: adjoint {dpn[j]: .6e}   finite diff {fd: .6e}   rel err {err:.1e}")
+    one = np.eye(1, len(tris))[0]
+    steps = [(f"elem {j:5d}", np.roll(one, j)) for j in np.argsort(-np.abs(dpn))[:3]]
+    steps += [(f"direction {k}", rng.uniform(-1, 1, len(tris))) for k in range(3)]
+    for name, d in steps:
+        fd = (pn_of_rho(rho + h*d) - pn_of_rho(rho - h*d))/(2*h)
+        err = abs(fd - dpn @ d)/abs(fd)
+        worst2 = max(worst2, err)
+        print(f"  {name}: adjoint {dpn @ d: .6e}   finite diff {fd: .6e}   rel err {err:.1e}")
 
     ok = worst1 < 1e-4 and worst2 < 1e-4
     print(f"\nworst relative error: {worst1:.1e} (du), {worst2:.1e} (drho)  ->  "

@@ -1,0 +1,36 @@
+# The GE jet engine bracket, as in Phase 10b (ge_joint.py), with two additions: the design keeps a
+# margin below the stress limits, and the part must be as stiff as the winner of GE's challenge.
+#
+# The geometry is licensed for non-commercial use, so it is not in this repository. Get the
+# original bracket from SimJEB, then make the design space with Phase 8's mesh_ge.py and
+# refine it once (Phase 9). Any mesh with the same groups works.
+name: GE bracket
+units: {length: mm, force: N, stress: MPa}
+geometry: {file: ../phase8-ge-benchmark/ge_envelope_ref1.msh}
+material: {name: Ti-6Al-4V, E: 113.8 GPa, nu: 0.342, density: 4.47 g/cm^3, yield: 903}
+
+regions:
+  bolts: {group: bolt}
+  pin: {group: pin}
+keep:
+  - {group: keep}                         # the rings and lugs that were meshed as their own volume
+  - {around: bolts, thickness: 3}         # rule A1: the zone where stress is not measured stays solid
+  - {around: pin, thickness: 3}           # the same at the pin: a thin skin of the lug lies outside the ring
+
+supports: [{region: bolts, fix: xyz}]
+load_cases:                               # equal: every pin node takes the same share, as OptiStruct's RBE3 does
+  vertical: [{region: pin, force: [0, 0, 8000 lbf], spread: equal}]
+  horizontal: [{region: pin, force: [0, -8500 lbf, 0], spread: equal}]
+  diagonal: [{region: pin, force: {size: 9500 lbf, direction: [0, -0.6691306, 0.7431448]}, spread: equal}]
+  torsion: [{region: pin, moment: [0, 0, 5000 lbf*in], spread: equal}]
+
+objective: mass
+constraints:
+  max_stress: 706
+  margin: 5%                              # the design aims at 670 MPa, and at 570 near the bolts. The finished part is judged by 706 and 600
+  max_compliance: {vertical: 40400, horizontal: 23200, diagonal: 20100, torsion: 9950}       # N mm: what the winner has (ge_winner.py), rounded down
+stress:
+  exclude: 3
+  joints: [{region: bolts, within: 10, max_stress: 600}]      # rule A2: a lower limit near the bolts
+manufacturing: {min_wall: 1.27}                                # GE's own limit, 0.05 in
+settings: {filter_radius: 7.5}

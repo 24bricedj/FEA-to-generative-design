@@ -1,0 +1,292 @@
+"""The verifier against exact solutions, and against Phase 10's own judgement."""
+import copy
+
+import numpy as np
+import pytest
+from conftest import box_mesh
+
+from caldera.element import add_midpoints, signed_volumes
+from caldera.geometry import fill_surface
+from caldera.mesh import Mesh, boundary_faces
+from caldera.model import build_model
+from caldera.part import even_out
+from caldera.problem import ProblemError, load_problem
+from caldera.verify import Ball, WholePart, children, judge, look_closer, onto, split, unclear, verify
+
+BAR = {"geometry": {"file": "none.vtk"},
+       "material": {"name": "steel", "E": 200000, "nu": 0.3, "density": 7.8e-3},
+       "regions": {"bottom": {"plane": {"normal": "z", "offset": 0}}, "top": {"plane": {"normal": "z", "offset": 40}}},
+       "supports": [{"region": "bottom"}],
+       "load_cases": {"pull": [{"region": "top", "pressure": -100}]},           # 100 MPa of tension
+       "objective": "mass", "constraints": {"max_stress": 300}}
+
+
+def bar(X, T, **changes):
+    d = copy.deepcopy(BAR)
+    d.update(changes)
+    m = build_model(load_problem(d), Mesh(X, T))
+    return m, verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, log=lambda *a: None)
+
+
+def test_judge_is_the_original_rule():
+    from summarize_verification import judge as original
+    rng = np.random.default_rng(0)
+    for _ in range(200):
+        levels = np.cumsum(np.r_[300, rng.normal(10, 15, 2)])
+        ours, theirs = judge(levels), original(levels)
+        assert np.isclose(ours["upper"], theirs["upper"]) and np.isclose(ours["estimate"], theirs["s_star"])
+
+
+def test_refinement_is_nested_and_exact():
+    X, T = box_mesh((2, 2, 2), (2, 2, 2), jitter=0.3)
+    F, _ = boundary_faces(T)
+    X2, T2, F2, ends = split(X, T, F)
+    assert len(T2) == 8*len(T) and len(F2) == 4*len(F)
+    assert np.array_equal(X2[:len(X)], X) and np.allclose(X2[len(X):], X[ends].mean(axis=1))
+    V = signed_volumes(X2, T2)
+    assert V.min() > 0 and np.isclose(V.sum(), 8)
+    assert sorted(map(tuple, np.sort(F2, axis=1).tolist())) == sorted(map(tuple, np.sort(boundary_faces(T2)[0], axis=1).tolist()))
+
+
+def test_refining_never_turns_a_tet_inside_out():
+    """Under a hollow surface the new nodes move into the part. Here they move 0.05, and one of the
+    two tets below is only 0.03 high. Nodes that have room arrive exactly where they should."""
+    X = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0.3, 0.3, -0.03], [5, 0, 0], [6, 0, 0], [5, 1, 0], [5.3, 0.3, -0.8]], float)
+    T = np.array([[0, 2, 1, 3], [4, 6, 5, 7]])
+    X2, T10, ends = add_midpoints(X, T)
+    T2, new = children(X2, T10), np.where(np.abs(X2[:, 2]) < 1e-12)[0]
+    new = new[new >= len(X)]
+    target = X2[new] - [0, 0, 0.05]
+    before, moved = signed_volumes(X2, T2), X2.copy()
+    moved[new] = target
+    assert before.min() > 0 and signed_volumes(moved, T2).min() < 0            # what used to happen
+    Y = onto(X2, T2, new, target)
+    assert (signed_volumes(Y, T2) >= 0.2*before*(1 - 1e-9)).all()
+    free = X2[new][:, 0] > 4
+    assert free.sum() == 3 and np.allclose(Y[new[free]], target[free])
+    assert (Y[new[~free], 2] < 0).all() and np.array_equal(Y[:len(X)], X)      # the others go as far as they can
+
+
+def test_uniform_tension_is_exact():
+    X, T = box_mesh((4, 4, 16), (10, 10, 40))
+    m, v = bar(X, T, supports=[{"region": "bottom", "fix": "z"}, {"region": "edge", "fix": "x"}, {"region": "side", "fix": "y"}],
+               regions={**BAR["regions"], "edge": {"plane": {"normal": "x", "offset": 0}}, "side": {"plane": {"normal": "y", "offset": 0}}})
+    assert np.isclose(v.peak, 100, rtol=1e-6) and np.isclose(v.finest, 100, rtol=1e-6)
+    assert not any(c.growing for c in v.checks)
+
+
+def test_a_part_that_does_not_fit_into_memory_is_refused(monkeypatch):
+    """A part of 4.1 million tets once took 48 GB on a computer with 32. Windows then moves memory to the disk and back for hours,
+    and every other program stands still. Here 6000 tets, which need 0.072 GB, meet a computer with 0.05 GB to spare."""
+    monkeypatch.setattr("caldera.verify.free_memory_gb", lambda: 0.05)
+    with pytest.raises(ProblemError, match="6000 elements.* 0.072 GB of memory, and only 0.05 GB.*part_mesh_size"):
+        bar(*box_mesh((5, 5, 40), (5, 5, 40)))
+
+
+def test_a_crowd_of_tiny_elements_does_not_shrink_the_balls():
+    """One spot on the surface of a plate, with two corners 0.000015 mm apart, once got 48,000 of the 68,000 elements of the part. The
+    typical size became 0.0001 mm, and a ball of 4.5 such sizes held not a single element."""
+    X, T = box_mesh((13, 13, 13), (13.0, 13.0, 13.0))
+    step = np.r_[np.arange(9)*0.05, 0.4 + np.arange(1, 6)]                 # 8 fine steps, then 5 of 1 mm: most elements are tiny
+    X = step[np.rint(X).astype(int)]
+    m = build_model(load_problem(copy.deepcopy(BAR)), Mesh(X*[1, 1, 40/5.4], T))
+    even = Mesh(*box_mesh((5, 5, 5), (5, 5, 5*40/5.4)))
+    assert np.isclose(WholePart(m.problem, m.nodes, m.tets, m.regions, 4.0).size, even.size, rtol=0.01)
+
+
+def test_a_surface_right_at_the_edge_of_the_zone_is_read():
+    """A solid layer is often as thick as the zone where stress is not read. Then a whole surface lies
+    at that distance, and rounding would decide for each of its nodes."""
+    m, _ = bar(*box_mesh((3, 3, 8), (10, 10, 40)))
+    part = WholePart(m.problem, m.nodes, m.tets, m.regions, 4.0)
+    z = np.array([3.0, 3.8, 3.98, 4.0, 4.02])
+    ok, _ = part.zones(np.c_[np.full(5, 5.0), np.full(5, 5.0), z])
+    assert part.size > 1 and ok.tolist() == [False, False, True, True, True]
+
+
+def test_a_wide_band_close_to_the_limit_is_not_good_enough():
+    """275 MPa computed and "at most 299" is not a clear answer to a limit of 300. Far from the limit, or with a
+    narrow band, it is."""
+    clear = lambda levels, limit: not unclear(dict(judge(levels), levels=levels), 1.0, limit)
+    assert not clear([259.0, 268.0, 275.0], 300) and not clear([259.0, 268.0, 275.0], 320)
+    assert clear([259.0, 268.0, 275.0], 400) and clear([262.0, 261.0, 261.0], 262)
+    assert clear([259.0, 268.0], 300)                       # two meshes: see the next test
+
+
+def test_a_reading_below_the_limit_with_its_bound_above_it_is_no_answer():
+    """701 MPa computed, "at most 710", and a limit of 706: is that a miss? Another mesh takes seconds and can tell. Another
+    round of the optimizer takes half an hour."""
+    clear = lambda limit: not unclear(dict(judge([680.0, 694.0, 701.0]), levels=[680.0, 694.0, 701.0]), 1.0, limit)
+    assert np.isclose(judge([680, 694, 701])["upper"], 709.75)
+    assert not clear(706) and clear(712) and clear(700)
+
+
+def test_two_meshes_only_serve_to_rule_a_place_out():
+    j = judge([100, 110])
+    assert np.isclose(j["upper"], 1.2*110 + 1.25*10/(2**0.5 - 1)) and not j["growing"]
+    assert judge([100, 110, 125])["growing"] and not judge([100, 110, 112])["growing"]
+    assert not judge([481, 495, 501, 511])["growing"]                    # irregular, but not speeding up
+
+
+def test_a_thin_wall_in_bending():
+    """Two layers of elements. With linear tets for the whole part, as in Phases 8 and 10, the
+    ball settles neatly on a value that is far too low: the wall is held too stiff, so it bends
+    too little. Quadratic tets get it right. Exact: M c/I where the zone that is read begins."""
+    X, T = box_mesh((40, 6, 2), (40, 6, 2), jitter=0.0)
+    X[:, 1] += 0.15*np.sin(3*X[:, 0])*(X[:, 1] > 0.5)*(X[:, 1] < 5.5)      # not a perfectly regular mesh
+    m, v = bar(X, T, regions={"bottom": {"plane": {"normal": "x", "offset": 0}}, "top": {"plane": {"normal": "x", "offset": 40}}},
+               load_cases={"bend": [{"region": "top", "force": [0, 0, 20]}]}, stress={"exclude": 7.5})
+    exact = 6*20*(40 - 8)/(6*2**2)                                        # the first nodes outside are at x = 8
+    assert v.linear_error > 0.3 and v.stiffness_error < 0.03
+    assert np.isclose(v.finest, exact, rtol=0.02) and np.isclose(v.estimate, exact, rtol=0.02)
+    assert 0.999*exact < v.peak < 1.04*exact
+    assert np.isclose(v.compliance["bend"], 20**2*40**3/(3*200000*6*2**3/12), rtol=0.03)           # F^2 L^3/(3 E I)
+
+
+@pytest.fixture(scope="module")
+def cavity():
+    """A 12 x 12 x 40 bar with a spherical cavity of radius 2 in it, pulled by 100 MPa."""
+    import manifold3d as mf
+    solid = mf.Manifold.cube((12, 12, 40)) - mf.Manifold.sphere(2.0, 64).translate((6, 6, 22))
+    g = solid.to_mesh64()
+    X, F, ref = even_out(np.asarray(g.vert_properties)[:, :3].copy(), np.asarray(g.tri_verts).astype(np.int64),
+                         np.ones(solid.num_tri(), np.int64), 1.5, 0.05)
+    return bar(*fill_surface(X, F, 1.5))
+
+
+def test_stress_at_a_spherical_cavity(cavity):
+    """Exact, in an infinite body (Southwell and Gough, 1926): axial stress (27 - 15 nu)/(14 - 10 nu)
+    and hoop stress (15 nu - 3)/(14 - 10 nu) at the equator, so von Mises = 198.1 MPa. The bar's
+    finite width raises that by a few percent (its section is 9% smaller at the cavity)."""
+    m, v = cavity
+    a, b = (27 - 4.5)/11, (4.5 - 3)/11
+    exact = 100*np.sqrt(a*a + b*b - a*b)
+    top = max(v.checks, key=lambda c: c.upper)
+    assert abs(np.linalg.norm(np.array(top.x) - [6, 6, 22]) - 2) < 0.1                    # found at the cavity
+    assert exact < v.estimate < 1.05*exact and v.estimate <= v.peak < 1.06*exact
+    assert v.bounded and v.places < 8 and 1 < v.rise < 1.2
+    assert v.needed > 1.4                                                                 # the far bar has half the stress of the cavity
+
+
+def test_new_nodes_in_a_ball_lie_on_the_cavity_and_follow_the_whole_part(cavity):
+    m, v = cavity
+    part = WholePart(m.problem, m.nodes, m.tets, m.regions, m.exclude)
+    b = Ball(part, np.array([6, 6, 24.0]), 4.0)
+    n = (b.T.max() + 1)
+    before = b.U[:n].copy()
+    b.refine()
+    r = np.linalg.norm(b.X[:b.T.max() + 1] - [6, 6, 22], axis=1)
+    wall = np.unique(b.faces[b.skin[b.first]])
+    wall = wall[wall <= b.T.max()]
+    assert np.abs(r[wall][r[wall] < 3] - 2).max() < 0.02
+    size = np.ptp(before, axis=0).max()
+    assert np.abs(b.U[:n] - before).max() < 0.01*size                                     # and the displacements agree
+
+
+def test_a_sharp_inside_corner_is_reported_as_unbounded():
+    X, T = box_mesh((10, 3, 20), (20, 6, 40))
+    c = X[T].mean(axis=1)
+    T = T[~((c[:, 0] > 10) & (c[:, 2] > 20))]
+    used, inv = np.unique(T, return_inverse=True)
+    regions = {**BAR["regions"], "top": {"all_of": [{"plane": {"normal": "z", "offset": 40}}]}}
+    m, v = bar(X[used], inv.reshape(-1, 4), regions=regions, constraints={"max_stress": 5000})
+    worst = max(v.checks, key=lambda c: c.finest)
+    assert np.allclose(np.array(worst.x)[[0, 2]], [10, 20], atol=1.0)
+    assert worst.growing and len(worst.levels) == 4 and not v.bounded and any("sharp inside corner" in n for n in v.notes)
+    assert v.rising == {"max_stress (MPa)": worst.finest}                    # the value to show; worst.upper is no bound
+
+
+@pytest.mark.parametrize("series, limit, meshes, bounded, met", [
+    ([238.0, 238.8, 240.7, 244.0, 246.3], 300, 5, True, True),       # at a tight fillet of the engine mount: settles late
+    ([238.0, 239.0, 240.6, 243.2, 247.4], 300, 5, False, False),     # speeds up for good
+    ([256.4, 270.9, 282.8, 288.0, 290.2], 300, 4, True, True),       # three meshes leave 283 to 319, so the limit lies in between
+    ([256.4, 270.9, 282.8, 288.0, 290.2], 400, 3, True, True)])      # far from the limit, three are enough
+def test_a_place_gets_more_meshes_until_the_answer_is_clear(monkeypatch, series, limit, meshes, bounded, met):
+    """Measured readings instead of solutions, so this only tests which meshes are asked for."""
+    class Readings:
+        verdicts = Ball.verdicts
+
+        def __init__(self, part, P, radius):
+            self.part, self.peaks, self.where = part, [], np.zeros((1, 1, 3)) + P
+            self.refine()
+
+        def refine(self):
+            self.peaks.append(np.array([[series[len(self.peaks)]]]))
+
+    monkeypatch.setattr("caldera.verify.Ball", Readings)
+    m, v = bar(*box_mesh((3, 3, 8), (10, 10, 40)), constraints={"max_stress": limit})
+    assert all(np.allclose(c.levels, series[:meshes]) for c in v.checks)
+    assert v.bounded == bounded and v.limits[0][3] == met
+
+
+def test_smaller_balls_agree_with_the_larger_one(cavity):
+    """The closer the cut comes to the peak, the lower a ball reads, but the step from one mesh to
+    the next is the same. So a smaller ball may add its last step to what the larger one has read."""
+    m, v = cavity
+    part = WholePart(m.problem, m.nodes, m.tets, m.regions, m.exclude)
+    x, key = np.array(max(v.checks, key=lambda c: c.upper).x), (0, 0)
+    ball = Ball(part, x, 4.5)
+    ball.refine()
+    found = {key: ball.verdicts()[key]}
+    look_closer(part, found, lambda key, v: len(v["levels"]) < 3)
+    ball.refine()
+    assert len(found[key]["levels"]) == 3 and np.allclose(found[key]["levels"], ball.verdicts()[key]["levels"], rtol=2e-3)
+
+
+def test_nothing_counts_as_over_its_limit_on_the_word_of_two_meshes():
+    """A tapered bar: 100 MPa at the thick end, 200 at the thin one. The bound from two meshes lies
+    20% and more above the truth. That is good enough to see that the peak is elsewhere, but not
+    to say that a place with 120 MPa misses a limit of 135."""
+    X, T = box_mesh((2, 2, 32), (5, 5, 80), jitter=0.0)
+    X[:, :2] = 2.5 + (X[:, :2] - 2.5)*(1 - 0.293*X[:, 2:]/80)
+    d = copy.deepcopy(BAR)
+    d.update(regions={**BAR["regions"], "top": {"plane": {"normal": "z", "offset": 80}}}, constraints={"max_stress": 135},
+             load_cases={"pull": [{"region": "top", "pressure": -200}]})
+    m = build_model(load_problem(d), Mesh(X, T))
+    v = verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, per_case=8, log=lambda *a: None)
+    exact = lambda c: 200*(1 - 0.293)**2/(1 - 0.293*c.x[2]/80)**2
+    fine = [c for c in v.checks if exact(c) < 0.95*135]
+    assert v.peak > 180 and fine and all(c.upper < 135 for c in fine)
+    assert all(len(c.levels) > 2 for c in v.checks if c.upper > c.limit)
+
+
+def test_a_place_that_the_whole_part_reads_far_too_low_is_found():
+    """A long smooth cavity with 144 MPa beside it, and a tiny one that the mesh of the whole part hardly sees: it reads
+    117 MPa there, and finer meshes find more than 230. The other places are read right to 1%, so nothing warns of it."""
+    import manifold3d as mf
+    solid = mf.Manifold.cube((12, 12, 40)) - mf.Manifold.sphere(2.0, 64).scale((1, 1, 2.5)).translate((6, 6, 13)) - mf.Manifold.sphere(0.5, 24).translate((6, 6, 28))
+    g = solid.to_mesh64()
+    X, F, _ = even_out(np.asarray(g.vert_properties)[:, :3].copy(), np.asarray(g.tri_verts).astype(np.int64), np.ones(solid.num_tri(), np.int64), 1.5, 0.2)
+    m = build_model(load_problem(copy.deepcopy(BAR)), Mesh(*fill_surface(X, F, 1.5)))
+    v = verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, per_case=1, log=lambda *a: None)
+    worst = max(v.checks, key=lambda c: c.upper)
+    assert np.linalg.norm(np.array(worst.x) - [6, 6, 28]) < 1 and worst.finest > 198               # a round one would have 198
+    assert v.rise > 2 and v.places == 3                                                              # it misses the limit, so the search ends here
+
+
+def test_a_plain_miss_is_not_hidden_behind_a_lower_stress_that_still_rises():
+    """A GE bracket had 760 of 706 MPa at one place, and at another 473 MPa that were still rising. The log said "473 and rising"."""
+    from types import SimpleNamespace
+    from caldera.verify import Check, _limits
+    problem, name = load_problem({**copy.deepcopy(BAR), "constraints": {"max_stress": 706}}), "max_stress (MPa)"
+
+    def judged(*places):
+        checks = [Check(x=[0, 0, 0], why="", case="pull", zone="", limit=706.0, levels=[], h=0.1, finest=finest, estimate=finest, upper=upper, rate=0.5, growing=growing)
+                  for finest, upper, growing in places]
+        v = SimpleNamespace(checks=checks, peak=max(k.upper for k in checks), rising={}, displacement=[], compliance={})
+        return _limits(problem, v, 1.0, 1.0, None, None)[0], v.rising
+
+    miss = (name, 760.0, 706.0, False)
+    assert judged((750.0, 760.0, False), (473.0, 640.0, True)) == (miss, {})
+    assert judged((750.0, 760.0, False), (473.0, 900.0, True)) == (miss, {})                      # 900 is an extrapolation that means nothing
+    assert judged((750.0, 760.0, False), (1590.0, 2513.0, True))[1] == {name: 1590.0}
+    row, rising = judged((600.0, 650.0, False), (473.0, 640.0, True))                             # nothing else is wrong
+    assert not row[3] and rising == {name: 473.0}
+
+
+def test_limits_are_judged_with_the_verified_number(cavity):
+    m, v = cavity
+    (name, value, limit, ok), = [r for r in v.limits if r[0].startswith("max_stress")]
+    assert np.isclose(value, v.peak) and limit == 300 and ok
+    z = m.nodes[:, 2]                                                          # stress is not read next to the support and the load
+    assert np.isnan(v.allowed[(z < 1) | (z > 39)]).all() and (v.allowed[(z > 15) & (z < 25)] == 300).all()
