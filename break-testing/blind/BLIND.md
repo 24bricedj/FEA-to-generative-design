@@ -34,3 +34,18 @@ before the first run. No code was changed for them. **Neither part passed.** Bot
 4. **The best round is hard to see.** The program delivered round 3 of the cover (768 g, over the mass limit), although round 4 (739.5 g) met the mass limit and had the same stress, 286 instead of 281 MPa.
 
 None of this was corrected. These are observations for you to decide about.
+
+## Afterwards: the crank with its corners rounded (not blind)
+
+To see whether the drawing really was the cause, I rounded only those corners of the crank (6 mm where the arms meet, 3 mm at the bottom of the fork) and ran it once more.
+Loads, limits and settings stayed the same (`bell_crank_rounded.yaml`).
+
+| | Blind | Corners rounded |
+|---|---|---|
+| Mass | 152.7 g | **77.5 g** |
+| Peak stress (limit 280 MPa) | 381 and rising | **at most 273** |
+| Movement (limit 0.4 mm) | 0.15 mm | 0.33 mm |
+| Rounds, time | 5, 41 minutes | 2, 14 minutes |
+| Verdict | fails | **every limit is met** |
+
+So the pipeline can do this part, and the drawing was at fault. The cover was not repeated: it presumably has the same cause, but that is not shown.
