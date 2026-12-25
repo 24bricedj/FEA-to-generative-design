@@ -153,7 +153,7 @@ def thinner(part, by):
     return new, note
 
 
-def results(v, share):
+def results(v):
     """Per load case and zone: the highest bound among places that settle, and what still rises."""
     rows = {}
     for c in v.checks:
@@ -186,7 +186,7 @@ def main(name, scenarios):
         elif scenario != "as_made":
             raise SystemExit(f"unknown scenario {scenario}")
         v = verify(with_loads(problem, loads), nodes, part.tets, part.regions, model.exclude, log=lambda s: None)
-        rows = results(v, v.stiffness_error)
+        rows = results(v)
         done = dict(part=name, scenario=scenario, loads={n: dict(force=np.round(f, 1).tolist(), moment=np.round(m, 1).tolist()) for n, (r, f, m) in loads.items()},
                     scan=scan, thinning=info, cases=rows, limits=v.limits, bounded=v.bounded, compliance=v.compliance, places=v.places, needed=v.needed,
                     stiffness_error=v.stiffness_error, notes=v.notes, seconds=time.time() - t)
