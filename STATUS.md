@@ -2,6 +2,8 @@
 
 Branch `caldera-package`. Updated 2026-12-24.
 
+**25 December 2026, branch `break-testing`:** a testing phase tried to break all of this. Read [`BREAK_REPORT.md`](BREAK_REPORT.md) first: the GE bracket misses its limit when its loads tilt by 5°, and it is held differently from GE's winner, so "the same check" below is not quite true. The final numbers are unchanged.
+
 ## In short
 
 `caldera run problem.yaml` turns a problem file into a closed, printable part and a report with a checked peak stress. Three parts were made this way, and each one meets all its limits. All numbers here come from one version of the
