@@ -52,3 +52,21 @@ bolts: it stops looking once a part has clearly missed a limit elsewhere. One me
 - *Two values fall where they should rise* (vertical with +10%: 616 after 628; winner, diagonal, with thinner walls: 813 after 957). In the first case the
   computed value does rise, from 504 to 595, and only the bound got narrower, because the place got more meshes. In the second, the hottest place lies beside a
   sharp corner, and in one run it settled and in the other it did not. Values that are not the highest of their row are less certain than the highest.
+
+## Found on the way: the two brackets are not held in the same way
+
+The README says that the winner got "the same loads, supports, rule for the bolts and verifier". The supports differ. In GE's design space the bolt faces are
+the walls of the holes **and the flat rings around them**, up to 8 mm from the axis (`mesh_ge.py` says "hole walls, washer face, seat"). In SimJEB's winner they are the
+walls only. So our bracket is held on 488 mm² per bolt and the winner on 255 mm². The zone where stress is not read starts at the edge of
+the support, so on our part it also reaches 3 mm farther out.
+
+Our bracket once more, held only at the walls of its holes like the winner (`robustness.py ours walls`):
+
+| | Ours, as published | Ours, held like the winner | Winner |
+|---|---|---|---|
+| Highest stress, at most (computed) | 645 (640) of 706 MPa | 691 (658) of 706 MPa | 1,249 (1,229) |
+| Near the bolts, at most | 523 of 600 MPa | **626 of 600 MPa: misses by 4%** | 741 |
+| Compliance against the winner (vertical, horizontal, diagonal, torsion) | 0.58, 0.79, 0.70, 0.82 | 0.62, 0.87, 0.74, 0.87 | 1 |
+
+**The comparison keeps its result**: 17% lighter, a little over half the peak stress, stiffer in all four cases. But the sentence in the README is wrong as it stands,
+and "at the bolts 523 of 600" depends on washers that really clamp a ring of 8 mm radius. The hot place, at (-140, -27, 10), lies 2.5 mm outside that ring, where the published check does not read.
