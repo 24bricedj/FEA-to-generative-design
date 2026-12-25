@@ -1,8 +1,8 @@
 """
 What happens to a finished bracket when the loads or the walls are not quite what was planned?
 
-    python break-testing/robustness.py ours   tilt5 tilt10 load10 thin
-    python break-testing/robustness.py winner tilt5 tilt10 load10 thin
+    python break-testing/robustness.py ours   as_made tilt5 tilt10 load10 thin
+    python break-testing/robustness.py winner as_made tilt5 tilt10 load10 thin
 
 The verifier (caldera/verify.py) is used as it is. Nothing is designed again.
 
@@ -12,7 +12,10 @@ tilt5, tilt10   Every load (for torsion: the axis of the moment) is tilted by 5 
 load10          All loads 10% larger.
 thin            Every surface moves 0.05 mm into the material, so every wall loses 0.1 mm. Bolt holes and pin bore too.
 
-It needs results/ge_bracket and results/ge_winner, which follow GE's and SimJEB's shapes and are not in the repository.
+as_made         Nothing changed: the comparison for the others.
+
+It needs results/ge_bracket, and the winner's files from examples/ge_winner.py in results/break/winner_input. They follow GE's and
+SimJEB's shapes and are not in the repository.
 """
 import dataclasses
 import json
@@ -35,6 +38,7 @@ from caldera.problem import Load, load_problem                                  
 from caldera.verify import WholePart, mises, quadratic_corner_stress, verify                         # noqa: E402
 
 OUT = ROOT/"results"/"break"
+WINNER_SIZE = 1.7        # mm. The final numbers used 1.15, which takes 15 GB of memory, too much next to other programs. So compare with `as_made`
 
 
 def the_part(name):
@@ -46,12 +50,13 @@ def the_part(name):
         with np.load(file) as f:
             key = str(f["key"])
         return problem, model, store.load(file, key)[1]
-    problem = load_problem(ROOT/"results"/"ge_winner"/"winner.yaml")
+    problem = load_problem(ROOT/"results"/"break"/"winner_input"/"winner.yaml")
+    problem.settings.part_mesh_size = WINNER_SIZE
     model = build_model(problem, load_geometry(problem.geometry, problem.regions))
-    file = OUT/"winner_part.npz"
+    file = OUT/f"winner_part_{WINNER_SIZE}.npz"
     saved = store.load(file, "winner")
     if saved is None:
-        saved = (adopt(model, *read_stl(ROOT/"results"/"ge_winner"/"winner.stl")),)
+        saved = (adopt(model, *read_stl(ROOT/"results"/"break"/"winner_input"/"winner.stl")),)
         store.save(file, "winner", saved)
     return problem, model, saved[0]
 
@@ -172,6 +177,8 @@ def main(name, scenarios):
     print(f"{name}: {len(part.tets)} tets, {part.mass:.1f} g", flush=True)
     units = None
     for scenario in scenarios:
+        if (OUT/f"{name}_{scenario}.json").exists():
+            continue                                                     # done before an interruption
         t, nodes, info, scan = time.time(), part.nodes, {}, {}
         loads = {n: (l.region, l.force, l.moment) for n, (l,) in problem.load_cases.items()}
         if scenario.startswith("tilt"):

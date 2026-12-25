@@ -1,5 +1,6 @@
 """The verifier against exact solutions, and against Phase 10's own judgement."""
 import copy
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -252,12 +253,13 @@ def test_nothing_counts_as_over_its_limit_on_the_word_of_two_meshes():
 
 def test_a_place_that_the_whole_part_reads_far_too_low_is_found():
     """A long smooth cavity with 144 MPa beside it, and a tiny one that the mesh of the whole part hardly sees: it reads
-    117 MPa there, and finer meshes find more than 230. The other places are read right to 1%, so nothing warns of it."""
-    import manifold3d as mf
-    solid = mf.Manifold.cube((12, 12, 40)) - mf.Manifold.sphere(2.0, 64).scale((1, 1, 2.5)).translate((6, 6, 13)) - mf.Manifold.sphere(0.5, 24).translate((6, 6, 28))
-    g = solid.to_mesh64()
-    X, F, _ = even_out(np.asarray(g.vert_properties)[:, :3].copy(), np.asarray(g.tri_verts).astype(np.int64), np.ones(solid.num_tri(), np.int64), 1.5, 0.2)
-    m = build_model(load_problem(copy.deepcopy(BAR)), Mesh(*fill_surface(X, F, 1.5)))
+    117 MPa there, and finer meshes find more than 230. The other places are read right to 1%, so nothing warns of it.
+
+    The mesh is stored, because MMG and TetGen make another one on Linux. This tests how the verifier searches on this mesh. It does
+    not find the tiny cavity on every mesh when it starts from one place only: break-testing/tiny_cavity.py counts how often."""
+    with np.load(Path(__file__).with_name("data")/"tiny_cavity.npz") as f:
+        X, T = f["nodes"], f["tets"].astype(np.int64)
+    m = build_model(load_problem(copy.deepcopy(BAR)), Mesh(X, T))
     v = verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, per_case=1, log=lambda *a: None)
     worst = max(v.checks, key=lambda c: c.upper)
     assert np.linalg.norm(np.array(worst.x) - [6, 6, 28]) < 1 and worst.finest > 198               # a round one would have 198

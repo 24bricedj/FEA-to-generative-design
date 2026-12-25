@@ -7,8 +7,8 @@ The surface meshes come from the authors' own site (github.com/simjeb/simjeb.git
 They have no labels for bolts and pin. All designs share one frame and the same interfaces, so both are found by place: what
 lies on the bolt holes and pin bores of the winner (566), whose labels are here. Published numbers: all_bracket_metadata.csv.
 
-Fixed beforehand: loads, material, limits and zones are those of examples/ge_winner.py. Elements are 1.15 mm as for the winner,
-and larger in proportion for parts with more volume, so that the number of elements stays about the same.
+Fixed beforehand: loads, material, limits and zones are those of examples/ge_winner.py. Elements are 1.7 mm (as for the winner in
+robustness.py, because of the memory), and larger in proportion for parts with more volume, so that the number of elements stays about the same.
 """
 import csv
 import json
@@ -113,7 +113,7 @@ def problem_for(number, X, F):
                  field_data={"domain": np.array([1, 3]), "bolt": np.array([2, 2]), "pin": np.array([3, 2]), "rest": np.array([4, 2])}),
                  file_format="gmsh22", binary=True)
     volume = abs(np.einsum("ij,ij->", X[F[:, 0]], np.cross(X[F[:, 1]], X[F[:, 2]]))/6)
-    size = round(1.15*max(1.0, (volume/76798)**(1/3)), 2)
+    size = round(1.7*max(1.0, (volume/76798)**(1/3)), 2)
     text = PROBLEM.replace("GE challenge winner (SimJEB 566)", f"SimJEB {number}").replace("winner.msh", "part.msh").replace("part_mesh_size: 1.15 mm", f"part_mesh_size: {size} mm")
     assert f"{size} mm" in text and "part.msh" in text
     (folder/"part.yaml").write_text(text, encoding="utf-8")
