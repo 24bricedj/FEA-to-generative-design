@@ -9,16 +9,16 @@ Branch `side-loads`. Updated 2026-12-25.
 | | Step | State |
 |---|---|---|
 | 1 | README: what the bolts are really held by, 626 MPa beside 523 | done |
-| 2 | Verifier flaws 1, 2 and 3 (`break-testing/VERIFIER_FLAWS.md`), each with a test that fails first. Then all final numbers again | the three fixes are written and tested. Not frozen yet: first I measure how long the longer search takes on a GE part. The numbers below are still the old ones |
-| 3 | `caldera run` stops when a sharp inside corner of the drawing decides the result, and names the corner | written and tested on small parts. The bell crank from the blind trial is next |
-| 4 | Two new GE brackets from scratch, held at the hole walls only: one for a side force of 5% of each pull, one for pulls tilted by 5° | the first one is being designed |
-| 5 | Verify both, tilt study, table and chart of mass against allowed tilt | open |
+| 2 | Verifier flaws 1, 2 and 3 (`break-testing/VERIFIER_FLAWS.md`), each with a test that fails first. Then all final numbers again | fixed, and frozen with commit `2f7c1dd`. The final numbers are calculated again after the first design run. **All numbers below are still from the verifier of 24 December** |
+| 3 | `caldera run` stops when a sharp inside corner of the drawing decides the result, and names the corner | done. The two parts from the blind trial that failed at such corners now stop after round 1 and name the edges I had to find by hand (`break-testing/blind/BLIND.md`) |
+| 4 | Two new GE brackets from scratch, held at the hole walls only: one for a side force of 5% of each pull, one for pulls tilted by 5° | the first one is being designed. Its first part has 286 g and misses: at most 787 of 706 MPa, near the bolts 611 of 600. Round 2 is running |
+| 5 | Verify both, tilt study, table and chart of mass against allowed tilt | scripts are written (`break-testing/tilt_study.py`, `tilt_chart.py`) |
 | 6 | One page report | open |
 
 Fixed by decision: the 284.5 g bracket stays the contest version, the margin stays 5%, the saved print predictions stay as they are.
 
-**The side force design started with the old verifier.** It runs from its own read-only copy of commit `547c88f` in `results/code/`, so no edit in `caldera/` can reach it. Any number it prints is not final:
-its last part is judged again by the fixed, frozen verifier, and only that number will be reported.
+**The side force design started before the verifier was fixed.** Its first part was still designed next to the old verifier, but nothing was judged by it: I moved the run to the fixed code first. It works from its own
+read-only copy in `results/code/`, so no edit in `caldera/` can reach it. From round 2 on that is the frozen code. Any number it prints is not final: its last part is judged again by the frozen verifier, and only that number will be reported.
 
 ## In short
 
@@ -36,7 +36,7 @@ verifier (code `3b7c3d4` to `c6b773b`, 24 December), and all three parts were de
   Against the winner, held in the same way, it has 17% less mass and a little over half the peak stress, and it is stiffer in all four load cases.
 - **The repaired 254 g design passes too, and it is 16 g lighter:** 268.4 g, at most 656 of 706 MPa, at the bolts 551 of 600. Which of the two you show is your choice (section 4).
 - **On your computer:** open `report.html` in `results/engine_mount`, `results/upright` and `results/ge_bracket`. The part itself is `part.stl` beside it. Results of older versions are in `results/earlier`.
-- **Tests:** all 466 fast and all 11 slow ones pass (24 December, on Windows).
+- **Tests:** all 487 fast ones pass with the frozen verifier (25 December, on Windows). The 11 slow ones last passed on 24 December and are run again before the pull request.
 - **Nothing has been printed or loaded yet.** All of this is the result of a linear model.
 - **The 682 MPa claim for the 254 g part is withdrawn** (23 December). With force-loaded cuts the highest computed stress is 696 MPa and the upper bound 760 MPa; 4 of 88 checks are over the 706 MPa limit.
   The README on this branch says so. `main` still shows the old number until this branch is merged.
