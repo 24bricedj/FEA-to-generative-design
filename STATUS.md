@@ -4,23 +4,92 @@ Branch `side-loads`. Updated 2026-12-25.
 
 **The testing phase** (25 December, merged) tried to break all of this: [`BREAK_REPORT.md`](BREAK_REPORT.md). The GE bracket misses its limit when its loads tilt by 5°, and it was held differently from GE's winner.
 
+## Resume here
+
+Paused on 25 December 2026, 17:05. Nothing is running.
+
+**Done:** the README about the bolt supports (decision 1). The verifier is fixed, tested and frozen, and every finished part was judged again (2). `run` stops at sharp corners of the drawing (3). The bracket for a 5% side force is designed and final (half of 4).
+
+**Final numbers**, all from the frozen verifier (`caldera/verify.py` of `2f7c1dd`, fingerprint `9ca5e5a6d5b5`). Stresses are "at most", in MPa. The full reports are in `results/final/`, on this computer only.
+
+| Part | Mass | Highest stress (limit) | Near the bolts (limit 600) | 24 December | Verdict |
+|---|---|---|---|---|---|
+| Engine mount | 98.1 g | 270.5 (300) | – | 271 | passes |
+| Engine mount with less overhang | 113.7 g | 265.0 (300) | – | 265 | passes |
+| Suspension upright | 428.4 g | no bound at one sharp corner. Computed: 111 (120) | – | 114 | **no longer passes** |
+| Bell crank, rounded | 77.5 g | 272.6 (280) | – | 273 | passes |
+| GE contest bracket, bolts hold walls and rings | 284.5 g | 644.6 (706) | 520.3 | 645, 523 | passes |
+| GE contest bracket, walls only | 284.5 g | 668.4 (706) | **626.3** | 691, 626 | misses by 4% near the bolts |
+| Repaired 254 g design, walls and rings | 268.4 g | 655.2 (706) | 536.2 | 656, 551 | passes |
+| Repaired 254 g design, walls only | 268.4 g | 684.6 (706) | **682.2** | never checked | **misses by 14% near the bolts** |
+| **New: 5% side force, walls only** | 296.9 g | 699.5 (706) | 549.6 | – | **passes** |
+| GE's winner, walls only | 343.3 g | **1,229 computed** (706). No bound at 12 sharp corners | **731.6** | 1,229 computed, 741 | misses |
+
+**New, and not good:**
+
+- **The upright no longer passes.** At one sharp inside corner, (9, −21, −45), the stress in cornering keeps rising with every finer mesh: 67, 73, 79, 99 MPa. So no upper bound can be given, although the highest computed stress is 111 of 120 MPa.
+- **The repaired 254 g design needs the rings.** Held at the hole walls only, it misses its bolt limit by 14%.
+- GE's winner has 12 sharp corners without a bound, not 3. Its 1,229 MPa stays.
+
+**All other numbers in this file and in the README are still from 24 December.**
+
+**Left**, in this order, one at a time. The commands start in the project folder and work in PowerShell and in Git Bash.
+
+1. Design the bracket for a tilt of 5° (4 to 5 hours). If it is interrupted, the same commands go on from the last stored step.
+   ```
+   cd results/code/2f7c1dd
+   ../../../.venv/Scripts/python -m caldera run ../../../examples/ge_bracket_tilt5.yaml --out ../../ge_bracket_tilt5
+   cd ../../..
+   ```
+2. Judge its final part on its own (half an hour).
+   ```
+   .venv/Scripts/python break-testing/final_numbers.py ge_tilt5
+   ```
+3. Tilt study. My estimate is 1 to 3 hours per line: one check takes 15 to 30 minutes, and a line needs 3 to 6. Angles that are done are not repeated. The last four lines are extras.
+   ```
+   .venv/Scripts/python break-testing/tilt_study.py ge_bracket 5 10 allowed
+   .venv/Scripts/python break-testing/tilt_study.py ge_side5 0 5 10 allowed
+   .venv/Scripts/python break-testing/tilt_study.py ge_tilt5 0 5 10 allowed
+   .venv/Scripts/python break-testing/tilt_study.py ge_winner 0 5 10
+   .venv/Scripts/python break-testing/tilt_study.py ge_254g 5 10 allowed
+   .venv/Scripts/python break-testing/tilt_study.py ge_tilt5 pin allowed
+   .venv/Scripts/python break-testing/tilt_study.py ge_side5 pin allowed
+   .venv/Scripts/python break-testing/tilt_study.py ge_bracket pin allowed
+   ```
+4. Table and chart of mass against allowed tilt.
+   ```
+   .venv/Scripts/python -X utf8 break-testing/tilt_chart.py images/ge_tilt.png
+   ```
+5. **To decide:** repair the upright, or write in the README that it does not pass? To repair it (up to 2 hours, its mass will change), work on a copy, so that the old part stays:
+   ```
+   cp -r results/upright results/upright_2
+   .venv/Scripts/python -m caldera run examples/upright.yaml --out results/upright_2
+   ```
+6. Writing, no command: the new numbers in the README, in this file and in `break-testing/ROBUSTNESS.md`, and the one page report `SIDE_LOADS_REPORT.md`. Drafts are in `results/_work/side_loads/`, on this computer only.
+7. Open the pull request, in PowerShell. Never merge it. The tests only have to run again if code changes: all 488 fast and 11 slow ones passed with this code.
+   ```
+   & "C:\Program Files\GitHub CLI\gh.exe" pr create --base main --head side-loads --title "Side loads: frozen verifier, two new GE brackets, allowed tilt" --body-file SIDE_LOADS_REPORT.md
+   ```
+
 ## Now: branch `side-loads`
 
 | | Step | State |
 |---|---|---|
 | 1 | README: what the bolts are really held by, 626 MPa beside 523 | done |
-| 2 | Verifier flaws 1, 2 and 3 (`break-testing/VERIFIER_FLAWS.md`), each with a test that fails first. Then all final numbers again | fixed, and frozen with commit `2f7c1dd`. The final numbers are being calculated again, one part after the other. **All numbers below are still from the verifier of 24 December** |
+| 2 | Verifier flaws 1, 2 and 3 (`break-testing/VERIFIER_FLAWS.md`), each with a test that fails first. Then all final numbers again | done. Frozen with commit `2f7c1dd`, and every finished part is judged again (table above). The new numbers are not in the README yet |
 | 3 | `caldera run` stops when a sharp inside corner of the drawing decides the result, and names the corner | done. The two parts from the blind trial that failed at such corners now stop after round 1 and name the edges I had to find by hand (`break-testing/blind/BLIND.md`) |
-| 4 | Two new GE brackets from scratch, held at the hole walls only: one for a side force of 5% of each pull, one for pulls tilted by 5° | the side force bracket is done after 3 rounds: **296.9 g, at most 700 of 706 MPa, near the bolts 550 of 600**, thinnest wall 1.41 mm. Round 1 (286.0 g) missed by 11.5%. Round 2 (293.7 g) missed by 28%, because the optimizer had opened a small hole in a loaded web. The part is being judged once more now, on its own. The tilt bracket comes after the final numbers |
-| 5 | Verify both, tilt study, table and chart of mass against allowed tilt | scripts are written (`break-testing/tilt_study.py`, `tilt_chart.py`) |
+| 4 | Two new GE brackets from scratch, held at the hole walls only: one for a side force of 5% of each pull, one for pulls tilted by 5° | the side force bracket is done after 3 rounds: **296.9 g, at most 700 of 706 MPa, near the bolts 550 of 600**, thinnest wall 1.41 mm. Round 1 (286.0 g) missed by 11.5%. Round 2 (293.7 g) missed by 28%, because the optimizer had opened a small hole in a loaded web. The frozen verifier judged the part once more on its own and found the same, so these numbers are final. The tilt bracket is not started |
+| 5 | Verify both, tilt study, table and chart of mass against allowed tilt | scripts are written (`break-testing/tilt_study.py`, `tilt_chart.py`), nothing has been run |
 | 6 | One page report | open |
 
 Fixed by decision: the 284.5 g bracket stays the contest version, the margin stays 5%, the saved print predictions stay as they are.
 
 **The side force design started before the verifier was fixed.** Its first part was still designed next to the old verifier, but nothing was judged by it: I moved the run to the fixed code first. It works from its own
-read-only copy in `results/code/`, so no edit in `caldera/` can reach it. From round 2 on that is the frozen code. Any number it prints is not final: its last part is judged again by the frozen verifier, and only that number will be reported.
+read-only copy in `results/code/`, so no edit in `caldera/` can reach it. From round 2 on that is the frozen code. Its last part was then judged again by the frozen verifier on its own, and only those numbers are reported.
 
 ## In short
+
+**Still the numbers of 24 December. The new ones are under [Resume here](#resume-here), and the upright no longer passes.**
 
 `caldera run problem.yaml` turns a problem file into a closed, printable part and a report with a checked peak stress. Three parts were made this way, and each one meets all its limits. All numbers here come from one version of the
 verifier (code `3b7c3d4` to `c6b773b`, 24 December), and all three parts were designed with a margin of 5% below their stress limits:
