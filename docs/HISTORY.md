@@ -30,7 +30,7 @@ Paused on 25 December 2026, 17:05. Nothing is running.
 | GE contest bracket, walls only | 284.5 g | 668.4 (706) | **626.3** | 691, 626 | misses by 4% near the bolts |
 | Repaired 254 g design, walls and rings | 268.4 g | 655.2 (706) | 536.2 | 656, 551 | passes |
 | Repaired 254 g design, walls only | 268.4 g | 684.6 (706) | **682.2** | never checked | **misses by 14% near the bolts** |
-| **New: 5% side force, walls only** | 296.9 g | 699.5 (706) | 549.6 | – | passed then, **withdrawn** (finding 43) |
+| **New: 5% side force, walls only** | 296.9 g | 699.5 (706) | 549.6 | – | passed then, **misses** with the second verifier (finding 43) |
 | GE's winner, walls only | 343.3 g | **1,229 computed** (706). No bound at 12 sharp corners | **731.6** | 1,229 computed, 741 | misses |
 
 **New, and not good:**
@@ -473,9 +473,15 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    stress of all load cases together, so a hotter load case ended the search in the others. At (−82, −23, 38) on `ge_tilt5` it stopped after two meshes. Two more show 525, 527, 532, 537 MPa, still rising. Now every load case is judged
    as if it were the only one, and the part gets the worst answer (branch `verifier-2`, flaw 5 in its `break-testing/VERIFIER_FLAWS.md`). `second_look.py` then showed that both rises are probably none: at a fixed point the stress
    settles (flaw 6). That was not changed, because a verifier that is repaired until a part passes is worth nothing.
+   Under its ten load cases `ge_side5` misses with the new verifier as well, at a third place, (−82, −52, 25). There 1 MPa decides: the old one read 640, 643, 647, 651 MPa and said that it settles, the new one reads
+   640, 643, 646, 650 and says that it does not. At a fixed point the stress settles there too, at 656 MPa.
 44. **Another processor, another part.** One test failed now and then on GitHub's Linux computers, always with the same 8.32 g, where 7.78 g are allowed. Ten of them ran the same small plate, all with two threads: 5.93 g on two older AMD
    processors, 8.32 g on seven newer ones, 6.10 g on one from Intel. The newer ones have AVX-512, and NumPy and OpenBLAS pick other instructions there. So the last digits differ, and the optimizer amplifies them (finding 41). On this
    computer the test fails too (8.01 g) when OpenBLAS is told to work as on a processor of 2011. With the same instructions everywhere all nine AMD computers give the same 5.93 g to the last digit, and the Intel one 6.27 g. All these
    parts meet their stress limit. But 40% more mass for the same problem is a weakness of the optimizer, and fixed instructions only hide it from the test.
 45. **Typical is not minimum.** The yield stresses built into the program were typical values: 880 MPa for Ti-6Al-4V, 276 for 6061-T6, 503 for 7075-T6. The minimums in MIL-HDBK-5J for plate up to 2 in are 827, 241 and 462. They are
    corrected on the branch `heat-2`, with a source for every value in `materials/`. No calculated stress changes, only the safety factor in the reports: 1.54 and not 1.68 for the engine mount with its limit of 300 MPa.
+46. **What a second reader found.** On 27 December somebody who had not seen the work being done checked all new code. The new verifier held: no contradiction in 57 random parts with every combination of four load cases, where the
+   old one had 21. The things around it did not all hold. The picture in the report could leave the deciding place grey, although the verdict was right. The queue took a crash of the piston for a finished job. The comparison of old and new
+   could have used numbers of another verifier. The piston's pressure stress was held against the yield stress of a cold piston (33% instead of 50%). And no test noticed when all load cases shared the cap of 150 places. All of it is repaired
+   and has a test now (branches `verifier-2`, `heat-2`, `piston-0`).

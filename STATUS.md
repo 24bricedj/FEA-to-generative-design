@@ -3,14 +3,15 @@
 Branch `side-loads`, 27 December 2026. Every number here is calculated, not tested: nothing has been printed or loaded yet.
 The last working day on one page: [DAY_REPORT.md](DAY_REPORT.md).
 
-How each part got there, the comparison with the phase scripts and the findings 1 to 45 (code and documents name them by number) are in
+How each part got there, the comparison with the phase scripts and the findings 1 to 46 (code and documents name them by number) are in
 [docs/HISTORY.md](docs/HISTORY.md).
 
 ## What does not pass
 
-- **Both new GE brackets for side loads.** They met every limit under ten load cases and missed one under four of these ten. The verifier was wrong (finding 43). It is fixed on
-  the branch `verifier-2`. With it `ge_tilt5` misses: the stress at (−82, −23, 38) still rises on the fourth mesh (525, 527, 532, 537 MPa). `ge_side5` has no rising place any
-  more, but that is the friendlier of two answers, so it does not count as passing until you have decided.
+- **Both new GE brackets for side loads.** The first verifier passed them under ten load cases and not under four of these ten, so it was wrong (finding 43). The second one, on the
+  branch `verifier-2`, says that both miss under their ten: one place on each still rises on the fourth mesh, so it has no upper bound (limit 706 MPa). `ge_tilt5`: 545, 548, 554,
+  559 MPa at (−82, −23, 38). `ge_side5`: 640, 643, 646, 650 MPa at (−82, −52, 25). At fixed
+  points there both settle, at 529 and 656 MPa, so these rises are probably none (flaw 6). They count until you have decided.
 - **The suspension upright.** At one sharp inside corner, (9, −21, −45), the stress in cornering keeps rising with every finer mesh: 67, 73, 79, 99 MPa.
   So no upper bound can be given, although the highest computed stress is 111 of 120 MPa. It is not repaired: your own design will replace it.
 - **The GE contest bracket, held at the hole walls only** like GE's winner: 626.3 of 600 MPa near the bolts, 4% too much.
@@ -36,7 +37,7 @@ unless the table says "computed". The full reports are in `results/final/`, on t
 | GE contest bracket, walls only | 284.5 g | 668.4 (706) | **626.3** | misses by 4% near the bolts |
 | Repaired 254 g design, walls and rings | 268.4 g | 655.2 (706) | 536.2 | passes |
 | Repaired 254 g design, walls only | 268.4 g | 684.6 (706) | **682.2** | misses by 14% near the bolts |
-| GE bracket for a 5% side force, walls only | 296.9 g | 699.5 (706) | 549.6 | **withdrawn**, see above |
+| GE bracket for a 5% side force, walls only | 296.9 g | 699.5 (706) | 549.6 | **misses** with the second verifier, see above |
 | GE's winner, walls only | 343.3 g | **1,229 computed** (706). No bound at 12 sharp corners | **731.6** | misses |
 
 The model is linear and static, with perfectly rigid supports or free ball joints. Read a peak as good to about 3%. That is why designs keep a margin of 5%.
@@ -52,7 +53,8 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 
 ## Left, in this order
 
-1. **The queue**, started on 27 December at 11:48 in its own window: all final numbers and the tilt study with the second verifier, then the piston. 24 jobs, more than 20 hours by my estimate.
+1. **The queue**, running since 27 December in its own window: all final numbers and the tilt study with the second verifier, then the piston. 25 jobs, about a day by my estimate. It was started again at 15:07
+   with repaired scripts. The line before that says FAILED because the code changed. Its number was stored and counts.
    `results/verifier-2/overnight/summary.txt` says how far it is. If the window was closed, `break-testing/overnight.py` in `results/worktrees/verifier-2` goes on where it stopped. While it runs, no Python file and no
    example in that folder may change, and `results/worktrees/piston-0` has to stay.
 2. **Old and new side by side:** `break-testing/old_and_new.py` in the same folder writes `results/verifier-2/old_and_new.md`. It marks every verdict that got friendlier. Each of those needs a look with `second_look.py` first.
@@ -77,7 +79,8 @@ estimate that counts the finest meshes, and `computed` in `summary.json` as the 
 - **26 December.** The upright is not repaired. Heat in 3D is built up to thermal stress (H1, H2). The coupled gradient waits until you have derived it.
 - **Always.** You merge, nobody else, and nothing is pushed to `main`.
 
-**Open for you, from 27 December** (DAY_REPORT.md): the rises that are probably none, the proposed fix for the Linux test, the loads of the piston, the density of 7075-T6.
+**Open for you, from 27 December** (DAY_REPORT.md): when a stress counts as rising (flaw 6), one sentence in `verify.py` that is not exact (flaw 7), the proposed fix for the
+Linux test, the loads of the piston, the density of 7075-T6.
 
 **Open for you:** the old `ge_bracket_254g.stl` is still public. Replace it, remove it, or leave it with its warning? I would leave it: it is part of the record
 of Phase 10, and the README says what is wrong with it.

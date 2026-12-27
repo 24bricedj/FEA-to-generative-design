@@ -1116,7 +1116,7 @@ In GE's design space the bolt faces are the walls of the four holes **and the fl
 
 Which column is right depends on the washers. One that is stiff, 16 mm wide and pressed on hard holds the ring as well, a loose one does not. So "meets every limit" is true for the first column only.
 
-**Withdrawn on 27 December, until it is calculated again:** the next paragraph says that this part meets every limit. Under fewer loads the same verifier said that it misses one. The verifier was wrong, and the numbers are being calculated again ([STATUS.md](STATUS.md)). Until then the part does not count as passing.
+**Withdrawn on 27 December:** the next paragraph says that this part meets every limit. The verifier that said so was wrong. The repaired one says that the part misses: at one place the stress still rises on the fourth mesh (640, 643, 646, 650 MPa), so there is no upper bound that could be held against the limit of 706 MPa. At a fixed point there the stress settles at 656 MPa, so this may be a weakness of the check and not of the part. It counts until that is decided ([STATUS.md](STATUS.md)).
 
 **A third part does not need the rings.** `examples/ge_bracket_side5.yaml` starts from the problem file alone too, but with the bolts held at the hole walls only, and with a side force of 5% of each pull along the pin added. It has 296.9 g and meets every limit: at most 699.5 of 706 MPa, near the bolts at most 549.6 of 600 MPa. Its thinnest wall is 1.41 mm. It took three rounds.
 
