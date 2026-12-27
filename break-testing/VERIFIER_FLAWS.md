@@ -83,22 +83,23 @@ no test had noticed if all load cases together shared the cap of 150 places.
 
 ## 6. A rise that is none
 
-`second_look.py` follows the stress at fixed points instead of taking the highest value in a ball. At both places of flaw 5 the stress settles:
+`second_look.py` follows the stress at fixed points instead of taking the highest value in a ball. At both places of flaw 5, and at one more on `ge_side5`, the stress settles:
 
 | Bracket, place | Highest value in the ball, mesh by mesh (1 to 0.06 mm) | At the hottest fixed point | Limit |
 |---|---|---|---|
 | `ge_side5`, `diagonal`, (-140, -32, 1) | 354.8, 357.1, 359.9, 362.3, 364.7 | 338.8, 338.0, 337.8, 337.7, 337.7 | 600 |
 | `ge_tilt5`, `vertical`, (-82, -23, 38) | 524.6, 526.1, 530.9, 536.1, 537.5 | 512.5, 522.6, 527.4, 528.8, 529.1 | 706 |
+| `ge_side5`, `diagonal left`, (-82, -52, 25) | 647.7, 647.4, 653.0, 657.5, 661.7 | 624.4, 643.4, 651.6, 654.3, 655.5 | 706 |
 
 - **`ge_side5`: the edge of the ball.** The stress climbs towards a hotter place 3 mm away (364 MPa, it settles). So the highest value lies at the edge of what the ball reads, 0.04 to 0.4 mm from it, and every finer mesh has nodes closer to that edge.
 - **`ge_tilt5`: it settles late.** The place is a smooth inside curve. The step from the fourth to the fifth mesh is only 1.4 MPa, in a ball of 2.5 elements. The verifier takes a ball of 1.6 elements for its fifth mesh, or stops after four.
 
-Both errors are on the safe side: a part is called unsafe although it may be fine. *Not changed*, because a verifier that is repaired until a part passes is worth nothing. Two repairs are possible, and both need Dexter's yes and all final numbers again:
-a new ball around a highest value that lies at the edge, and a fifth mesh in the ball of 2.5 elements (1.9 million tets, 90 seconds and about 10 GB for each such place).
-
 **One MPa decides.** Both verifiers looked at (-82, -52, 25) on `ge_side5` under `diagonal left`, with four meshes. The first one read 640, 643, 647, 651 MPa and said that it settles. The second one reads 640, 643, 646, 650 MPa and says that it does
-not. A place counts as rising when its last step is the largest, and here all steps are 3 to 4 MPa. A hotter place, which settles at 666 MPa (at most 671 of 706), is 2 mm away, so this may be the edge of the ball once more. That is a guess until the
-queue has followed the fixed points there (its job `look_ge_side5`). Until then the bracket misses.
+not. A place counts as rising when its last step is the largest, and here all steps are 3 to 4 MPa. It is the edge of the ball once more: a hotter place, which settles at 666 MPa (at most 671 of 706), is 2 mm away, and on the third and
+the fifth mesh the highest value lies within 0.01 mm of the edge. At the hottest fixed point the steps shrink from 19 to 1.2 MPa. The bracket still counts as missing its limit, for the reason below.
+
+These errors are on the safe side: a part is called unsafe although it may be fine. *Not changed*, because a verifier that is repaired until a part passes is worth nothing. Two repairs are possible, and both need Dexter's yes and all final numbers again:
+a new ball around a highest value that lies at the edge, and a fifth mesh in the ball of 2.5 elements (1.9 million tets, 90 seconds and about 10 GB for each such place).
 
 **The bounds are estimates, not proofs.** At (-82, -26, 37) on `ge_tilt5` the verifier says "at most 535 MPa" after three meshes. A fifth mesh reads 539, 0.7% more. A part that meets its limit by less than about 1% has not really shown that it does.
 
