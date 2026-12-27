@@ -1,5 +1,6 @@
 """The verifier against exact solutions, and against Phase 10's own judgement."""
 import copy
+from itertools import combinations
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -413,3 +414,112 @@ def test_limits_are_judged_with_the_verified_number(cavity):
     assert np.isclose(value, v.peak) and limit == 300 and ok
     z = m.nodes[:, 2]                                                          # stress is not read next to the support and the load
     assert np.isnan(v.allowed[(z < 1) | (z > 39)]).all() and (v.allowed[(z > 15) & (z < 25)] == 300).all()
+
+
+# ------------------------------------------------------------------ fewer load cases, or more
+def tapered(**changes):
+    """A bar that gets thinner towards its top at z = 80: 100 MPa at the bottom and 200 at the top under a pull of 200 MPa."""
+    X, T = box_mesh((2, 2, 32), (5, 5, 80), jitter=0.0)
+    X[:, :2] = 2.5 + (X[:, :2] - 2.5)*(1 - 0.293*X[:, 2:]/80)
+    d = {**copy.deepcopy(BAR), "regions": {**BAR["regions"], "top": {"plane": {"normal": "z", "offset": 80}}, "tip": {"all_of": [{"box": [[-1, -1, 62], [6, 6, 79.9]]}]}}, **changes}
+    return d, X, T
+
+
+def with_cases(d, X, T, names):
+    """What the verifier says about the same part when only these load cases exist."""
+    m = build_model(load_problem({**copy.deepcopy(d), "load_cases": {n: copy.deepcopy(d["load_cases"][n]) for n in names}}), Mesh(X, T))
+    return verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, log=lambda *a: None)
+
+
+def readings_per_case(series):
+    """Like `readings`, but every load case has its own: series(case, place)."""
+    class Readings:
+        verdicts = Ball.verdicts
+
+        def __init__(self, part, P, radius):
+            self.part, self.peaks, self.where = part, [], np.zeros((len(part.cases), 1, 3)) + P
+            self.levels = [series(case, P) for case in part.cases]
+            self.refine()
+
+        def refine(self):
+            self.peaks.append(np.array([[q[len(self.peaks)]] for q in self.levels]))
+    return Readings
+
+
+PULL, BEND, TWIST = [{"region": "top", "pressure": -200}], [{"region": "top", "force": [40, 0, 0]}], [{"region": "top", "moment": [0, 0, 2000]}]
+missed = lambda v: {name for name, _, _, met in v.limits if not met}
+
+
+def test_fewer_load_cases_never_give_a_worse_verdict(monkeypatch):
+    """Two GE brackets met every limit under ten load cases and missed one under four of the same ten (27 December 2026). Taking loads away cannot
+    make a part worse. Here the readings are random, some settle and some do not, and every part of the three load cases is asked."""
+    def series(case, P):
+        """At one place in seven the steps grow and at the others they shrink. Every load case has a strength of its own."""
+        strength = np.random.default_rng([seed, *case.encode()]).uniform(0.4, 0.92)*706
+        r = np.random.default_rng([seed, *case.encode(), *np.round(100*P).astype(int).tolist()])
+        first = strength*r.uniform(0.6, 1)
+        grows = r.uniform(1.1, 1.5) if r.random() < 1/7 else r.uniform(0.2, 0.6)
+        return np.cumsum(np.r_[first, first*r.uniform(0.006, 0.012)*grows**np.arange(4)]).tolist()
+
+    monkeypatch.setattr("caldera.verify.Ball", readings_per_case(series))
+    d, X, T = tapered(load_cases={"pull": PULL, "bend": BEND, "twist": TWIST}, constraints={"max_stress": 706})
+    wrong, verdicts = [], []
+    for seed in range(20):
+        says = {names: missed(with_cases(d, X, T, names)) for n in (1, 2, 3) for names in combinations(d["load_cases"], n)}
+        verdicts += says.values()
+        wrong += [f"seed {seed}: {few} alone miss a limit, {more} meet it" for few in says for more in says if set(few) < set(more) and not says[few] <= says[more]]
+    assert 0.2 < np.mean([bool(v) for v in verdicts]) < 0.8                    # both answers are common, so this tests something
+    assert not wrong, f"{len(wrong)} times, first: {wrong[0]}"
+
+
+def test_a_load_case_does_not_hide_a_stress_that_rises_in_another(monkeypatch):
+    """The readings that did it, from the bracket for pulls tilted by 5 degrees. `diagonal left` has 671 MPa at one place. At another one `vertical` reads
+    525, 527, 532, 537 MPa and does not settle. But after two meshes it had a bound of 638, less than 671, so nobody looked any further."""
+    high, rises, low = [644.7, 647.3, 652.7, 661.7, 665.6], [524.6, 526.7, 531.9, 537.1, 542.7], [200.0, 201.0, 201.2, 201.2, 201.2]
+    monkeypatch.setattr("caldera.verify.Ball", readings_per_case(lambda case, P: (high if P[2] > 40 else low) if case == "diagonal left" else rises if P[2] < 40 else low))
+    d, X, T = tapered(load_cases={"diagonal left": PULL, "vertical": BEND}, constraints={"max_stress": 706})
+    alone, both = with_cases(d, X, T, ["vertical"]), with_cases(d, X, T, ["diagonal left", "vertical"])
+    assert missed(alone) == {"max_stress (MPa)"} and alone.rising == {"max_stress (MPa)": 542.7}
+    assert missed(both) == {"max_stress (MPa)"} and both.rising == alone.rising and any("'vertical'" in n for n in both.notes)
+
+
+def test_a_stress_without_a_bound_is_held_against_its_own_load_case():
+    """It counts from 60% of the highest stress that settles. That was the highest of all load cases, so a hotter one silenced it."""
+    from caldera.verify import Check, unsettled
+    check = lambda case, upper, growing: Check(x=[0, 0, 0], why="", case=case, zone="", limit=706.0, levels=[], h=0.1, finest=upper, estimate=upper, upper=upper, rate=0.5, growing=growing)
+    calm, rises, hotter = check("a", 500.0, False), check("a", 400.0, True), check("b", 690.0, False)
+    assert unsettled([calm, rises]) == [rises]
+    assert unsettled([calm, rises, hotter]) == [rises]                          # 60% of 690 is 414
+
+
+def test_a_weak_load_at_a_sharp_corner_next_to_a_strong_one_elsewhere():
+    """Real solutions. A bar with a slot is pulled gently, and in another load case its upper end is pressed together hard. The pull does not settle at the slot."""
+    X, T = box_mesh((10, 3, 20), (20, 6, 40))
+    x, _, z = X[T].mean(axis=1).T
+    used, inv = np.unique(T[~((x > 14) & (abs(z - 10) < 2))], return_inverse=True)
+    side = lambda at: {"all_of": [{"plane": {"normal": "x", "offset": at}}, {"box": [[-1, -1, 25.9], [21, 7, 36.1]]}]}
+    d = {**copy.deepcopy(BAR), "regions": {**BAR["regions"], "left": side(0), "right": side(20)}, "stress": {"exclude": 4}, "constraints": {"max_stress": 300},
+         "load_cases": {"pull": [{"region": "top", "pressure": -8}], "press": [{"region": "left", "pressure": 230}, {"region": "right", "pressure": 230}]}}
+    alone, other, both = (with_cases(d, X[used], inv.reshape(-1, 4), names) for names in (["pull"], ["press"], ["pull", "press"]))
+    assert missed(alone) and alone.rising["max_stress (MPa)"] < 100 and not missed(other)
+    assert missed(both) == missed(alone) and both.rising == alone.rising
+
+
+def test_stress_is_read_near_a_surface_that_only_another_load_case_uses():
+    """No stress is read next to a load, because there it depends on how the load was idealized. But a surface without a load is like any other. Close to
+    the thin end the pull makes 192 MPa, too much. A second load case that touches the same end lightly made that invisible, and the bar passed."""
+    d, X, T = tapered(constraints={"max_stress": 175}, stress={"exclude": 4}, load_cases={"pull": PULL, "touch": [{"region": "tip", "pressure": 0.01}]})
+    assert missed(with_cases(d, X, T, ["pull"])) == {"max_stress (MPa)"}
+    assert missed(with_cases(d, X, T, ["pull", "touch"])) == {"max_stress (MPa)"}
+
+
+def test_each_load_case_is_judged_as_if_it_were_the_only_one():
+    """To the last digit: the same places, meshes and readings, whatever other load cases there are. That is why fewer of them can never be worse."""
+    d, X, T = tapered(load_cases={"pull": PULL, "bend": BEND, "twist": TWIST}, constraints={"max_stress": 300})
+    together = with_cases(d, X, T, ["pull", "bend", "twist"])
+    for case in d["load_cases"]:
+        alone = with_cases(d, X, T, [case])
+        found = [[(c.why, c.x, c.levels, c.growing) for c in v.checks if c.case == case] for v in (alone, together)]
+        assert found[0] and sorted(found[0]) == sorted(found[1])
+        assert together.compliance[case] == alone.compliance[case] and np.array_equal(together.stress[case], alone.stress[case])
+        assert max(c.upper for c in together.checks if c.case == case) >= alone.peak
