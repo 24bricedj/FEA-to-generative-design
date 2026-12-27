@@ -556,3 +556,41 @@ so the longer search costs minutes, and only a part that meets its limits gets i
 **3.** If the elements do not see the cavity at all, the whole part reads the stress of the bar, S, and the truth is 2 S. The rule looks there as long as `1.4 S` is above the peak, so for every
 peak up to 1.4 S. Between 1.4 S and 2 S it is missed. No factor is safe for a detail that the elements do not see. Its size is: where the surface has a radius smaller than about one element, the reading is not to be
 trusted, whatever it says. In a part of this package no hollow is sharper than half of `min_gap`, unless the geometry file has one.
+
+## 22. Heat through a surface
+
+**1.** With `T = sum of N_j T_j` the term becomes
+
+    integral of N_i h (T_inf - T) dA = h T_inf A/3 - sum over j of (h * integral of N_i N_j dA) T_j
+
+The first part is known and stays on the right side, a third on each corner, like a flux of `h T_inf`. The second part contains the unknown T_j, so it moves to the left side and adds to K:
+
+    h A/12 [[2, 1, 1], [1, 2, 1], [1, 1, 2]]
+
+Its rows add up to `h A/3`. So with T = T_inf everywhere both sides are equal, and no heat flows. The rows of `B^T B k V` add up to zero instead: without this matrix and without a known temperature, any constant could be
+added to T. One surface with convection is enough to hold the temperature.
+
+**2.** Through the ring at radius r goes `Q' = -k 2 pi r dT/dr` per metre, so the metal has a drop of `Q' ln(b/a)/(2 pi k)`. At a wall `Q' = 2 pi r h (T_fluid - T_wall)`. The three resistances are
+
+    inside    1/(2 pi 0.01 3000)   = 0.005305 m K/W
+    metal     ln(2)/(2 pi 50)      = 0.002206
+    outside   1/(2 pi 0.02 2000)   = 0.003979        together 0.011490
+
+So `Q' = 80/0.011490 = 6962 W` per metre. The inner wall has `100 - 6962*0.005305 = 63.1 °C`, the outer one `20 + 6962*0.003979 = 47.7 °C`. Only 15 of the 80 degrees are in the metal: a metal that conducts better would
+change little.
+
+## 23. Stress from heat
+
+**1.** The strains of a linear tet are constant, so B is, and D too. Only the temperature changes inside, and it stands there as a factor:
+
+    f_th = B^T D [1, 1, 1, 0, 0, 0] alpha * integral of (T - T_ref) dV
+
+Every shape function has the integral V/4, so that integral is `V ((T1 + T2 + T3 + T4)/4 - T_ref) = V dT`. The load is the same, and so is the displacement. Only the stress differs: `D [1, 1, 1, 0, 0, 0]` is
+`E/(1 - 2 nu)` in the three normal directions, so with the linear T it would change inside the tet by `-E alpha (T - average)/(1 - 2 nu)`. But `B u` is constant there and cannot follow. The average is the stress in the middle
+of the tet, and the rest gets smaller with the elements.
+
+**2.** All three stresses are the same, and no direction may stretch: `0 = (sigma - 2 nu sigma)/E + alpha dT`, so `sigma = -E alpha dT/(1 - 2 nu)`. The bar is free at its sides, so its two other stresses are zero and
+`0 = sigma/E + alpha dT`. In the block the walls at the sides press too, and that pushes along the bar as well. For 6061-T6 (nu = 0.33) the factor is 1/0.34 = 2.94: 4.78 MPa per degree instead of 1.63.
+
+The von Mises stress of the block is zero, because it is pressed the same from all sides and does not change its shape. For the yielding of a metal that is right, but `check` does not show such a pressure. The bar has the full
+`E alpha dT`, and 6061-T6 reaches its 276 MPa after 170 degrees.

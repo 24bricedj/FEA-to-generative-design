@@ -32,6 +32,8 @@ module says which function comes from which phase.
 | 19 | A sharper projection without a jump | it is short, and it shows what the optimizer's variable really means |
 | 20 | One needle, 48,000 elements | |
 | 21 | Which places may be left out? | it is short, and it decides what "at most" is worth |
+| 22 | Heat through a surface | it is Phase 3 in 3D, plus the one term that Phase 3 did not have |
+| 23 | Stress from heat | it is short, and it shows what one temperature per tet leaves out |
 
 ---
 
@@ -460,3 +462,32 @@ of a finished part are easy ones. In the engine mount they rose by 11% at most, 
 **Hint.** For 1: multiply the chances. For 3: the package knows the smallest radius that it gave to the surface itself (`min_gap`), but not that of a part from somewhere else.
 
 **Where.** `caldera/verify.py`: `verify`, `RISE`. Test: `test_a_place_that_the_whole_part_reads_far_too_low_is_found`.
+
+## 22. Heat through a surface
+
+**What it does.** `caldera/heat.py` is Phase 3 in 3D: `k_e = B^T B k V`, and known temperatures move to the right side. New is a surface that a fluid touches. It brings in `h (T_inf - T)` per area,
+so the unknown temperature stands in the load.
+
+**Derive.**
+1. Put `q = h (T_inf - T)` into the surface term `integral of N_i q dA` of the weak form, with a T that is linear on a triangle. What stays on the right side, and which 3x3 matrix moves to the left?
+2. A steel pipe (k = 50 W/(m K)) has an inner radius of 10 mm and an outer radius of 20 mm. Inside runs a fluid of 100 °C with h = 3000 W/(m^2 K), outside one of 20 °C with h = 2000 W/(m^2 K).
+   How much heat goes through one metre of pipe, and how warm are its two walls?
+
+**Hints.** For 1: over a triangle, the integral of `N_i N_j` is A/12, and A/6 if i = j. For 2: the same heat passes every radius. Write each of the three temperature drops as that heat times a resistance.
+
+**Where.** `caldera/heat.py`: `convection`, `steady_heat`. Test: `test_gate_h1_a_hollow_cylinder_converges_to_the_log_profile_with_second_order` has the pipe of question 2, in mm and mW.
+
+## 23. Stress from heat
+
+**What it does.** Every tet gets one temperature, the average of its four corners, and wants to grow by `eps_th = alpha dT [1, 1, 1, 0, 0, 0]`. `F_th` is the load that would stretch it by just that.
+What it cannot grow is stress: `sigma = D (B u - eps_th)`.
+
+**Derive.**
+1. Inside a tet the temperature is linear, not constant. Show that the average of the corners still gives exactly the same `F_th`. What does the average leave out, then?
+2. A block that is held on all sides gets dT warmer. Show that its stress is `-E alpha dT/(1 - 2 nu)`. A bar between two walls has only `-E alpha dT`. How much is that per degree for 6061-T6, and how large is
+   the von Mises stress of the block, which is what `caldera check` prints?
+
+**Hints.** For 1: which factors of `B^T D eps_th` change inside a linear tet? For 2: Hooke's law with the thermal strain. In the block all three strains are zero, in the bar one strain and two stresses.
+
+**Where.** `caldera/heat.py`: `assemble_thermal_load`, `thermal_stress`. Tests: `test_the_thermal_load_would_stretch_every_tet_by_its_own_expansion`,
+`test_gate_h2_a_block_held_on_all_sides_has_the_stress_of_the_closed_form`, `test_a_bar_between_two_rigid_walls_has_the_stress_of_the_textbook`.

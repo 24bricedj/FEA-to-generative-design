@@ -26,7 +26,7 @@ from dataclasses import dataclass
 import numpy as np
 import scipy.sparse as sp
 
-from .element import all_gradients, element_dofs, element_stress, iso_D_3d, signed_volumes, tet_B, tet_gradients
+from .element import all_gradients, element_dofs, element_stress, iso_D_3d, mises, signed_volumes, tet_B, tet_gradients
 from .loads import nodal_areas, triangle_areas
 from .problem import ProblemError
 from .solver import Factorization, SolveError
@@ -176,3 +176,23 @@ def assemble_thermal_load(nodes, tets, T, T_ref, E, nu, alpha):
 def thermal_stress(nodes, tets, u, T, T_ref, E, nu, alpha):
     """The 6 stresses of every element, sigma = D (B u - eps_th). The displacement u must come from a load that contains F_th."""
     return element_stress(nodes, tets, u, E, nu) - _held_back(T, tets, T_ref, E, nu, alpha)
+
+
+# ------------------------------------------------------------------------ the heat of a problem file
+@dataclass
+class HeatedPart:
+    field: TemperatureField
+    alone: float                  # highest von Mises stress of the heat alone, MPa, where stress is read
+    peak: dict                    # load case -> the same, together with the loads of that case
+
+
+def heat_solid_part(model):
+    """The completely solid design space with the heat of its problem file, as model.check_targets analyses it with the loads."""
+    p, m = model.problem, model.problem.material
+    field = steady_heat(model.nodes, model.tets, model.regions, m.conductivity, p.heat.surfaces)
+    known = field.T, p.heat.reference, m.E, m.nu, m.expansion
+    F_th = assemble_thermal_load(model.nodes, model.tets, *known)
+    model.solver.factor(np.ones(len(model.V)))
+    U = model.solver.solve(np.column_stack([F_th, F_th[:, None] + model.F]))
+    alone, *peaks = (float((model.weight*mises(thermal_stress(model.nodes, model.tets[model.measured], u, *known))).max()) for u in U.T)
+    return HeatedPart(field, alone, dict(zip(model.cases, peaks)))

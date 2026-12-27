@@ -122,7 +122,7 @@ def test_check_shows_the_heat(tmp_path, capsys):
     assert main(["check", str(write_problem(tmp_path, **changes))]) == 0
     plain = capsys.readouterr().out
     assert "heat" not in plain and "°C" not in plain
-    assert [l for l in plain.splitlines() if l not in out.splitlines()] == ["  wall: 96 mm^2 around [0, 2, 12]: support", "  end: 96 mm^2 around [40, 2, 12]: not used"]
+    assert {l for l in plain.splitlines() if l not in out.splitlines()} == {"  wall: 96 mm^2 around [0, 2, 12]: support", "  end: 96 mm^2 around [40, 2, 12]: not used"}
 
 
 @pytest.mark.parametrize("command", ["run", "preview", "verify"])

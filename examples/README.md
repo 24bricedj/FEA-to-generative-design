@@ -85,6 +85,9 @@ Paths are relative to the problem file.
 material: {name: AlSi10Mg, E: 70 GPa, nu: 0.33, density: 2.67 g/cm^3, yield: 230 MPa}
 ```
 
+A problem with [heat](#heat) also needs `conductivity` and `expansion`, in the form `conductivity: 120 W/(m K)` and `expansion: 21 um/(m K)`. The built-in
+materials have both.
+
 ### regions
 
 Named patches of the surface. Everything else refers to them by name.
@@ -212,6 +215,26 @@ tip that points down is steep enough, but it starts in mid-air and still needs a
 `min_gap` also rounds inside corners: their radius is at least half of it, everywhere. A larger one lowers stress peaks for almost no
 weight. On the engine mount, 6 mm instead of 3 lowered the peak of the first round by 5% and added 0.1 g. On the upright, 8 instead of 5
 lowered it by 7% for 1% more weight. (Where a finished part is still too hot, it gets a larger radius by itself, and only there.)
+
+### heat
+
+```yaml
+heat:
+  reference: 20                          # at this temperature the part has no thermal stress. 20 °C is the default
+  surfaces:                              # every other surface is insulated
+    - {region: bolts, temperature: 20}                       # held at a temperature by something large
+    - {region: pin, flux: 5 W/cm^2}                          # heat that goes in, per area. Negative: it goes out
+    - {region: tip, convection: 50 W/(m^2 K), fluid: 25}     # air or a liquid flows past
+```
+
+**Only `caldera check` uses this block so far.** For the design space, completely solid, it calculates the temperatures once nothing changes any more, the heat
+through each of these surfaces, and the highest von Mises stress of the heat alone and together with each load case. The optimizer and the verifier do not know
+heat. So `run`, `preview` and `verify` refuse a file with this block, instead of making or judging a part without its heat.
+
+Temperatures may be in °C, K or °F. Bare numbers are °C, W/(m K), W/(m^2 K), W/m^2 and 1/K, whatever the `units` block says.
+
+A support holds its surface rigidly, so that surface cannot grow with the heat either. If what the part is bolted to gets warm as well, or gives way, the real
+stress is lower. And a part that is pressed the same from all sides has no von Mises stress at all, however hot it gets.
 
 ### settings
 

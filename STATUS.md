@@ -41,6 +41,8 @@ The model is linear and static, with perfectly rigid supports or free ball joint
   that no design can win against, and names the edge. How to write a problem file: [examples/README.md](examples/README.md).
 - All 488 fast and 11 slow tests pass with the frozen verifier (25 December, Windows). On GitHub the fast ones also pass on Linux.
 - One check can need 26 of the 31 GB of memory, for a few minutes at a sharp inside corner. Close other programs first.
+- **Heat, on the branch `heat-1` only:** `caldera check` calculates the steady temperatures of the solid design space and its thermal stress (`caldera/heat.py`,
+  tests in `tests/test_heat.py`). `run`, `preview` and `verify` refuse a problem file with heat. [NIGHT_REPORT.md](NIGHT_REPORT.md) has the evidence.
 - None of the three parts was close to buckling (finding 34), but that was checked once, with a separate script and slightly lighter versions of them.
 
 ## Left, in this order
@@ -54,7 +56,8 @@ The model is linear and static, with perfectly rigid supports or free ball joint
    ```
    & "C:\Program Files\GitHub CLI\gh.exe" pr create --base main --head side-loads --title "Side loads: frozen verifier, two new GE brackets, allowed tilt" --body-file SIDE_LOADS_REPORT.md
    ```
-4. **Heat in 3D**, branch `heat-1`: steady conduction (H1), thermal load and thermal stress (H2). Its pull request goes against `side-loads`.
+4. **Heat in 3D**, branch `heat-1`: steady conduction (H1), thermal load and thermal stress (H2) are built. Read its pull request against `side-loads`, and
+   answer questions 22 and 23 in `LEARNING.md` by hand.
 5. **Your own upright**, planned for 5 to 10 January: put its STEP file, loads, material and hub limit into `examples/upright.yaml`. `check` names what does
    not fit within seconds.
 6. **Print one part, load it, measure it.** One measured number is worth more than another mesh study. The upright is the right part for it.

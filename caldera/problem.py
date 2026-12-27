@@ -44,7 +44,14 @@ UNITS = {
     "mass": {"g": 1, "kg": 1e3, "mg": 1e-3, "lb": LB, "oz": LB/16},
     "area": {"mm^2": 1, "cm^2": 100, "m^2": 1e6, "in^2": IN**2},
     "volume": {"mm^3": 1, "cm^3": 1e3, "cc": 1e3, "m^3": 1e9, "in^3": IN**3},
+    # heat: mm, mW and degrees C. One W/(m K) is one mW/(mm K)
+    "temperature": {"°C": 1, "degC": 1, "K": 1, "°F": 5/9, "degF": 5/9},                  # the size of a degree; _Reader.temperature moves the zero
+    "conductivity": {"W/(m K)": 1, "W/m/K": 1, "W/(cm K)": 100, "W/(mm K)": 1e3},
+    "convection": {"W/(m^2 K)": 1e-3, "W/m^2/K": 1e-3, "W/(cm^2 K)": 10, "W/(mm^2 K)": 1e3},
+    "heat flux": {"W/m^2": 1e-3, "kW/m^2": 1, "MW/m^2": 1e3, "W/cm^2": 10, "W/mm^2": 1e3},
+    "expansion": {"1/K": 1, "/K": 1, "1/°C": 1, "/°C": 1, "1/°F": 1.8, "/°F": 1.8, "um/(m K)": 1e-6, "um/m/K": 1e-6, "ppm/K": 1e-6},
 }
+SI = {"convection": 1e-3, "heat flux": 1e-3}               # bare numbers of heat are in W and m, as in tables, whatever the units block says
 UNITS["moment"] = {f"{f}*{d}": a*b for f, a in UNITS["force"].items() for d, b in UNITS["length"].items()}
 UNITS["energy"] = {**UNITS["moment"], "J": 1e3, "mJ": 1.0, "kJ": 1e6}
 
@@ -56,6 +63,9 @@ def _find_unit(unit, kind):
         u = u.replace("-", "*")                                # lbf-in
         if u not in UNITS[kind] and u.count("*") == 1:
             u = "*".join(reversed(u.split("*")))               # in-lbf
+    if kind in ("temperature", "conductivity", "convection", "heat flux", "expansion"):
+        plain = lambda name: re.sub(r"[()*\-° ]", "", name)       # W/(m K), W/(m*K), W/mK and W/m-K are the same
+        return {plain(name): factor for name, factor in UNITS[kind].items()}.get(plain(u))
     return UNITS[kind].get(u)
 
 
@@ -89,13 +99,17 @@ class Material:
     nu: float
     density: float               # g/mm^3
     yield_stress: float = None   # MPa
+    # Only heat needs these two. They are not in the text of a material, because saved steps and rounds are found by that text
+    # (optimize.fingerprint). Nothing is saved with heat yet: once it is, the fingerprint has to contain them.
+    conductivity: float = field(default=None, repr=False)      # W/(m K) = mW/(mm K)
+    expansion: float = field(default=None, repr=False)         # 1/K
 
 
 # Typical handbook values. A real part should use its supplier's data sheet.
 MATERIALS = {
-    "Ti-6Al-4V": Material("Ti-6Al-4V", 113_800, 0.342, 4.43e-3, 880),
-    "6061-T6": Material("6061-T6", 68_900, 0.33, 2.70e-3, 276),
-    "7075-T6": Material("7075-T6", 71_700, 0.33, 2.81e-3, 503),
+    "Ti-6Al-4V": Material("Ti-6Al-4V", 113_800, 0.342, 4.43e-3, 880, 6.7, 8.6e-6),
+    "6061-T6": Material("6061-T6", 68_900, 0.33, 2.70e-3, 276, 167, 23.6e-6),
+    "7075-T6": Material("7075-T6", 71_700, 0.33, 2.81e-3, 503, 130, 23.6e-6),
 }
 
 
@@ -149,6 +163,12 @@ class HeatSurface:
     flux: float = None           # mW/mm^2, into the part
     convection: float = None     # the coefficient h, mW/(mm^2 K)
     fluid: float = None          # its temperature, degrees C
+
+
+@dataclass
+class Heat:
+    surfaces: list               # [HeatSurface]; all other surfaces are insulated
+    reference: float = 20.0      # degrees C: at this temperature the part has no thermal stress
 
 
 @dataclass
@@ -228,6 +248,7 @@ class Problem:
     manufacturing: Manufacturing = field(default_factory=Manufacturing)
     settings: Settings = field(default_factory=Settings)
     source: Path = None
+    heat: Heat = None                  # None: the problem has no heat
 
 
 # ---------------------------------------------------------------------------- checking
@@ -274,7 +295,7 @@ class _Reader:
 
     def __init__(self, raw, folder):
         self.raw, self.folder = raw, folder
-        self.unit = {k: 1.0 for k in UNITS}
+        self.unit = {k: SI.get(k, 1.0) for k in UNITS}
         self.regions, self.cases = {}, {}
 
     # -- small converters
@@ -340,7 +361,7 @@ class _Reader:
         m = self.raw["material"]
         if isinstance(m, str):
             m = {"name": m}
-        _table(m, "material", (), ("name", "E", "nu", "density", "yield"))
+        _table(m, "material", (), ("name", "E", "nu", "density", "yield", "conductivity", "expansion"))
         name = str(m.get("name", "unnamed"))
         base = MATERIALS.get(name)
         if base is None and not {"E", "nu", "density"} <= set(m):
@@ -363,7 +384,48 @@ class _Reader:
                            if isinstance(bare, (int, float)) and 1e-5 <= bare*f <= 0.0226), None)
             raise ProblemError(f"material.density = {rho:g} g/mm^3 is outside anything solid (osmium, the densest, "
                                "is 0.0226)." + (f" Did you mean '{bare} {better}'?" if better else ""))
-        return Material(name, E, nu, rho, sy)
+        k, alpha = (self.pos(m[key], key, f"material.{key}") if key in m else getattr(base, key, None) for key in ("conductivity", "expansion"))
+        if alpha and alpha > 1e-3:
+            raise ProblemError(f"material.expansion = {alpha:g} per degree: nothing solid grows that much. Did you mean '{m['expansion']} um/(m K)'?")
+        return Material(name, E, nu, rho, sy, k, alpha)
+
+    def temperature(self, value, where):
+        """Degrees C, from degrees C, K or °F."""
+        t = self.q(value, "temperature", where)
+        t -= {"K": 273.15, "F": 160/9}.get(value.strip()[-1], 0) if isinstance(value, str) else 0
+        if t < -273.15:
+            raise ProblemError(f"{where}: {t:g} °C is below absolute zero")
+        return t
+
+    def heat(self, material):
+        """What happens to the heat at the surfaces, and at which temperature the part has no thermal stress."""
+        h = _table(self.raw["heat"], "heat", ("surfaces",), ("reference",))
+        for key in ("conductivity", "expansion"):
+            if getattr(material, key) is None:
+                raise ProblemError(f"heat needs material.{key}, for example " + {"conductivity": "conductivity: 120 W/(m K)", "expansion": "expansion: 21 um/(m K)"}[key])
+        out = Heat([self.heat_surface(s, f"heat.surfaces[{i}]") for i, s in enumerate(_list(h["surfaces"], "heat.surfaces"))])
+        if "reference" in h:
+            out.reference = self.temperature(h["reference"], "heat.reference")
+        return out
+
+    def heat_surface(self, s, where):
+        """One region that is held at a temperature, takes up a flux, or is touched by a fluid."""
+        _table(s, where, ("region",), ("temperature", "flux", "convection", "fluid"))
+        region, given = self.region(s["region"], where), [k for k in ("temperature", "flux", "convection") if k in s]
+        if len(given) != 1:
+            raise ProblemError(f"{where}: give one of temperature, flux and convection. If two of them act on {region!r}, list it twice")
+        if "fluid" in s and "convection" not in s:
+            raise ProblemError(f"{where}: fluid belongs to convection. A surface at a known temperature is temperature: ...")
+        if "temperature" in s:
+            return HeatSurface(region, temperature=self.temperature(s["temperature"], where + ".temperature"))
+        if "flux" in s:
+            q = self.q(s["flux"], "heat flux", where + ".flux")
+            if not q:
+                raise ProblemError(f"{where}: the flux is zero. A surface that is not listed is insulated already")
+            return HeatSurface(region, flux=q)
+        if "fluid" not in s:
+            raise ProblemError(f"{where}: fluid, the temperature of the air or liquid, is missing")
+        return HeatSurface(region, convection=self.pos(s["convection"], "convection", where + ".convection"), fluid=self.temperature(s["fluid"], where + ".fluid"))
 
     def selector(self, s, where):
         """Check a region selector and convert its lengths to mm."""
@@ -526,7 +588,7 @@ class _Reader:
     def read(self):
         """All blocks, in an order where each finds the names it refers to, and whether they make sense together."""
         top = ("name", "units", "geometry", "material", "regions", "keep", "void", "supports", "load_cases",
-               "objective", "constraints", "stress", "manufacturing", "settings")
+               "objective", "constraints", "stress", "manufacturing", "settings", "heat")
         _table(self.raw, "problem file", ("geometry", "material", "regions", "supports", "load_cases", "objective"), top)
         self.units()
         material = self.material()
@@ -565,7 +627,7 @@ class _Reader:
             supports=supports, load_cases=self.cases, objective="compliance" if objective == "compliance" else "mass",
             constraints=c, stress=self.stress(), manufacturing=manufacturing, settings=self.settings(),
             keep=[self.zone(z, f"keep[{i}]") for i, z in enumerate(self.raw.get("keep") or [])],
-            void=void)
+            void=void, heat=self.heat(material) if "heat" in self.raw else None)
 
 
 def is_shape(selector):

@@ -30,6 +30,7 @@ from scipy.spatial import cKDTree
 from . import __version__, store
 from .curved import inside_corners
 from .geometry import load_geometry
+from .heat import heat_solid_part
 from .mesh import MeshError, boundary_faces
 from .model import E_MIN, build_model, check_targets
 from .optimize import fingerprint, given, optimize
@@ -471,7 +472,7 @@ def run(source, out=None, preview=False, rounds=4, log=print, design=None):
     breaks off, because its design is not connected for example, the best part so far is strengthened and delivered.
     """
     from . import report                    # needed at the end, but read now: a long run must not trip over a newer file
-    problem = load_problem(source)
+    problem = _without_heat(load_problem(source))
     if design and not Path(design).is_file():
         raise ProblemError(f"there is no density file {design}")
     out = Path(out) if out else Path("results")/(problem.source.stem + ("-preview" if preview else ""))
@@ -491,15 +492,43 @@ def run(source, out=None, preview=False, rounds=4, log=print, design=None):
 def check(source, log=print):
     """Everything that can be found out before the optimization. Raises an error that explains
     itself if the problem is incomplete or impossible."""
-    return _begin(load_problem(source), 1.0, log)
+    problem = load_problem(source)
+    model, notes = _begin(problem, 1.0, log)
+    if problem.heat:
+        _show_heat(model, log)
+    return model, notes
+
+
+def _without_heat(problem):
+    """Refuse a problem with heat. The optimizer and the verifier do not know it, and a part that leaves it out without a word would be wrong."""
+    if problem.heat:
+        raise ProblemError("the problem file has a heat block, and so far only `caldera check` can use it. A part that is designed or judged here would "
+                           "ignore the heat. Take the block out to go on with the loads alone")
+    return problem
+
+
+def _show_heat(model, say):
+    """What the heat block does to the completely solid design space."""
+    r, heat = heat_solid_part(model), model.problem.heat
+    say("heat, with the design space completely solid:")
+    for s, q in zip(heat.surfaces, r.field.flow):
+        what = (f"held at {s.temperature:.4g} °C" if s.temperature is not None else f"a flux of {s.flux/10:.4g} W/cm^2" if s.flux is not None
+                else f"convection, {1e3*s.convection:.4g} W/(m^2 K) and a fluid of {s.fluid:.4g} °C")
+        say(f"  {s.region}: {what}, {abs(q)/1e3:.4g} W flow {'in' if q > 0 else 'out'}")
+    T = r.field.T
+    say(f"  temperatures from {T.min():.4g} to {T.max():.4g} °C, hottest near {as_written(np.round(model.nodes[T.argmax()], 1))}")
+    say(f"  peak stress, with no thermal stress at {heat.reference:.4g} °C: heat alone {r.alone:.3g}, with the loads: "
+        + ", ".join(f"{k} {v:.3g}" for k, v in r.peak.items()) + " MPa")
+    say("note: only `check` knows heat so far. The optimizer and the verifier do not, so `run`, `preview` and `verify` refuse a file with a heat block")
 
 
 def _begin(problem, coarsen, say):
     say(f"{problem.name}: reading {Path(problem.geometry.file).name}")
     model = build_model(problem, load_geometry(problem.geometry, problem.regions, coarsen))
     supports, X = {s.region: "ball joint" if s.joint == "ball" else "support" for s in problem.supports}, model.nodes
+    warm = {s.region for s in problem.heat.surfaces} if problem.heat else ()
     for name, r in model.regions.items():
-        used = ([supports[name]] if name in supports else []) + [f"load in {c}" for c, ls in problem.load_cases.items() if name in {l.region for l in ls}]
+        used = ([supports[name]] if name in supports else []) + (["heat"] if name in warm else []) + [f"load in {c}" for c, ls in problem.load_cases.items() if name in {l.region for l in ls}]
         at = [as_written(np.round(p, 1)) for p in r.pieces(X)]
         where = f"{r.area(X):.4g} mm^2 around {at[0]}" if len(at) == 1 else (
             f"{len(at)} surfaces, {r.area(X):.4g} mm^2 in all, at {', '.join(at[:-1][:7])}{' ...' if len(at) > 8 else ''} and {at[-1]}")
@@ -640,7 +669,7 @@ def verify_stl(source, stl, out=None, log=print):
     """Judge a part that was made elsewhere: the loads, supports and limits come from the problem
     file, the shape from an STL in the same coordinates."""
     from . import report
-    problem = load_problem(source)
+    problem = _without_heat(load_problem(source))
     out = Path(out) if out else Path("results")/(Path(stl).stem + "-verified")
     out.mkdir(parents=True, exist_ok=True)
     say = Log(out/"log.txt", log)
