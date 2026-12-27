@@ -1,26 +1,29 @@
 # Status of CALDERA
 
-Branch `side-loads`, 26 December 2026. Every number here is calculated, not tested: nothing has been printed or loaded yet.
+Branch `side-loads`, 27 December 2026. Every number here is calculated, not tested: nothing has been printed or loaded yet.
+The last working day on one page: [DAY_REPORT.md](DAY_REPORT.md).
 
-How each part got there, the comparison with the phase scripts and the findings 1 to 42 (code and documents name them by number) are in
+How each part got there, the comparison with the phase scripts and the findings 1 to 45 (code and documents name them by number) are in
 [docs/HISTORY.md](docs/HISTORY.md).
 
 ## What does not pass
 
+- **Both new GE brackets for side loads.** They met every limit under ten load cases and missed one under four of these ten. The verifier was wrong (finding 43). It is fixed on
+  the branch `verifier-2`. With it `ge_tilt5` misses: the stress at (−82, −23, 38) still rises on the fourth mesh (525, 527, 532, 537 MPa). `ge_side5` has no rising place any
+  more, but that is the friendlier of two answers, so it does not count as passing until you have decided.
 - **The suspension upright.** At one sharp inside corner, (9, −21, −45), the stress in cornering keeps rising with every finer mesh: 67, 73, 79, 99 MPa.
   So no upper bound can be given, although the highest computed stress is 111 of 120 MPa. It is not repaired: your own design will replace it.
 - **The GE contest bracket, held at the hole walls only** like GE's winner: 626.3 of 600 MPa near the bolts, 4% too much.
 - **The repaired 254 g design, held at the hole walls only:** 682.2 of 600 MPa near the bolts, 14% too much. It needs the rings around the holes.
-- **The GE contest bracket when its loads tilt by 5°** ([BREAK_REPORT.md](BREAK_REPORT.md)). How far each bracket may tilt is being calculated.
+- **The GE contest bracket when its loads tilt by 5°** ([BREAK_REPORT.md](BREAK_REPORT.md)). How far each bracket may tilt is being calculated again.
 - **GE's winner** has 12 sharp corners without a bound, so its 1,229 MPa is the highest computed stress and not an upper bound.
 - **The published `phase8-ge-benchmark/ge_bracket_254g.stl`** has a pinhole and two sharp dents. No peak stress can be stated for that file (finding 1).
-- **One fast test, now and then, on GitHub's Linux computers.** The same code passed, failed (`04629a6`, 25 December) and passed again. In
-  `test_a_problem_file_becomes_a_part_that_meets_its_limits` the plate met its limits but weighed 8.32 g, and the test allows 7.78 g. The grams depend on the
-  computer (finding 41). Neither the test nor the optimizer was changed.
+- **One fast test on most of GitHub's Linux computers.** In `test_a_problem_file_becomes_a_part_that_meets_its_limits` the plate meets its limits but weighs 8.32 g, and the
+  test allows 7.78 g. The reason is the processor (finding 44). The limit was not raised. A fix is proposed in DAY_REPORT.md.
 
 ## Final numbers
 
-All from 25 December and from the frozen verifier: `caldera/verify.py` of commit `2f7c1dd`, fingerprint `9ca5e5a6d5b5`. Stresses are "at most", in MPa,
+**They are being calculated again, so every verdict here is provisional.** All from 25 December and from the first frozen verifier: `caldera/verify.py` of commit `2f7c1dd`, fingerprint `9ca5e5a6d5b5`. Stresses are "at most", in MPa,
 unless the table says "computed". The full reports are in `results/final/`, on this computer only.
 
 | Part | Mass | Highest stress (limit) | Near the bolts (limit 600) | Verdict |
@@ -33,7 +36,7 @@ unless the table says "computed". The full reports are in `results/final/`, on t
 | GE contest bracket, walls only | 284.5 g | 668.4 (706) | **626.3** | misses by 4% near the bolts |
 | Repaired 254 g design, walls and rings | 268.4 g | 655.2 (706) | 536.2 | passes |
 | Repaired 254 g design, walls only | 268.4 g | 684.6 (706) | **682.2** | misses by 14% near the bolts |
-| GE bracket for a 5% side force, walls only | 296.9 g | 699.5 (706) | 549.6 | passes |
+| GE bracket for a 5% side force, walls only | 296.9 g | 699.5 (706) | 549.6 | **withdrawn**, see above |
 | GE's winner, walls only | 343.3 g | **1,229 computed** (706). No bound at 12 sharp corners | **731.6** | misses |
 
 The model is linear and static, with perfectly rigid supports or free ball joints. Read a peak as good to about 3%. That is why designs keep a margin of 5%.
@@ -49,16 +52,13 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 
 ## Left, in this order
 
-1. **The queue** `break-testing/overnight.py`, started on 26 December at 21:11 in its own window: design the bracket for pulls tilted by 5°, judge it, find the
-   tilt that every GE bracket allows, draw `images/ge_tilt.png`. `results/overnight/summary.txt` says how far it is. After an interruption the same command goes
-   on where it stopped. While it runs, nothing may change under `caldera/`, `break-testing/*.py` or `examples/ge_*.yaml`, and this folder stays on `side-loads`.
-2. **The writing:** the tilt results in the README, here and in `break-testing/ROBUSTNESS.md`, and the one page report `SIDE_LOADS_REPORT.md`. Drafts are in
-   `results/_work/side_loads/`, on this computer only.
-3. **The pull request of `side-loads`**, in PowerShell. The tests only have to run again if code changes.
-   ```
-   & "C:\Program Files\GitHub CLI\gh.exe" pr create --base main --head side-loads --title "Side loads: frozen verifier, two new GE brackets, allowed tilt" --body-file SIDE_LOADS_REPORT.md
-   ```
-4. **Heat in 3D**, branch `heat-1`: steady conduction (H1), thermal load and thermal stress (H2). Its pull request goes against `side-loads`.
+1. **The queue**, started on 27 December at 11:48 in its own window: all final numbers and the tilt study with the second verifier, then the piston. 24 jobs, more than 20 hours by my estimate.
+   `results/verifier-2/overnight/summary.txt` says how far it is. If the window was closed, `break-testing/overnight.py` in `results/worktrees/verifier-2` goes on where it stopped. While it runs, no Python file and no
+   example in that folder may change, and `results/worktrees/piston-0` has to stay.
+2. **Old and new side by side:** `break-testing/old_and_new.py` in the same folder writes `results/verifier-2/old_and_new.md`. It marks every verdict that got friendlier. Each of those needs a look with `second_look.py` first.
+3. **The writing,** from the new numbers: README, the table above, `break-testing/ROBUSTNESS.md`, `SIDE_LOADS_REPORT.md`, and the chart `results/verifier-2/ge_tilt.png`. Drafts with old numbers are in `results/_work/side_loads/`.
+4. **The pull requests**, each on top of the one before: PR 4 (`verifier-2`) and PR 3 (`heat-1`) into `side-loads`, PR 6 (`heat-2`: quadratic tets, material data) into `heat-1`, PR 5 (`piston-0`) into `heat-2`, and at the end
+   `side-loads` into `main`. The three heat branches still have the first verifier until PR 4 is merged into them.
 5. **Your own upright**, planned for 5 to 10 January: put its STEP file, loads, material and hub limit into `examples/upright.yaml`. `check` names what does
    not fit within seconds.
 6. **Print one part, load it, measure it.** One measured number is worth more than another mesh study. The upright is the right part for it.
@@ -77,6 +77,8 @@ estimate that counts the finest meshes, and `computed` in `summary.json` as the 
 - **26 December.** The upright is not repaired. Heat in 3D is built up to thermal stress (H1, H2). The coupled gradient waits until you have derived it.
 - **Always.** You merge, nobody else, and nothing is pushed to `main`.
 
+**Open for you, from 27 December** (DAY_REPORT.md): the rises that are probably none, the proposed fix for the Linux test, the loads of the piston, the density of 7075-T6.
+
 **Open for you:** the old `ge_bracket_254g.stl` is still public. Replace it, remove it, or leave it with its warning? I would leave it: it is part of the record
 of Phase 10, and the README says what is wrong with it.
 
@@ -87,4 +89,4 @@ of Phase 10, and the README says what is wrong with it.
 | The attempt to break everything, and what came of it | `BREAK_REPORT.md`, `break-testing/ROBUSTNESS.md`, `VERIFIER_FLAWS.md`, `SIMJEB.md`, `blind/BLIND.md` |
 | The math that is new in the package, with exercises | `LEARNING.md`, `LEARNING_SOLUTIONS.md` |
 | Which function came from which phase | `caldera/FROM_THE_PHASES.md` |
-| Finished parts and their reports, on this computer only | `results/final/` (frozen verifier), `results/<name>/` (as designed) |
+| Finished parts and their reports, on this computer only | `results/verifier-2/` (second frozen verifier), `results/final/` (first one), `results/<name>/` (as designed) |
