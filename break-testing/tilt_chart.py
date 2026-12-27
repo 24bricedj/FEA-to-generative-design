@@ -11,7 +11,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt                                                                   # noqa: E402
 
-from folders import NUMBERS                                                                       # noqa: E402
+from folders import NUMBERS, ours                                                                 # noqa: E402
 
 TILT, FINAL = NUMBERS/"tilt", NUMBERS/"final"
 BRACKETS = {                                                     # name in final_numbers.py -> (what to call it, held at the walls of the bolt holes only)
@@ -28,24 +28,30 @@ INK, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
 
 
 def collect(tilt=TILT, final=FINAL):
-    """One row per bracket whose numbers are there: name, mass, the angle that passes and the one that does not, and the verified stress at 0, 5 and 10 degrees."""
-    numbers, rows = json.loads((final/"numbers.json").read_text(encoding="utf-8")), []
+    """One row per bracket whose numbers are there: name, mass, the angle that passes and the one that does not, and the verified stress at 0, 5 and 10 degrees.
+    Numbers that any other verifier or other code has found are left out."""
+    read = lambda file: json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
+    numbers, rows = {n: v for n, v in read(final/"numbers.json").items() if ours(v)}, []
     for name, (title, walls) in BRACKETS.items():
-        file = tilt/f"allowed_{name}.json"
-        known = numbers.get(name)
-        if file.exists():
-            found = json.loads(file.read_text(encoding="utf-8"))
+        known, found, mass = numbers.get(name), read(tilt/f"allowed_{name}.json"), []
+        if ours(found):
+            mass.append(found["mass"])
         elif known and not all(q["met"] for q in known["limits"] if q["name"].startswith("max_stress")):
             found = dict(mass=known["mass"], passes=None, fails=0.0)          # it misses a limit with its loads as planned, so no tilt is allowed
         else:
             continue
         at = {}
         for angle in (0, 5, 10):
-            one = tilt/f"{name}_{angle}.json"
-            if one.exists():
-                at[angle] = json.loads(one.read_text(encoding="utf-8"))["stress"]
+            one = read(tilt/f"{name}_{angle}.json")
+            if ours(one):
+                at[angle] = one["stress"]
+                mass.append(one["mass"])
             elif angle == 0 and known:
                 at[0] = [(q["name"], q["value"], q["limit"], q["met"]) for q in known["limits"] if q["name"].startswith("max_stress")]
+        if known and name != "ge_winner":                                     # the tilt study fills GE's winner with larger elements, which adds 0.2 g
+            mass.append(known["mass"])
+        if mass and max(mass) - min(mass) > 1e-6*max(mass):
+            raise SystemExit(f"{name}: its numbers belong to parts of {min(mass):.1f} and {max(mass):.1f} g")
         rows.append(dict(name=name, title=title, walls=walls, mass=found["mass"], passes=found["passes"], fails=found["fails"], at=at))
     return rows
 

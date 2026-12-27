@@ -26,7 +26,7 @@ import time
 import numpy as np
 import psutil
 
-from folders import RESULTS, ROOT
+from folders import CODE, JUDGE, NUMBERS, RESULTS, ROOT, ours
 
 sys.path.insert(0, str(ROOT))
 from caldera import store                                                                       # noqa: E402
@@ -40,7 +40,7 @@ from caldera.problem import Load, load_problem                                  
 from caldera.regions import Region                                                          # noqa: E402
 from caldera.verify import WholePart, mises, quadratic_corner_stress, verify                         # noqa: E402
 
-OUT = RESULTS/"break"
+OUT, NEW = RESULTS/"break", NUMBERS/"break"                 # OUT: GE's winner, and what the first verifier found. NEW: what this one finds
 WINNER_SIZE = 1.7        # mm. The final numbers used 1.15, which takes 15 GB of memory, too much next to other programs. So compare with `as_made`
 
 
@@ -186,13 +186,14 @@ def results(v):
 
 
 def main(name, scenarios):
-    OUT.mkdir(parents=True, exist_ok=True)
+    NEW.mkdir(parents=True, exist_ok=True)
     print(f"{psutil.virtual_memory().available/2**30:.1f} GB free", flush=True)
     problem, model, part = the_part(name)
     print(f"{name}: {len(part.tets)} tets, {part.mass:.1f} g", flush=True)
     units = None
     for scenario in scenarios:
-        if (OUT/f"{name}_{scenario}.json").exists():
+        file = NEW/f"{name}_{scenario}.json"
+        if file.exists() and ours(json.loads(file.read_text(encoding="utf-8"))):
             continue                                                     # done before an interruption
         t, nodes, regions, info, scan = time.time(), part.nodes, part.regions, {}, {}
         loads = {n: (l.region, l.force, l.moment) for n, (l,) in problem.load_cases.items()}
@@ -212,10 +213,10 @@ def main(name, scenarios):
             raise SystemExit(f"unknown scenario {scenario}")
         v = verify(with_loads(problem, loads), nodes, part.tets, regions, model.exclude, log=lambda s: None)
         rows = results(v)
-        done = dict(part=name, scenario=scenario, loads={n: dict(force=np.round(f, 1).tolist(), moment=np.round(m, 1).tolist()) for n, (r, f, m) in loads.items()},
+        done = dict(part=name, verifier=JUDGE, code=CODE, scenario=scenario, loads={n: dict(force=np.round(f, 1).tolist(), moment=np.round(m, 1).tolist()) for n, (r, f, m) in loads.items()},
                     scan=scan, thinning=info, cases=rows, limits=v.limits, bounded=v.bounded, compliance=v.compliance, places=v.places, needed=v.needed,
                     stiffness_error=v.stiffness_error, notes=v.notes, seconds=time.time() - t)
-        (OUT/f"{name}_{scenario}.json").write_text(json.dumps(done, indent=1), encoding="utf-8")
+        file.write_text(json.dumps(done, indent=1), encoding="utf-8")
         print(f"{name} {scenario}: " + "; ".join(f"{n} {a:.4g} of {b:.4g} {'ok' if k else 'MISSED'}" for n, a, b, k in v.limits)
               + f"; {v.places} places, bounded {v.bounded}, {time.time() - t:.0f} s", flush=True)
 

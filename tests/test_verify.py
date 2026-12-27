@@ -425,10 +425,10 @@ def tapered(jitter=0.0, **changes):
     return d, X, T
 
 
-def with_cases(d, X, T, names):
+def with_cases(d, X, T, names, **how):
     """What the verifier says about the same part when only these load cases exist."""
     m = build_model(load_problem({**copy.deepcopy(d), "load_cases": {n: copy.deepcopy(d["load_cases"][n]) for n in names}}), Mesh(X, T))
-    return verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, log=lambda *a: None)
+    return verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, log=lambda *a: None, **how)
 
 
 def readings_per_case(series):
@@ -512,6 +512,18 @@ def test_stress_is_read_near_a_surface_that_only_another_load_case_uses():
     assert missed(with_cases(d, X, T, ["pull"])) == {"max_stress (MPa)"}
     both = with_cases(d, X, T, ["pull", "touch"])
     assert missed(both) == {"max_stress (MPa)"} and (np.isnan(both.allowed).sum(axis=0) > 0).all() and np.isnan(both.allowed[:, 1]).sum() > np.isnan(both.allowed[:, 0]).sum()
+
+
+def test_the_cap_on_the_places_holds_for_each_load_case_by_itself(monkeypatch):
+    """A search ends after 150 places. One cap for all load cases together would leave fewer places to a later load case than it gets alone, and the place that
+    misses the limit could be one of those that are left out. No test noticed that, until the review of 27 December 2026 asked for it."""
+    monkeypatch.setattr("caldera.verify.Ball", readings_per_case(lambda case, P: [50.0, 50.5, 50.6, 50.6, 50.6]))       # so low that every other place could still be higher
+    d, X, T = tapered(load_cases={"pull": PULL, "bend": BEND}, constraints={"max_stress": 706})
+    together = with_cases(d, X, T, ["pull", "bend"], most=4)
+    for case in d["load_cases"]:
+        alone = with_cases(d, X, T, [case], most=4)
+        assert any("stopped after 4 places" in n for n in alone.notes)
+        assert [c.x for c in together.checks if c.case == case] == [c.x for c in alone.checks]
 
 
 @pytest.mark.parametrize("supports", ["rigid", "ball joints"])

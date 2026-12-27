@@ -5,16 +5,18 @@ The numbers of the first and of the second frozen verifier, side by side.
 
 The parts are the same to the last node, only the judge has changed (VERIFIER_FLAWS.md, flaw 5). A number is an upper bound in MPa, calculated and not
 tested, rounded up. Bold: the limit is missed. "x rises": the stress at one place still grew on the finest mesh, x is what was read there, and there is no bound.
-A verdict that is better than the old one is marked, because the new verifier must never be the friendlier one. Look closer there before you use it.
+Look closer before you use a row that is marked: the new verdict is better than the old one, or the new verifier sees much less than the old one did.
+Numbers that any other verifier or other code has found are left out.
 """
 import json
 import sys
 from math import ceil
 
-from folders import NUMBERS, RESULTS
+from folders import FIRST, JUDGE, NUMBERS, RESULTS, ours
 
 sys.stdout.reconfigure(encoding="utf-8")
 SAME, WORSE, BETTER, OPEN = "same", "**now it misses**", "**FRIENDLIER than before: look closer**", "not calculated yet"
+LESS, GONE = "same, **but it sees much less: look closer**", "**no longer checked: look closer**"
 
 
 def cell(q):
@@ -26,51 +28,67 @@ def cell(q):
     return text if met else f"**{text}**"
 
 
-def verdict(old, new):
+def verdict(old, new, judged):
+    """`judged`: the new verifier has answered for this part, so a limit without an answer is missing and not just open."""
     if old is None or new is None:
-        return OPEN if new is None else "new"
-    return SAME if old[1] == new[1] else WORSE if old[1] else BETTER
+        return "new" if new else GONE if judged else OPEN
+    if old[1] != new[1]:
+        return WORSE if old[1] else BETTER
+    return LESS if new[0] < 0.95*old[0] or (old[2] is not None and new[2] is None) else SAME
 
 
-def final(folder):
+def same_parts(old, new):
+    """Stop if a part does not have one and the same mass in both runs. old, new: part -> its masses."""
+    moved = [n for n in new if max(old.get(n, []) + new[n]) - min(old.get(n, []) + new[n]) > 1e-6*max(new[n])]
+    if moved:
+        raise SystemExit(f"not the same part in both runs: {', '.join(moved)}")
+
+
+def final(folder, mine):
     """(part, limit) -> (value, met, what rises), and the mass of every part."""
     file, out, mass = folder/"final"/"numbers.json", {}, {}
     for name, v in (json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}).items():
-        mass[name] = v["mass"]
+        if not mine(v):
+            continue
+        mass[name] = [v["mass"]]
         for q in v["limits"]:
             if q["name"].startswith("max_stress"):
                 out[name, q["name"], q["limit"]] = q["value"], q["met"], v["rising"].get(q["name"])
     return out, mass
 
 
-def tilt(folder):
-    """(part, angle, limit) -> (value, met, what rises), and the largest angle that passes."""
-    out, allowed = {}, {}
+def tilt(folder, mine):
+    """(part, angle, limit) -> (value, met, what rises), the largest angle that passes, and all masses of every part."""
+    out, allowed, mass = {}, {}, {}
     for file in sorted((folder/"tilt").glob("*.json")):
         v = json.loads(file.read_text(encoding="utf-8"))
+        if not mine(v):
+            continue
+        mass.setdefault(v["part"], []).append(v["mass"])
         if "angle" in v:
             for name, value, limit, met in v["stress"]:
                 out[v["part"], v["angle"], name, limit] = value, met, v["rising"].get(name)
         else:
             allowed[v["part"]] = "none: misses a limit without any tilt" if v["passes"] is None else f"{v['passes']:g}° (not {v['fails']:g}°)"
-    return out, allowed
+    return out, allowed, mass
 
 
 def tables():
     where = lambda name: "near the bolts" if "bolts" in name else "part"
-    (old, m1), (new, m2) = final(RESULTS), final(NUMBERS)
-    moved = [n for n in m2 if n in m1 and abs(m1[n] - m2[n]) > 1e-6*m1[n]]
-    if moved:
-        raise SystemExit(f"not the same part in both runs: {', '.join(moved)}")
-    lines = ["## Final numbers (MPa, upper bounds, calculated)", "", "| Part | Mass | Where | Limit | First verifier | Second verifier | Verdict |", "|---|---|---|---|---|---|---|"]
+    first = lambda v: v.get("verifier") == FIRST
+    (old, m1), (new, m2) = final(RESULTS, first), final(NUMBERS, ours)
+    same_parts(m1, m2)
+    lines = [f"First verifier: {FIRST}. Second verifier: {JUDGE}.", "", "## Final numbers (MPa, upper bounds, calculated)", "", "| Part | Mass | Where | Limit | First verifier | Second verifier | Verdict |", "|---|---|---|---|---|---|---|"]
     for key in list(old) + [k for k in new if k not in old]:
         a, b = old.get(key), new.get(key)
-        lines.append(f"| {key[0]} | {(m1 | m2)[key[0]]:.1f} g | {where(key[1])} | {key[2]:g} | {cell(a)} | {cell(b)} | {verdict(a, b)} |")
-    (old, a1), (new, a2) = tilt(RESULTS), tilt(NUMBERS)
+        lines.append(f"| {key[0]} | {(m1 | m2)[key[0]][0]:.1f} g | {where(key[1])} | {key[2]:g} | {cell(a)} | {cell(b)} | {verdict(a, b, key[0] in m2)} |")
+    (old, a1, m1), (new, a2, m2) = tilt(RESULTS, first), tilt(NUMBERS, ours)
+    same_parts(m1, m2)
+    judged = {key[:2] for key in new}
     lines += ["", "## Loads tilted towards the worst side (MPa, upper bounds, calculated)", "", "| Part | Tilt | Where | Limit | First verifier | Second verifier | Verdict |", "|---|---|---|---|---|---|---|"]
     for key in sorted(set(old) | set(new)):
         a, b = old.get(key), new.get(key)
-        lines.append(f"| {key[0]} | {key[1]:g}° | {where(key[2])} | {key[3]:g} | {cell(a)} | {cell(b)} | {verdict(a, b)} |")
+        lines.append(f"| {key[0]} | {key[1]:g}° | {where(key[2])} | {key[3]:g} | {cell(a)} | {cell(b)} | {verdict(a, b, key[:2] in judged)} |")
     lines += ["", "## Largest tilt that passes", "", "| Part | First verifier | Second verifier |", "|---|---|---|"]
     lines += [f"| {n} | {a1.get(n, '–')} | {a2.get(n, OPEN)} |" for n in sorted(set(a1) | set(a2))]
     return "\n".join(lines) + "\n"

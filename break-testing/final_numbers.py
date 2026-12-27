@@ -6,14 +6,13 @@ The final numbers: every finished part, judged once more by the frozen verifier.
 
 Nothing is designed or changed. A part is taken as the run that made it stored it. Its new report, summary and log are in
 results/verifier-2/final/<name>, those of the verifier before it still in results/final/<name>. What is there already is not done again,
-unless caldera/verify.py has changed since: every number carries the fingerprint of the verifier that found it.
+unless caldera/ has changed since: every number carries the fingerprints of the verifier and of all the code that found it (folders.py).
 
 ge_bracket_walls, ge_254g_walls: the same parts, held at the walls of the bolt holes only, as GE's winner is.
 
 It needs the results of the runs, which are not in the repository, and for the brackets data that may not be.
 """
 import dataclasses
-import hashlib
 import json
 import sys
 import time
@@ -22,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from folders import NUMBERS, RESULTS, ROOT                                                     # noqa: E402
+from folders import CODE, JUDGE, NUMBERS, RESULTS, ROOT, ours                                   # noqa: E402
 
 sys.path.insert(0, str(ROOT))
 from robustness import walls_only                                                               # noqa: E402
@@ -34,7 +33,6 @@ from caldera.pipeline import Log, Result, _deliver, _printable, verify_stl      
 from caldera.problem import load_problem                                                        # noqa: E402
 from caldera.verify import verify                                                               # noqa: E402
 
-JUDGE = hashlib.sha256((ROOT/"caldera"/"verify.py").read_bytes().replace(b"\r\n", b"\n")).hexdigest()[:12]        # which verifier it was, to the letter
 EXAMPLES, BLIND = ROOT/"examples", ROOT/"break-testing"/"blind"
 WINNER = RESULTS/"break"/"winner_input"
 PARTS = {                                                   # name -> (problem file, the round that was delivered, or the folder with all rounds of the run)
@@ -100,11 +98,11 @@ def main(names):
     table.parent.mkdir(parents=True, exist_ok=True)
     for name in names or PARTS:
         known = json.loads(table.read_text(encoding="utf-8")) if table.exists() else {}
-        if known.get(name, {}).get("verifier") == JUDGE:
+        if ours(known.get(name, {})):
             continue
         r = judge(name)
         v = r.checked
-        known[name] = dict(verifier=JUDGE, mass=r.part.mass, ok=r.ok, limits=[dict(name=n, value=a, limit=b, met=bool(c)) for n, a, b, c in v.limits], rising=v.rising, bounded=bool(v.bounded),
+        known[name] = dict(verifier=JUDGE, code=CODE, mass=r.part.mass, ok=r.ok, limits=[dict(name=n, value=a, limit=b, met=bool(c)) for n, a, b, c in v.limits], rising=v.rising, bounded=bool(v.bounded),
                            at_most=float(v.peak), computed=float(v.finest), places=v.places, rise=v.rise, needed=v.needed, element=v.size, tets=len(r.part.tets),
                            stiffness_error=v.stiffness_error, compliance={k: float(q) for k, q in v.compliance.items()}, notes=v.notes, seconds=round(r.seconds))
         table.write_text(json.dumps(known, indent=1, default=float), encoding="utf-8")

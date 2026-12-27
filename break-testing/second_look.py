@@ -61,7 +61,7 @@ def look(name, case, place, centre=None, meshes=4, radius=RADIUS, near=1.6, say=
     done = dict(part=name, case=case, place=list(place), centre=list(centre or place), verifier=JUDGE, h=h, radius=radius, points=ball.X[points].tolist(), stress=S.tolist(), highest=ball.edge)
     out = NUMBERS/"second_look"
     out.mkdir(parents=True, exist_ok=True)
-    (out/f"{name}_{case.replace(' ', '_')}_{'_'.join(f'{q:g}' for q in (centre or place))}_r{radius:g}.json").write_text(json.dumps(done, indent=1), encoding="utf-8")
+    (out/f"{name}_{case.replace(' ', '_')}_{'_'.join(f'{q:g}' for q in place)}{'_from_' + '_'.join(f'{q:g}' for q in centre) if centre else ''}_r{radius:g}_m{meshes}.json").write_text(json.dumps(done, indent=1), encoding="utf-8")
     return done
 
 

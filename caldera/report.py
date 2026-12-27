@@ -9,6 +9,7 @@ import base64
 import html
 import json
 import platform
+from dataclasses import replace
 from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
 from io import BytesIO
@@ -246,8 +247,7 @@ def _draw(r):
         F = np.asarray(boundary_faces(r.part.tets)[0])
         used, inv = np.unique(F, return_inverse=True)
         skin = solid(r.part.nodes[used], inv.reshape(-1, 3))
-        s = np.max([v[used] for v in r.checked.stress.values()], axis=0)
-        skin["stress"] = np.where(may_read(r.problem, r.part.regions, r.part.nodes[used], r.model.exclude, r.checked.size), s, np.nan)
+        skin["stress"] = highest_stress(r, used)
         top = r.problem.constraints.max_stress or float(np.nanmax(skin["stress"]))
         colours = LinearSegmentedColormap.from_list("ramp", RAMP)
 
@@ -256,6 +256,17 @@ def _draw(r):
                        ambient=0.55, diffuse=0.5, specular=0.0, **look)                   # little shading, so that the colours stay readable
         X = skin.points
         out += [("Highest stress in any load case", shot(stress, X, above)), ("Highest stress, from the other side", shot(stress, X, below))]
+    return out
+
+
+def highest_stress(r, nodes):
+    """The highest stress in any load case at these nodes of the part. nan where it is read in none. Next to a load it is not read, but only in the load case
+    that has this load: the verifier judges every load case as if it were the only one."""
+    out = np.full(len(nodes), np.nan)
+    for case, stress in r.checked.stress.items():
+        alone = replace(r.problem, load_cases={case: r.problem.load_cases[case]})
+        read = may_read(alone, r.part.regions, r.part.nodes[nodes], r.model.exclude, r.checked.size)
+        out[read] = np.fmax(out[read], stress[nodes[read]])
     return out
 
 
