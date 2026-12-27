@@ -454,9 +454,12 @@ of a finished part are easy ones. In the engine mount they rose by 11% at most, 
 **Derive.**
 1. Of 329 places in three finished parts, 6 rose by more than 25%. A search leaves out 30 places that would beat the peak with such a rise. How likely is it that none of them does?
 2. The peak has 92% of the limit. Which readings may be left out if the stress can be 1.11 times the reading? And with 1.4 times?
-3. A round cavity in a pulled bar has about twice the stress of the bar beside it, however small it is. The elements of the whole part are larger than the cavity and hardly see it. Up to which peak
+3. A place is dropped as soon as its bound lies below the highest bound so far. v(c) is the answer for load case c alone, and the answer for several load cases is the worst v(c) among them. Show that fewer load
+   cases can then never give a worse answer. The first frozen verifier compared every place with one highest bound for all load cases together. Find two places and two load cases for which it calls a part safe,
+   but unsafe as soon as one load case is taken away.
+4. A round cavity in a pulled bar has about twice the stress of the bar beside it, however small it is. The elements of the whole part are larger than the cavity and hardly see it. Up to which peak
    elsewhere does a rule with 1.4 find it? Which other information would you use, so that no factor is needed?
 
-**Hint.** For 1: multiply the chances. For 3: the package knows the smallest radius that it gave to the surface itself (`min_gap`), but not that of a part from somewhere else.
+**Hint.** For 1: multiply the chances. For 3: a place without a bound, because its stress rises with every mesh, makes a part unsafe. How many meshes does it take to see that? For 4: the package knows the smallest radius that it gave to the surface itself (`min_gap`), but not that of a part from somewhere else.
 
 **Where.** `caldera/verify.py`: `verify`, `RISE`. Test: `test_a_place_that_the_whole_part_reads_far_too_low_is_found`.

@@ -553,6 +553,12 @@ and it has no inside any more that a mesher could fill. The third common neighbo
 **2.** Everything below `0.92/1.11 = 83%` of the limit, or below `0.92/1.4 = 66%`. In the engine mount that is the difference between 9 places and about 80. Most of them take two or three small meshes each,
 so the longer search costs minutes, and only a part that meets its limits gets it.
 
-**3.** If the elements do not see the cavity at all, the whole part reads the stress of the bar, S, and the truth is 2 S. The rule looks there as long as `1.4 S` is above the peak, so for every
+**3.** The highest number of a smaller set is never higher than that of the whole set. So with fewer load cases the worst v(c) stays the same or gets better, whatever v does. It would even hold if v itself made mistakes.
+
+With one highest bound for all load cases, the answer for c depends on the others. Take a limit of 706 MPa. In load case a, one place has a bound of 668 MPa after two meshes, but its stress would keep rising on the third
+and fourth. In load case b, another place has settled at 671. Together, 668 lies below 671, so the first place is dropped after two meshes, nothing rises, and the part passes. Without b the first place is the hottest one. The
+search goes on, sees it rise, finds no bound, and the part fails. Fewer loads, a worse answer. These are the numbers of the bracket `ge_tilt5` (`test_fewer_load_cases_never_give_a_worse_verdict`).
+
+**4.** If the elements do not see the cavity at all, the whole part reads the stress of the bar, S, and the truth is 2 S. The rule looks there as long as `1.4 S` is above the peak, so for every
 peak up to 1.4 S. Between 1.4 S and 2 S it is missed. No factor is safe for a detail that the elements do not see. Its size is: where the surface has a radius smaller than about one element, the reading is not to be
 trusted, whatever it says. In a part of this package no hollow is sharper than half of `min_gap`, unless the geometry file has one.
