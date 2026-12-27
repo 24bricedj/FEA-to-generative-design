@@ -4,7 +4,7 @@ The problem file: what the user writes, checked and converted to mm, N, MPa, g.
 A minimal file:
 
     geometry: {file: part.step, mesh_size: 2.5}
-    material: {name: Ti-6Al-4V, E: 113.8 GPa, nu: 0.342, density: 4.43 g/cm^3, yield: 880}
+    material: {name: Ti-6Al-4V, E: 113.8 GPa, nu: 0.342, density: 4.43 g/cm^3, yield: 827}
     regions:
       bolts: {cylinder: {axis: z, radius: 5.2, centers: [[0, 0], [74, 0]]}}
       pin:   {group: pin}
@@ -106,11 +106,12 @@ class Material:
     expansion: float = field(default=None, repr=False)         # 1/K
 
 
-# Typical handbook values. A real part should use its supplier's data sheet.
+# At room temperature, with a source for every value in materials/README.md. The yield stress is a minimum (A or S basis) for plate up to 2 in, not a typical
+# value. Thicker plate is weaker, and a printed, cast or forged part is another material: a real part should use its supplier's data sheet.
 MATERIALS = {
-    "Ti-6Al-4V": Material("Ti-6Al-4V", 113_800, 0.342, 4.43e-3, 880, 6.7, 8.6e-6),
-    "6061-T6": Material("6061-T6", 68_900, 0.33, 2.70e-3, 276, 167, 23.6e-6),
-    "7075-T6": Material("7075-T6", 71_700, 0.33, 2.81e-3, 503, 130, 23.6e-6),
+    "Ti-6Al-4V": Material("Ti-6Al-4V", 113_800, 0.342, 4.43e-3, 827, 6.7, 9.0e-6),
+    "6061-T6": Material("6061-T6", 68_900, 0.33, 2.70e-3, 241, 167, 23.4e-6),
+    "7075-T6": Material("7075-T6", 71_700, 0.33, 2.81e-3, 462, 130, 23.6e-6),
 }
 
 

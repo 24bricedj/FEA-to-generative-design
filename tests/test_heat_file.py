@@ -50,7 +50,7 @@ def test_units_of_the_material(key, text, value):
 def test_the_built_in_materials_know_how_they_conduct_and_expand():
     assert all(m.conductivity and 5e-6 < m.expansion < 30e-6 for m in MATERIALS.values())
     p = with_heat(material="6061-T6")
-    assert (p.material.conductivity, p.material.expansion) == (167, 23.6e-6)
+    assert (p.material.conductivity, p.material.expansion) == (167, 23.4e-6)
 
 
 @pytest.mark.parametrize("heat, message", [
@@ -142,4 +142,4 @@ def test_saved_steps_and_rounds_from_before_heat_are_still_found():
     """They are found by a code that contains the text of the material (optimize.fingerprint). If that text changed, hours of work
     would be done again. These are the texts of the version without heat."""
     assert repr(load_problem(BEAM).material) == "Material(name='test', E=70000.0, nu=0.3, density=0.0027, yield_stress=400.0)"
-    assert repr(MATERIALS["7075-T6"]) == "Material(name='7075-T6', E=71700, nu=0.33, density=0.00281, yield_stress=503)"
+    assert repr(MATERIALS["7075-T6"]) == "Material(name='7075-T6', E=71700, nu=0.33, density=0.00281, yield_stress=462)"

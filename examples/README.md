@@ -79,7 +79,7 @@ Paths are relative to the problem file.
 
 ### material
 
-`Ti-6Al-4V`, `6061-T6` and `7075-T6` are built in with handbook values. For anything else:
+`Ti-6Al-4V`, `6061-T6` and `7075-T6` are built in. Every value has a source in [materials/](../materials/README.md), and the yield stress is a minimum, not a typical value. For anything else:
 
 ```yaml
 material: {name: AlSi10Mg, E: 70 GPa, nu: 0.33, density: 2.67 g/cm^3, yield: 230 MPa}
