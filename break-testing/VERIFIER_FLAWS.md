@@ -2,8 +2,12 @@
 
 Found on 24 December 2026 while `caldera/verify.py` was frozen. **Flaws 1, 2 and 3 were fixed on 25 December**, each with tests that failed before the fix
 (`tests/test_verify.py`, `tests/test_pipeline.py`, `tests/test_report.py`). Flaw 4 is as it was. Below each flaw: what it was, then what was changed.
+**Flaw 5 was found on 27 December and is fixed on the branch `verifier-2`.** Flaw 6 is not changed: it waits for Dexter's decision.
 
-**Frozen again on 25 December, with commit `2f7c1dd`.** The fingerprint of this `caldera/verify.py` is `9ca5e5a6d5b5` (the first 12 digits of its SHA-256, with LF line ends). Every final number is
+**The second frozen verifier, 27 December: commit `1f65532`, fingerprint `4dac341a20e0`.** Its numbers go to `results/verifier-2/`. Those of the first one stay in `results/final/` and `results/tilt/`, and
+`old_and_new.py` puts both side by side. All numbers here are calculated, not tested.
+
+**The first frozen verifier, 25 December: commit `2f7c1dd`.** The fingerprint of this `caldera/verify.py` is `9ca5e5a6d5b5` (the first 12 digits of its SHA-256, with LF line ends). Every final number is
 stored with it (`final_numbers.py`). Besides the three fixes there is one change that only saves time: load cases that peak side by side share the ball for their fourth mesh. With ten load cases
 one place needed up to six of them. Beside the peak, the last step changes by at most 0.3% of the stress (measured on a round cavity, with a test).
 
@@ -51,6 +55,42 @@ A zone in which stress is read nowhere is named in the notes. If the search reac
 ## 4. Bounds beside sharp corners are very wide
 
 On the winner, "at most 1,389" stands where 957 is computed. That errs on the safe side but makes comparisons between two designs hard. *Not changed.*
+
+## 5. The verdict on one load case depended on the others
+
+*Seen:* under ten load cases `ge_tilt5` and `ge_side5` met every limit. Under GE's four, which are among the ten, both missed one. Removing loads cannot make a part worse. It was the same part, the same mesh and the same
+verifier, and the stiffness was the same to the last digit. So the script (`tilt_study.py`) was right and the verifier was wrong.
+
+| Bracket | Place, load case | Judged under ten load cases | Judged under four of them |
+|---|---|---|---|
+| `ge_tilt5` | (-82, -23, 38), `vertical` | two meshes, then dropped: its bound of 668 MPa lay below the 671 of `diagonal left` at another place | 525, 527, 532, 537 MPa: rises, no bound |
+| `ge_side5` | (-140, -32, 1), `diagonal` | 339, 344, 348 MPa in a ball around a hot place of `vertical right`: settles | 339, 337, 339, 342, 345 MPa in a ball around a hot place of `vertical`: rises, no bound |
+
+*Why:* the search drops a place as soon as it cannot matter any more, and it held every place against the highest stress of all load cases together. A hotter load case ended the search early in the others. Load cases also shared their balls,
+the stop of the equation solver, and the surfaces near which no stress is read.
+
+**Fixed.** Every load case is judged as if it were the only one, and the part gets the worst of the answers. So the answer for one load case is the same whatever others there are, and fewer of them can never give a worse verdict. Six tests failed before
+the fix (`tests/test_verify.py`, the first one is `test_fewer_load_cases_never_give_a_worse_verdict`). With one load case the new verifier gives the same numbers as the old one, to the last digit, on four small problems.
+
+*What it costs:* time, because every load case has a search of its own (about ten minutes per load case on a GE bracket). And a place is no longer read by chance from the ball of another load case. So a rise that only such a ball had seen can be gone.
+`old_and_new.py` marks every verdict that got better, and such a place needs a second look (`second_look.py`) before anybody uses the better answer.
+
+## 6. A rise that is none
+
+`second_look.py` follows the stress at fixed points instead of taking the highest value in a ball. At both places of flaw 5 the stress settles:
+
+| Bracket, place | Highest value in the ball, mesh by mesh (1 to 0.06 mm) | At the hottest fixed point | Limit |
+|---|---|---|---|
+| `ge_side5`, `diagonal`, (-140, -32, 1) | 354.8, 357.1, 359.9, 362.3, 364.7 | 338.8, 338.0, 337.8, 337.7, 337.7 | 600 |
+| `ge_tilt5`, `vertical`, (-82, -23, 38) | 524.6, 526.1, 530.9, 536.1, 537.5 | 512.5, 522.6, 527.4, 528.8, 529.1 | 706 |
+
+- **`ge_side5`: the edge of the ball.** The stress climbs towards a hotter place 3 mm away (364 MPa, it settles). So the highest value lies at the edge of what the ball reads, 0.04 to 0.4 mm from it, and every finer mesh has nodes closer to that edge.
+- **`ge_tilt5`: it settles late.** The place is a smooth inside curve. The step from the fourth to the fifth mesh is only 1.4 MPa, in a ball of 2.5 elements. The verifier takes a ball of 1.6 elements for its fifth mesh, or stops after four.
+
+Both errors are on the safe side: a part is called unsafe although it may be fine. *Not changed*, because a verifier that is repaired until a part passes is worth nothing. Two repairs are possible, and both need Dexter's yes and all final numbers again:
+a new ball around a highest value that lies at the edge, and a fifth mesh in the ball of 2.5 elements (1.9 million tets, 90 seconds and about 10 GB for each such place).
+
+**The bounds are estimates, not proofs.** At (-82, -26, 37) on `ge_tilt5` the verifier says "at most 535 MPa" after three meshes. A fifth mesh reads 539, 0.7% more. A part that meets its limit by less than about 1% has not really shown that it does.
 
 ## Outside the verifier
 
