@@ -74,7 +74,8 @@ def analyse(problem, X, T, regions, exclude, surfaces, heated=None):
 
 
 def summary(problem, a, regions, surfaces):
-    """The numbers of one analysis: by load and by place. Two shares of the yield stress: at 200 °C, which is all the tool can use, and at the temperature of each node."""
+    """The numbers of one analysis: by load and by place. Two shares of the yield stress: at the temperature of each node, and at 200 °C, the one temperature that
+    the tool can use. The piston is hot in every load case, also with the pressure alone: the engine runs when the gas presses."""
     X, t, read = a["X"], a["temperature"], a["read"]
     of = lambda name: np.isin(np.arange(len(X)), regions[name].nodes) if name in regions else np.zeros(len(X), bool)
     places = {"crown surface": of("crown"), "gallery surface": of("gallery"), "opening and underside": of("inside") & ~of("bosses"), "pin bores": of("bosses"), "where a verifier reads": read}
@@ -86,9 +87,10 @@ def summary(problem, a, regions, surfaces):
                wider_mm=dict(crown=2*radial(a, regions["crown"].nodes), skirt=2*radial(a, regions["wall"].nodes)))
     for load, s in a["stress"].items():
         out["stress"][load] = {k: float(s[m].max()) for k, m in places.items() if m.any()}
-        share = s/strength(t if load != "pressure" else np.full(len(t), 20.0))                   # the pressure alone: a cold engine
+        share = s/strength(t)
         i = np.where(read)[0][share[read].argmax()]
-        out["share_of_yield"][load] = dict(highest=float(share[i]), at=X[i].round(1).tolist(), stress=float(s[i]), temperature=float(t[i] if load != "pressure" else 20.0))
+        out["share_of_yield"][load] = dict(highest=float(share[i]), at=X[i].round(1).tolist(), stress=float(s[i]), temperature=float(t[i]), at_200=float(s[read].max()/strength(200.0)),
+                                           places={k: float(share[m].max()) for k, m in places.items() if m.any()})
     return out
 
 
@@ -106,7 +108,9 @@ def show(name, s):
     print("  heat in (W): " + ", ".join(f"{k} {v:.0f}" for k, v in s["heat_in_W"].items()))
     for load, places in s["stress"].items():
         y = s["share_of_yield"][load]
-        print(f"  {load:8s} MPa: " + ", ".join(f"{k} {v:.0f}" for k, v in places.items()) + f"; {100*y['highest']:.0f}% of the yield stress at {y['temperature']:.0f} °C, at {y['at']}")
+        print(f"  {load:8s} MPa: " + ", ".join(f"{k} {v:.0f} ({100*y['places'][k]:.0f}%)" for k, v in places.items()) + f"; {y['temperature']:.0f} °C at {y['at']}, "
+              f"{100*y['at_200']:.0f}% if all of it had 200 °C")
+    print("  in brackets: share of the yield stress at the temperature of each node. A verifier leaves out a zone around loads and supports, so also the crown surface and the pin bores")
     print(f"  the heat makes the crown {s['wider_mm']['crown']:.2f} mm and the skirt {s['wider_mm']['skirt']:.2f} mm wider")
 
 

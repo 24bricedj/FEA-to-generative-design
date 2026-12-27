@@ -46,7 +46,7 @@ load_cases:
     - {region: land, pressure: 15}
     - {region: pin, force: [0, 0, 87.1 kN], spread: bearing}             # it pushes back with 15 MPa times the area of the bore. ASSUMPTION: like a round pin in one half of the hole
 
-# [1], table 10: heat transfer coefficients and temperatures of a car's diesel engine at full load and 4300 rpm. They are averages over the engine's cycle.
+# [1], table 10: heat transfer coefficients and temperatures of a car's diesel engine at full load and 4300 rpm, one constant pair for every zone.
 heat:
   reference: 20                           # ASSUMPTION: no stress at 20 °C
   surfaces:

@@ -6,8 +6,8 @@ Our own simple aluminium piston for a bore of 86 mm, with a fixed ring-shaped oi
 ## What does not work yet
 
 - **The stresses have not settled.** On meshes of 4, 3 and 2 mm the highest one is 72, 63, 69 MPa with the gallery and 48, 53, 59 MPa without it (pressure only). They have no upper bound: the verifier does not know heat.
-- **The stress at the pin bores is no result:** 83, 88, 98 MPa, rising. The pin is only a load on the upper half of its bores here. A real answer needs contact.
-- **The gallery makes this piston cooler, not stronger.** With pressure and heat together, both use about the same share of their yield stress (43% and 42%).
+- **The stress at the pin bores is no result:** 83, 88, 98 MPa, rising. That is 49% of the yield stress there, and no share in this document counts it. The pin is only a load on the upper half of its bores here. A real answer needs contact.
+- **The gallery makes this piston cooler, not stronger.** With pressure and heat together, both use about the same share of their yield stress (43% and 42%). With the pressure alone it is worse off: 50% against 40%.
 - **The designed piston is not there yet.** `caldera run` with the pressure alone, and what the heat does to that part, are the last two jobs of the queue (`results/piston/`, `results/piston_study/finished.json`).
   Its report will say that not every check passes, even if every limit is met: the gallery is drawn without the holes for its oil, so it counts as a closed cavity. A coarse trial showed that.
 
@@ -24,11 +24,13 @@ Finest mesh (2 mm). In brackets: the meshes of 4, 3 and 2 mm. Stress is the high
 | Stress, pressure only | 69 MPa (72, 63, 69) | 59 MPa (48, 53, 59) |
 | Stress, heat only | 25 MPa (23, 24, 25) | 31 MPa (30, 30, 31) |
 | Stress, both | 65 MPa (64, 57, 65) | 61 MPa (54, 55, 61) |
+| Pressure only, as a share of the yield stress at the temperature of that place | 50% (52, 45, 50) | 40% (33, 35, 40) |
 | Both, as a share of the yield stress at the temperature of that place | 43% (45, 40, 43) | 42% (36, 37, 42) |
 | Growth in diameter, crown / skirt | 0.43 / 0.24 mm | 0.47 / 0.27 mm |
 
 - The gallery takes 30% of the heat and lowers the crown and the pin bores by 22 °C each. But the pressure stress is highest at its inner side.
 - Whether the heat raises or lowers the highest stress cannot be said: the change (69 to 65 and 59 to 61 MPa) is smaller than what the mesh still changes.
+- The gas only presses when the engine runs. So the pressure alone is held against the yield stress of the hot piston too. Until the review of 27 December the script took the yield stress at 20 °C here and printed 33% and 28%.
 - The source has 282 °C at the edge of its bowl. Ours has no bowl, is a solid block, and is cooled on its whole underside, so it stays cooler.
 
 `python break-testing/piston_study.py solid` repeats this in two minutes. Temperatures come from linear tets (H1), stresses from quadratic tets with a temperature that changes inside every tet.
@@ -64,7 +66,7 @@ Finest mesh (2 mm). In brackets: the meshes of 4, 3 and 2 mm. Stress is the high
 
 1. Heat in `caldera run`: neither the optimizer nor the verifier knows it. The coupled gradient is Dexter's to derive.
 2. Properties that change with temperature. The yield stress falls from 211 to 90 MPa between 20 and 250 °C, the tool has one number for all of it.
-3. Contact: the pin in its bore, the rings in their grooves, the skirt in the cylinder. The crown grows by 0.43 mm, more than a usual clearance, so the shape has to be made smaller when cold.
+3. Contact: the pin in its bore, the rings in their grooves, the skirt in the cylinder. The heat makes the crown 0.43 mm wider, so the real shape has to be smaller when it is cold. By how much, the tool cannot say.
 4. Inertia, the side force from the connecting rod, and the other moments of the cycle.
 5. Fatigue, from every ignition and from every start and stop. It decides about real pistons. To be derived by hand first.
 6. Creep and ageing: aluminium loses strength over hours at these temperatures.
