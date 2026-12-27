@@ -75,6 +75,12 @@ the fix (`tests/test_verify.py`, the first one is `test_fewer_load_cases_never_g
 *What it costs:* time, because every load case has a search of its own (about ten minutes per load case on a GE bracket). And a place is no longer read by chance from the ball of another load case. So a rise that only such a ball had seen can be gone.
 `old_and_new.py` marks every verdict that got better, and such a place needs a second look (`second_look.py`) before anybody uses the better answer.
 
+*What came of it* (27 December, calculated): `ge_tilt5` misses under its ten load cases and under GE's four, both times at the place in the table: 545, 548, 554, 559 MPa under `vertical left`, and 525, 527, 532, 537 MPa under `vertical`.
+`ge_side5` misses under its ten as well, but at another place and for another reason: see "One MPa decides" in flaw 6.
+
+*The review:* a second reader who had not seen the work tried to break this. In 57 random parts with all 15 combinations of four load cases there was no contradiction with the new verifier, and 21 with the old one. One gap in the tests came out and is closed:
+no test had noticed if all load cases together shared the cap of 150 places.
+
 ## 6. A rise that is none
 
 `second_look.py` follows the stress at fixed points instead of taking the highest value in a ball. At both places of flaw 5 the stress settles:
@@ -90,9 +96,22 @@ the fix (`tests/test_verify.py`, the first one is `test_fewer_load_cases_never_g
 Both errors are on the safe side: a part is called unsafe although it may be fine. *Not changed*, because a verifier that is repaired until a part passes is worth nothing. Two repairs are possible, and both need Dexter's yes and all final numbers again:
 a new ball around a highest value that lies at the edge, and a fifth mesh in the ball of 2.5 elements (1.9 million tets, 90 seconds and about 10 GB for each such place).
 
+**One MPa decides.** Both verifiers looked at (-82, -52, 25) on `ge_side5` under `diagonal left`, with four meshes. The first one read 640, 643, 647, 651 MPa and said that it settles. The second one reads 640, 643, 646, 650 MPa and says that it does
+not. A place counts as rising when its last step is the largest, and here all steps are 3 to 4 MPa. A hotter place, which settles at 666 MPa (at most 671 of 706), is 2 mm away, so this may be the edge of the ball once more. That is a guess until the
+queue has followed the fixed points there (its job `look_ge_side5`). Until then the bracket misses.
+
 **The bounds are estimates, not proofs.** At (-82, -26, 37) on `ge_tilt5` the verifier says "at most 535 MPa" after three meshes. A fifth mesh reads 539, 0.7% more. A part that meets its limit by less than about 1% has not really shown that it does.
 
+## 7. The largest error of the mesh counts for every load case
+
+The verdict makes every stress larger by the error of the stiffness, and it takes the largest error of all load cases. So "the worst of the answers", as the first lines of `verify.py` say, is not exact. The review found 4 of 531 random parts that miss under
+four load cases although they pass under each of them alone (limit 90.3 MPa, alone at most 90.2, together 91.9). This is on the safe side, and fewer load cases still never give a worse verdict. On `ge_side5` the largest error is 0.05%. *Not changed:* the
+file is frozen, so this is for Dexter to decide.
+
 ## Outside the verifier
+
+- **The picture in the report could hide the place that decided.** Next to a load no stress is read, but only in the load case that has this load. The picture left out the surroundings of every load for all load cases, so the place that missed the limit could
+  be grey. The verdict in the text was right. *Fixed on 27 December.* Only parts whose load cases use different surfaces are affected, like the upright.
 
 - **Without a graphics driver the program dies while drawing the report.** VTK ends the whole process, although `report.pictures` means to catch this. The part and its numbers are saved before that. Seen on both GitHub systems; there the tests now get a virtual display.
 - **`check` finds sharp corners in the drawing, but `run` did not act on it** and fought them for five rounds (`blind/BLIND.md`). *Fixed on 25 December:* it stops after the
