@@ -22,12 +22,12 @@ import dataclasses
 import json
 import sys
 import time
-from pathlib import Path
 
 import numpy as np
 import psutil
 
-ROOT = Path(__file__).resolve().parents[1]
+from folders import RESULTS, ROOT
+
 sys.path.insert(0, str(ROOT))
 from caldera import store                                                                       # noqa: E402
 from caldera.element import signed_volumes                                                      # noqa: E402
@@ -40,7 +40,7 @@ from caldera.problem import Load, load_problem                                  
 from caldera.regions import Region                                                          # noqa: E402
 from caldera.verify import WholePart, mises, quadratic_corner_stress, verify                         # noqa: E402
 
-OUT = ROOT/"results"/"break"
+OUT = RESULTS/"break"
 WINNER_SIZE = 1.7        # mm. The final numbers used 1.15, which takes 15 GB of memory, too much next to other programs. So compare with `as_made`
 
 
@@ -49,17 +49,17 @@ def the_part(name):
     if name == "ours":
         problem = load_problem(ROOT/"examples"/"ge_bracket.yaml")
         model = build_model(problem, load_geometry(problem.geometry, problem.regions))
-        file = ROOT/"results"/"ge_bracket"/"work"/"result1.npz"
+        file = RESULTS/"ge_bracket"/"work"/"result1.npz"
         with np.load(file) as f:
             key = str(f["key"])
         return problem, model, store.load(file, key)[1]
-    problem = load_problem(ROOT/"results"/"break"/"winner_input"/"winner.yaml")
+    problem = load_problem(OUT/"winner_input"/"winner.yaml")
     problem.settings.part_mesh_size = WINNER_SIZE
     model = build_model(problem, load_geometry(problem.geometry, problem.regions))
     file = OUT/f"winner_part_{WINNER_SIZE}.npz"
     saved = store.load(file, "winner")
     if saved is None:
-        X, F = read_stl(ROOT/"results"/"break"/"winner_input"/"winner.stl")
+        X, F = read_stl(OUT/"winner_input"/"winner.stl")
         X, F, *_ = even_and_fill(X, F, np.ones(len(F), np.int64), WINNER_SIZE)       # smooth, as for the final numbers: facets fake a rising stress
         saved = (adopt(model, X, F),)
         store.save(file, "winner", saved)
@@ -67,9 +67,10 @@ def the_part(name):
 
 
 def with_loads(problem, cases):
-    """The same problem under other loads. cases: name -> (region, force, moment)"""
-    spread = next(iter(problem.load_cases.values()))[0].spread
-    return dataclasses.replace(problem, load_cases={n: [Load(r, np.asarray(f, float), np.asarray(m, float), 0.0, spread)] for n, (r, f, m) in cases.items()})
+    """The same problem under other loads. cases: name -> (region, force, moment). A limit on the stiffness goes when its load case goes."""
+    spread, c = next(iter(problem.load_cases.values()))[0].spread, problem.constraints
+    return dataclasses.replace(problem, load_cases={n: [Load(r, np.asarray(f, float), np.asarray(m, float), 0.0, spread)] for n, (r, f, m) in cases.items()},
+                               constraints=dataclasses.replace(c, max_compliance={n: v for n, v in c.max_compliance.items() if n in cases}))
 
 
 def tilted(v, degrees, azimuth):

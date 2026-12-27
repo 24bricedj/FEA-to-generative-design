@@ -34,8 +34,14 @@ What is new compared with Phases 8 and 10:
     mesh of 1.4 mm read 117 MPa, and finer ones 269 and more. So JUMP times that jump is added there.
   * Every limit has a search of its own: a place near a joint is only held against others near that
     joint. So each number is the highest of its zone, also when another limit is missed.
+  * Every load case is judged as if it were the only one, and the part gets the worst of the answers. The search
+    drops a place as soon as it cannot matter any more. When it was held against all load cases together, a hotter one
+    ended the search early in the others. So a bracket met its limits under ten load cases and missed one under four of
+    the same ten. Now fewer load cases can never give a worse verdict on the same part.
 """
-from dataclasses import dataclass, field
+from copy import copy
+from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
 
 import numpy as np
 from scipy.spatial import cKDTree
@@ -50,7 +56,7 @@ from .problem import ProblemError
 from .regions import Region
 from .solver import NestedSolver, free_memory_gb, have_pardiso, make_solver, settle
 
-RULES = 2                               # goes up when a verdict changes its meaning; pipeline does not take the word of an older verifier
+RULES = 3                               # goes up when a verdict changes its meaning; pipeline does not take the word of an older verifier
 RADIUS, GAP, APART = 4.5, 1.0, 4.5      # in elements: ball, zone next to the cut that is not read, spacing
 GB_PER_MILLION = 12                     # memory the whole part takes, measured with 0.2 to 1 million tets
 CLOSER = 2.5, 1.6                       # smaller balls, for the places that need a fourth and a fifth mesh
@@ -193,11 +199,11 @@ class Verification:
     linear_error: float           # the same for linear tets on the same mesh
     size: float                   # mm, elements of the whole-part mesh
     stress: dict                  # load case -> von Mises stress at the nodes of the whole-part model
-    allowed: np.ndarray           # the stress limit at each of these nodes, nan where stress is not read
+    allowed: np.ndarray           # the stress limit at each of these nodes in every load case (nodes, cases), nan where its stress is not read
     U: np.ndarray                 # displacements of the mesh nodes (nodes, 3, cases)
     places: int = 0               # how many places were studied
     rise: float = 1.0             # largest upper bound at one of them, over what the whole part reads there
-    needed: float = np.inf        # what that would have to be at the hottest of all other places to exceed the peak
+    needed: float = np.inf        # what that would have to be at the hottest of all other places to exceed the peak of its load case
     rising: dict = field(default_factory=dict)       # name of a stress limit -> MPa on the finest mesh, if the stress there has no bound
     forces: dict = field(default_factory=dict)       # ball joint -> {load case: [x, y, z] in N, what the joint pushes the part with}
     notes: list = field(default_factory=list)
@@ -245,18 +251,22 @@ class WholePart:
             linear.factor(np.ones(len(T)))
         solver = NestedSolver(KE, T2, 3*len(X2), fixed, linear, self.ends)
         del KE
-        F1 = solver.carry(solver.down, F)                                  # the same loads on the linear mesh
-        U1 = linear.solve(F1)
-        U = solver.solve(F, solver.carry(solver.up, U1))
+        F1, U1, U = [], [], []
+        for f in F.T[:, :, None]:                                          # one at a time: together, the last digits of each would depend on the others
+            F1.append(solver.carry(solver.down, f))                        # the same load on the linear mesh
+            U1.append(linear.solve(F1[-1]))
+            U.append(solver.solve(f, solver.carry(solver.up, U1[-1])))
+        F1, U1, U = map(np.hstack, (F1, U1, U))
         del solver, linear
         if balls:
-            U1, _ = settle(F1[:, :cases], U1[:, :cases], F1[:, cases:], U1[:, cases:], R[:3*n])
-            U, forces = settle(F[:, :cases], U[:, :cases], F[:, cases:], U[:, cases:], R)
+            hung = lambda F, U, R: zip(*(settle(F[:, [c]], U[:, [c]], F[:, cases:], U[:, cases:], R) for c in range(cases)))
+            U1 = np.hstack(list(hung(F1, U1, R[:3*n]))[0])
+            U, forces = map(np.hstack, hung(F, U, R))
             for (name, k), row in zip([(s.region, k) for s in balls for k in s.axes], forces):
                 for c, f in zip(self.cases, row):
                     self.forces[name][c][k] += float(f)
             F1, F = F1[:, :cases], F[:, :cases]
-        C1, C = np.einsum("ij,ij->j", F1, U1), np.einsum("ij,ij->j", F, U)
+        C1, C = (np.concatenate([np.einsum("ij,ij->j", f[:, [c]], u[:, [c]]) for c in range(cases)]) for f, u in ((F1, U1), (F, U)))
         self.compliance = dict(zip(self.cases, C.tolist()))
         self.linear_error = float((1 - C1/C).max())
         self.U2 = U.reshape(-1, 3, len(self.cases))                        # all nodes, midpoints last
@@ -264,20 +274,36 @@ class WholePart:
 
         around = np.bincount(T.ravel(), np.repeat(self.V, 4), n)
         average = lambda q: np.bincount(T.ravel(), (self.V[:, None]*q).ravel(), n)/np.maximum(around, 1e-30)
-        self.stress, self.jump, self.stiffness_error = np.zeros((n, len(self.cases))), np.zeros((n, len(self.cases))), 0.0
+        self.stress, self.jump, self.errors = np.zeros((n, len(self.cases))), np.zeros((n, len(self.cases))), []
         for c in range(len(self.cases)):
             s = quadratic_corner_stress(X, T, T2, U[:, c], m.E, m.nu)
             self.stress[:, c] = average(mises(s))
             off = np.stack([average(s[..., k])[T] for k in range(6)], axis=2) - s               # the average at a node, minus what each element says there
             np.maximum.at(self.jump[:, c], T.ravel(), mises(off).ravel())
-            self.stiffness_error = max(self.stiffness_error, self._error_energy(off)/C[c])
+            self.errors.append(self._error_energy(off)/C[c])
+        self.stiffness_error = max(self.errors)
 
         self.faces, _ = boundary_faces(T)
         self.curved = Curved(X, self.faces)
         self.codes = self._code(self.faces)
         self.order = np.argsort(self.codes)
-        self.held = np.zeros(n, bool)
-        self.held[np.concatenate([regions[k].nodes for k in self.named])] = True
+        self.held = self._held()
+
+    def _held(self):
+        """The nodes on the surfaces that are held or loaded."""
+        held, p = np.zeros(len(self.X), bool), self.problem
+        for name in {s.region for s in p.supports} | {l.region for loads in p.load_cases.values() for l in loads}:
+            held[self.regions[name].nodes] = True
+        return held
+
+    def alone(self, case):
+        """The same part as if this were its only load case. A surface that only other load cases use is then a surface like any other."""
+        one, c = copy(self), self.cases.index(case)
+        one.problem, one.cases = replace(self.problem, load_cases={case: self.problem.load_cases[case]}), [case]
+        one.stress, one.jump, one.U, one.U2 = (q[..., [c]] for q in (self.stress, self.jump, self.U, self.U2))
+        one.errors, one.stiffness_error = [self.errors[c]], self.errors[c]
+        one.held = one._held()
+        return one
 
     def _error_energy(self, off):
         """How much strain energy this mesh misses (Zienkiewicz and Zhu, 1987).
@@ -435,45 +461,30 @@ def look_closer(part, found, doubtful):
 
 
 def unsettled(checks):
-    """The checks without a bound that matter in their zone: those above 60% of its highest stress that settles, or of its limit if
-    that is lower. They are not held against each other. A value without a bound means nothing, and a very high one would hide the
-    rest: "10,828 MPa" at a slit once hid real corners at 1,608 MPa that were still rising."""
-    top = {}
-    for zone in {c.zone for c in checks}:
-        mine = [c for c in checks if c.zone == zone]
-        top[zone] = max([c.upper for c in mine if not c.growing] or [c.upper for c in mine])
-    return [c for c in checks if c.growing and c.upper > MATTERS*min(top[c.zone], c.limit or np.inf)]
+    """The checks without a bound that matter in their zone and load case: those above 60% of its highest stress that settles, or of its
+    limit if that is lower. They are not held against each other. A value without a bound means nothing, and a very high one would hide the
+    rest: "10,828 MPa" at a slit once hid real corners at 1,608 MPa that were still rising. Nor are they held against other load cases."""
+    top, of = {}, lambda c: (c.zone, c.case)
+    for key in {of(c) for c in checks}:
+        mine = [c for c in checks if of(c) == key]
+        top[key] = max([c.upper for c in mine if not c.growing] or [c.upper for c in mine])
+    return [c for c in checks if c.growing and c.upper > MATTERS*min(top[of(c)], c.limit or np.inf)]
 
 
-# --------------------------------------------------------------------------- everything
-def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=150, log=print):
-    """Verified stress, stiffness and limits of a finished part.
-
-    Parameters
-    ----------
-    X, T : nodes and tets of the part (part.make_part, or an STL filled by geometry.fill_surface)
-    regions : dict
-        The named surfaces on this mesh.
-    exclude : float
-        mm around supports and loads where stress is not read. Use the optimizer's value:
-        this is not a knob for getting a nicer number.
-    per_case : int
-        Hot places to start with, per load case. More are added until none is left that
-        could matter, or `most` places have been checked.
-    """
-    part, notes = WholePart(problem, X, T, regions, exclude, size), []
+# ------------------------------------------------------------------ one load case
+def _search(part, per_case, most, log, before=0):
+    """Look for the highest stress of every zone of a part with one load case (WholePart.alone). `before`: places that other load cases have had."""
+    problem, notes = part.problem, []
     X, s, cases, joints = part.X, part.size, part.cases, problem.stress.joints
-    log(f"whole part: {len(T)} quadratic tets of {s:.2g} mm, about {100*part.stiffness_error:.1f}% too stiff "
-        f"(linear ones: {100*part.linear_error:.0f}%)")
     ok, joint = part.zones(X)
     if not ok.any():
-        raise ProblemError(f"stress.exclude = {exclude:g} mm covers the whole part, so stress can be read nowhere")
+        raise ProblemError(f"stress.exclude = {part.exclude:g} mm covers the whole part, so stress can be read nowhere (load case {cases[0]!r})")
     limit, share = problem.constraints.max_stress, 1 + part.stiffness_error
     top, zone = limit or 1.0, joint + 1                                      # zone 0 is the part, and every joint has one more
     limits = [part.limit_at(z - 1) or np.inf for z in range(1 + len(joints))]
     for z, j in enumerate(joints, 1):
         if not (ok & (zone == z)).any():
-            notes.append(f"the limit of {j.max_stress:g} MPa near {j.region} is not checked: all of the part there is closer than stress.exclude = {exclude:g} mm to a "
+            notes.append(f"the limit of {j.max_stress:g} MPa near {j.region} is not checked: all of the part there is closer than stress.exclude = {part.exclude:g} mm to a "
                          "support or load, where no stress is read")
     relative = np.array([1.0] + [top/j.max_stress for j in joints])          # stress in a joint counts more: its limit is lower
     read = np.where(ok[:, None], part.stress, 0.0)
@@ -516,7 +527,7 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=150, log
         factor = max(factor, settled/reads) if settled > 0.6*(calm*relative).max() else factor
         done.append(node)
         covered[inside] = True
-        log(f"[{len(done):2d}] {why:14s} at ({P[0]:.0f}, {P[1]:.0f}, {P[2]:.0f}): {hot[inside].max():.0f} MPa on the whole part, "
+        log(f"[{before + len(done):2d}] {why:14s} at ({P[0]:.0f}, {P[1]:.0f}, {P[2]:.0f}): {hot[inside].max():.0f} MPa on the whole part, "
             + (f"at most {settled:.0f}" if settled >= risen else f"{risen:.0f} and not settled") + f" after {max(len(v['levels']) for v in found.values())} meshes")
 
     first = []
@@ -539,15 +550,48 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=150, log
             break
         if len(done) >= most:
             where = f" near {joints[zone[i] - 1].region}" if zone[i] else ""
-            notes.append(f"stopped after {most} places, so the search{where} is not complete. An unchecked place there reads {read[i, c]:.0f} MPa on the "
+            notes.append(f"stopped after {most} places in load case {cases[0]!r}, so the search{where} is not complete. An unchecked place there reads {read[i, c]:.0f} MPa on the "
                          f"whole part, and up to about {could[i, c]:.0f} MPa are possible")
             break
         study(int(i), f"{cases[c]} (extra)")
     left = np.where(covered[:, None], 0.0, read)/np.maximum(sure, 1e-9)[zone][:, None]
     needed = float(1/left.max()) if left.max() > 0 else np.inf
+    return SimpleNamespace(checks=checks, notes=notes, places=len(done), rise=float(rise), needed=needed, ok=ok, joint=joint)
+
+
+# --------------------------------------------------------------------------- everything
+def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=150, log=print):
+    """Verified stress, stiffness and limits of a finished part.
+
+    Parameters
+    ----------
+    X, T : nodes and tets of the part (part.make_part, or an STL filled by geometry.fill_surface)
+    regions : dict
+        The named surfaces on this mesh.
+    exclude : float
+        mm around supports and loads where stress is not read. Use the optimizer's value:
+        this is not a knob for getting a nicer number.
+    per_case : int
+        Hot places to start with, per load case. More are added until none is left that
+        could matter in this load case, or `most` places have been checked for it.
+    """
+    part = WholePart(problem, X, T, regions, exclude, size)
+    X, s, cases, joints = part.X, part.size, part.cases, problem.stress.joints
+    log(f"whole part: {len(T)} quadratic tets of {s:.2g} mm, about {100*part.stiffness_error:.1f}% too stiff "
+        f"(linear ones: {100*part.linear_error:.0f}%)")
+    found, places = {}, 0
+    for case in cases:
+        found[case] = _search(part.alone(case), per_case, most, log, places)
+        places += found[case].places
+    share, top = 1 + part.stiffness_error, problem.constraints.max_stress or 1.0
+    checks, notes = [], list(dict.fromkeys(n for q in found.values() for n in q.notes))
+    for case, own in zip(cases, part.errors):
+        for c in found[case].checks:
+            c.upper *= share/(1 + own)                                       # the search takes the error of the load case, the verdict the largest of all
+            checks.append(c)
 
     checks.sort(key=lambda c: -c.upper*(top/c.limit if c.limit else 1))
-    raw = max(c.upper for c in checks)
+    raw, read = max(c.upper for c in checks), np.stack([q.ok for q in found.values()], axis=1)
     bad = unsettled(checks)
     for c in _apart(bad, APART*s):
         notes.append(f"the stress near {np.round(c.x, 1).tolist()} (case {c.case!r}) does not settle as the mesh gets finer: "
@@ -560,10 +604,11 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=150, log
         size_ = np.abs(d.direction @ u) if d.direction is not None else np.linalg.norm(u, axis=0)
         moved.append({n: float(size_[i]) for i, n in enumerate(cases) if d.case in (None, n)})
     v = Verification(peak=raw, finest=max(max(c.levels) for c in checks), estimate=max(c.estimate for c in checks),
-                     whole=float(part.stress[ok].max()), bounded=not bad, checks=checks, limits=[], compliance=part.compliance,
+                     whole=float(part.stress[read].max()), bounded=not bad, checks=checks, limits=[], compliance=part.compliance,
                      displacement=moved, stiffness_error=part.stiffness_error, linear_error=part.linear_error, size=s,
-                     stress={n: part.stress[:, i] for i, n in enumerate(cases)}, U=part.U, places=len(done), rise=float(rise), needed=needed, notes=notes, forces=part.forces,
-                     allowed=np.where(ok, np.array([problem.constraints.max_stress or np.nan] + [j.max_stress for j in joints])[joint + 1], np.nan))
+                     stress={n: part.stress[:, i] for i, n in enumerate(cases)}, U=part.U, places=places, rise=max(q.rise for q in found.values()), needed=min(q.needed for q in found.values()),
+                     notes=notes, forces=part.forces,
+                     allowed=np.where(read, np.array([problem.constraints.max_stress or np.nan] + [j.max_stress for j in joints])[found[cases[0]].joint + 1, None], np.nan))
     v.limits = _limits(problem, v, float(part.V.sum()), share, X, T)
     return v
 

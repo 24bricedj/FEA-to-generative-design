@@ -1,19 +1,19 @@
 """
 One table and one chart: the mass of every GE bracket against the tilt of its loads that it allows.
 
-    python break-testing/tilt_chart.py [picture.png]        needs results/tilt (tilt_study.py) and results/final (final_numbers.py)
+    python break-testing/tilt_chart.py [picture.png]        needs the numbers of tilt_study.py and final_numbers.py
 """
 import json
 import sys
 from math import ceil
-from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt                                                                   # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[1]
-TILT, FINAL = ROOT/"results"/"tilt", ROOT/"results"/"final"
+from folders import NUMBERS                                                                       # noqa: E402
+
+TILT, FINAL = NUMBERS/"tilt", NUMBERS/"final"
 BRACKETS = {                                                     # name in final_numbers.py -> (what to call it, held at the walls of the bolt holes only)
     "ge_bracket": ("Contest version", False),
     "ge_bracket_walls": ("Contest version", True),

@@ -17,7 +17,7 @@ allowed: a scan over all angles says where a limit is reached, corrected by what
 down to 0.1 degrees, is verified. This is repeated until an angle passes and one at most 0.3 degrees above it does not.
 
 Only the two stress limits count here. The limits on the stiffness belong to the four loads as they were planned.
-It needs the results of the runs, which follow GE's and SimJEB's shapes and are not in the repository. Its own go to results/tilt.
+It needs the results of the runs, which follow GE's and SimJEB's shapes and are not in the repository. Its own go to results/verifier-2/tilt.
 """
 import dataclasses
 import json
@@ -30,13 +30,13 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
 import robustness                                                                               # noqa: E402
-from final_numbers import JUDGE, RESULTS, the_part                                              # noqa: E402
+from final_numbers import JUDGE, NUMBERS, the_part                                              # noqa: E402
 from robustness import Units, results, tilted, tilted_cases, with_loads                         # noqa: E402
 
 from caldera.element import mises                                                               # noqa: E402
 from caldera.verify import verify                                                               # noqa: E402
 
-OUT, FINAL = RESULTS/"tilt", RESULTS/"final"/"numbers.json"
+OUT, FINAL = NUMBERS/"tilt", NUMBERS/"final"/"numbers.json"
 PLANNED = "vertical", "horizontal", "diagonal", "torsion"                    # GE's four. The new problems have more load cases
 PIN = np.array([1.0, 0, 0])                                                  # its axis (not for the winner, which comes in SimJEB's axes)
 

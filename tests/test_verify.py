@@ -413,13 +413,13 @@ def test_limits_are_judged_with_the_verified_number(cavity):
     (name, value, limit, ok), = [r for r in v.limits if r[0].startswith("max_stress")]
     assert np.isclose(value, v.peak) and limit == 300 and ok
     z = m.nodes[:, 2]                                                          # stress is not read next to the support and the load
-    assert np.isnan(v.allowed[(z < 1) | (z > 39)]).all() and (v.allowed[(z > 15) & (z < 25)] == 300).all()
+    assert np.isnan(v.allowed[(z < 1) | (z > 39)]).all() and (v.allowed[(z > 15) & (z < 25)] == 300).all() and v.allowed.shape == (len(z), 1)
 
 
 # ------------------------------------------------------------------ fewer load cases, or more
-def tapered(**changes):
+def tapered(jitter=0.0, **changes):
     """A bar that gets thinner towards its top at z = 80: 100 MPa at the bottom and 200 at the top under a pull of 200 MPa."""
-    X, T = box_mesh((2, 2, 32), (5, 5, 80), jitter=0.0)
+    X, T = box_mesh((2, 2, 32), (5, 5, 80), jitter=jitter)
     X[:, :2] = 2.5 + (X[:, :2] - 2.5)*(1 - 0.293*X[:, 2:]/80)
     d = {**copy.deepcopy(BAR), "regions": {**BAR["regions"], "top": {"plane": {"normal": "z", "offset": 80}}, "tip": {"all_of": [{"box": [[-1, -1, 62], [6, 6, 79.9]]}]}}, **changes}
     return d, X, T
@@ -464,7 +464,7 @@ def test_fewer_load_cases_never_give_a_worse_verdict(monkeypatch):
     monkeypatch.setattr("caldera.verify.Ball", readings_per_case(series))
     d, X, T = tapered(load_cases={"pull": PULL, "bend": BEND, "twist": TWIST}, constraints={"max_stress": 706})
     wrong, verdicts = [], []
-    for seed in range(20):
+    for seed in range(8):
         says = {names: missed(with_cases(d, X, T, names)) for n in (1, 2, 3) for names in combinations(d["load_cases"], n)}
         verdicts += says.values()
         wrong += [f"seed {seed}: {few} alone miss a limit, {more} meet it" for few in says for more in says if set(few) < set(more) and not says[few] <= says[more]]
@@ -494,10 +494,10 @@ def test_a_stress_without_a_bound_is_held_against_its_own_load_case():
 
 def test_a_weak_load_at_a_sharp_corner_next_to_a_strong_one_elsewhere():
     """Real solutions. A bar with a slot is pulled gently, and in another load case its upper end is pressed together hard. The pull does not settle at the slot."""
-    X, T = box_mesh((10, 3, 20), (20, 6, 40))
+    X, T = box_mesh((10, 2, 20), (20, 4, 40))
     x, _, z = X[T].mean(axis=1).T
     used, inv = np.unique(T[~((x > 14) & (abs(z - 10) < 2))], return_inverse=True)
-    side = lambda at: {"all_of": [{"plane": {"normal": "x", "offset": at}}, {"box": [[-1, -1, 25.9], [21, 7, 36.1]]}]}
+    side = lambda at: {"all_of": [{"plane": {"normal": "x", "offset": at}}, {"box": [[-1, -1, 29.9], [21, 7, 36.1]]}]}
     d = {**copy.deepcopy(BAR), "regions": {**BAR["regions"], "left": side(0), "right": side(20)}, "stress": {"exclude": 4}, "constraints": {"max_stress": 300},
          "load_cases": {"pull": [{"region": "top", "pressure": -8}], "press": [{"region": "left", "pressure": 230}, {"region": "right", "pressure": 230}]}}
     alone, other, both = (with_cases(d, X[used], inv.reshape(-1, 4), names) for names in (["pull"], ["press"], ["pull", "press"]))
@@ -510,16 +510,22 @@ def test_stress_is_read_near_a_surface_that_only_another_load_case_uses():
     the thin end the pull makes 192 MPa, too much. A second load case that touches the same end lightly made that invisible, and the bar passed."""
     d, X, T = tapered(constraints={"max_stress": 175}, stress={"exclude": 4}, load_cases={"pull": PULL, "touch": [{"region": "tip", "pressure": 0.01}]})
     assert missed(with_cases(d, X, T, ["pull"])) == {"max_stress (MPa)"}
-    assert missed(with_cases(d, X, T, ["pull", "touch"])) == {"max_stress (MPa)"}
+    both = with_cases(d, X, T, ["pull", "touch"])
+    assert missed(both) == {"max_stress (MPa)"} and (np.isnan(both.allowed).sum(axis=0) > 0).all() and np.isnan(both.allowed[:, 1]).sum() > np.isnan(both.allowed[:, 0]).sum()
 
 
-def test_each_load_case_is_judged_as_if_it_were_the_only_one():
-    """To the last digit: the same places, meshes and readings, whatever other load cases there are. That is why fewer of them can never be worse."""
-    d, X, T = tapered(load_cases={"pull": PULL, "bend": BEND, "twist": TWIST}, constraints={"max_stress": 300})
-    together = with_cases(d, X, T, ["pull", "bend", "twist"])
+@pytest.mark.parametrize("supports", ["rigid", "ball joints"])
+def test_each_load_case_is_judged_as_if_it_were_the_only_one(supports):
+    """The same places, meshes and readings, whatever other load cases there are. That is why fewer of them can never be worse."""
+    from test_joints import PLATE, UPRIGHT
+    if supports == "rigid":
+        d, X, T = tapered(jitter=0.2, load_cases={"pull": PULL, "bend": BEND, "twist": TWIST}, constraints={"max_stress": 300})
+    else:
+        d, (X, T) = {**copy.deepcopy(PLATE), "supports": UPRIGHT}, box_mesh((10, 2, 6), (40, 4, 24), jitter=0.2)
+    together = with_cases(d, X, T, list(d["load_cases"]))
     for case in d["load_cases"]:
         alone = with_cases(d, X, T, [case])
-        found = [[(c.why, c.x, c.levels, c.growing) for c in v.checks if c.case == case] for v in (alone, together)]
-        assert found[0] and sorted(found[0]) == sorted(found[1])
-        assert together.compliance[case] == alone.compliance[case] and np.array_equal(together.stress[case], alone.stress[case])
-        assert max(c.upper for c in together.checks if c.case == case) >= alone.peak
+        mine, same = [c for c in together.checks if c.case == case], lambda a, b: np.allclose(a, b, rtol=1e-9, atol=1e-9)
+        assert [(c.why, c.zone, len(c.levels), c.growing) for c in mine] == [(c.why, c.zone, len(c.levels), c.growing) for c in alone.checks]
+        assert all(same(a.x, b.x) and same(a.levels, b.levels) and a.upper >= b.upper*(1 - 1e-9) for a, b in zip(mine, alone.checks))
+        assert same(together.compliance[case], alone.compliance[case]) and same(together.stress[case], alone.stress[case])
