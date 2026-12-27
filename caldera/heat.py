@@ -1,13 +1,23 @@
 """
-Heat in a solid part: the steady temperature field.
+Heat in a solid part: the steady temperature field, and the load and the stress that it causes.
 
-This is phase3-thermal/ in 3D, in its notation. A linear tet takes the place of the triangle, a volume that of the area:
+This is phase3-thermal/ in 3D, in its notation. A linear tet takes the place of the triangle, a volume that of the area.
+
+1. The temperatures (H1)
 
     K T = F         k_e = B^T B k V         B = [grad N_1 ... grad N_4], 3x4         (Phase 3: B^T B k A, 2x3)
 
 Known temperatures move to the right side, F_i -= K_ij T_j, as derived there. New are surfaces that heat flows through. A flux q
 is a load, shared out like a force. Convection brings in h (T_inf - T) per area: its T_inf is a load too, but its T is unknown,
 so that part moves to the left side and makes K stiffer. A surface with none of these is insulated, without any code.
+
+2. The thermal load and the thermal stress (H2)
+
+    K_el u = F_ext + F_th       f_th = B^T D eps_th V       eps_th = alpha dT [1, 1, 1, 0, 0, 0]
+    sigma = D (B u - eps_th)    dT = mean of the 4 corner temperatures - T_ref
+
+Here B is the 6x12 strain matrix of the elastic tet. A warm tet wants to grow the same in all directions. What it cannot grow,
+because its neighbours or a support hold it back, is stress.
 
 Units: mm, mW and degrees C. One W/(m K) is one mW/(mm K), so a conductivity keeps the number of its data sheet.
 """
@@ -16,7 +26,7 @@ from dataclasses import dataclass
 import numpy as np
 import scipy.sparse as sp
 
-from .element import all_gradients, tet_gradients
+from .element import all_gradients, element_dofs, element_stress, iso_D_3d, signed_volumes, tet_B, tet_gradients
 from .loads import nodal_areas, triangle_areas
 from .problem import ProblemError
 from .solver import Factorization, SolveError
@@ -143,3 +153,26 @@ def _held_nodes(n, regions, surfaces):
             raise ProblemError(f"every node of the surface {s.region!r} is held at a temperature already, so the part never feels the "
                                + ("flux" if s.flux is not None else "convection") + " there")
     return held
+
+
+# ------------------------------------------------------------------------ the thermal load and the thermal stress
+def temperature_change(T, tets, T_ref):
+    """dT of every tet: the mean of its four corners, minus the temperature at which the part has no thermal stress."""
+    return T[tets].mean(axis=1) - T_ref
+
+
+def _held_back(T, tets, T_ref, E, nu, alpha):
+    """D eps_th of every tet, (ne, 6): the stress that it would take to undo its thermal strain."""
+    eps_th = np.outer(alpha*temperature_change(T, tets, T_ref), [1, 1, 1, 0, 0, 0])
+    return eps_th @ iso_D_3d(E, nu).T
+
+
+def assemble_thermal_load(nodes, tets, T, T_ref, E, nu, alpha):
+    """The thermal load F_th, (3 nodes,): the forces that would stretch every tet by its thermal strain."""
+    f_th = np.einsum("eai,ea->ei", tet_B(nodes, tets), _held_back(T, tets, T_ref, E, nu, alpha))*signed_volumes(nodes, tets)[:, None]
+    return np.bincount(element_dofs(tets).ravel(), f_th.ravel(), minlength=3*len(nodes))
+
+
+def thermal_stress(nodes, tets, u, T, T_ref, E, nu, alpha):
+    """The 6 stresses of every element, sigma = D (B u - eps_th). The displacement u must come from a load that contains F_th."""
+    return element_stress(nodes, tets, u, E, nu) - _held_back(T, tets, T_ref, E, nu, alpha)

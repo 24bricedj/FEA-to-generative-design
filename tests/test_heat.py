@@ -237,9 +237,12 @@ def test_the_closed_form_itself():
 
 def test_gate_h2_a_heated_thick_cylinder_converges_to_its_closed_form():
     """The whole chain: the temperatures of H1 on the same mesh, the load they make, and the stress. A linear tet has one stress
-    for its whole volume, so the stress has an error of first order. The displacement has one of second order."""
+    for its whole volume, so the stress has an error of first order. The displacement has one of second order.
+
+    With 4 cells through the wall that order is not reached yet (0.76 from 4 to 8 cells). Heat has nothing to do with it: under a
+    pressure instead, the same meshes give 0.86. So the three meshes start at 8 cells."""
     stress, moved = [], []
-    for n in (4, 8, 16):
+    for n in (8, 16, 32):
         X, T, side = ring(n)
         t = steady(X, T, K, (side(0, 0), dict(temperature=100.0)), (side(0, 1), dict(temperature=20.0))).T
         rollers = [3*np.unique(side(k, v)) + axis for k, v, axis in ((1, 0, 1), (1, 1, 0), (2, 0, 2), (2, 1, 2))]      # two planes of symmetry, two ends
