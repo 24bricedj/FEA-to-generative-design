@@ -1,5 +1,6 @@
 """The material data in materials/: every value has its source, and the values built into the program agree with them."""
 import csv
+import re
 from pathlib import Path
 
 import pytest
@@ -26,7 +27,8 @@ def test_every_value_has_a_source_a_place_in_it_and_the_unit_of_its_property():
 
 @pytest.mark.parametrize("name", MATERIALS)
 def test_the_built_in_values_come_from_the_sources(name):
-    """At room temperature, for wrought material. The yield stress is a minimum (A or S basis) and not a typical value. The others lie between the lowest and the highest source."""
+    """At room temperature, for wrought material. The yield stress is the lowest minimum (A or S basis) of
+    plate up to 2 in thick, in any direction, and not a typical value. The others lie between the lowest and the highest source."""
     m = MATERIALS[name]
 
     def found(prop, hottest, basis=""):
@@ -35,4 +37,6 @@ def test_the_built_in_values_come_from_the_sources(name):
     for prop, value, hottest in (("E", m.E/1000, 30), ("conductivity", m.conductivity, 30), ("expansion_mean", 1e6*m.expansion, 105)):
         q = found(prop, hottest)
         assert min(q) - 1e-9 <= value <= max(q) + 1e-9, (prop, value, q)
-    assert any(abs(q - m.yield_stress) < 0.5 for q in found("yield", 30, "A basis") + found("yield", 30, "S basis")), m.yield_stress
+    plate = [float(r["value"]) for r in rows(name.lower()) if r["property"] == "yield" and float(r["temperature_C"]) <= 30 and r["basis"][:2] in ("A ", "S ")
+             and "plate" in r["condition"] and float(re.search(r"-(\d\.\d+) in", r["condition"])[1]) <= 2]
+    assert plate and abs(min(plate) - m.yield_stress) < 0.5, (min(plate), m.yield_stress)
