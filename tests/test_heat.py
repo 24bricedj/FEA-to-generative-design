@@ -129,7 +129,7 @@ def test_gate_h1_heat_in_equals_heat_out():
     for flow, F, h, fluid in ((cold, side(1, 40), 0.25, -10), (warm, side(0, 50), 0.1, 90)):
         area = 0.5*np.linalg.norm(np.cross(X[F[:, 1]] - X[F[:, 0]], X[F[:, 2]] - X[F[:, 0]]), axis=1)
         assert np.isclose(flow, h*(area @ (fluid - r.T[F].mean(axis=1))), rtol=1e-10)
-    assert held < 0 and cold < 0 < warm
+    assert cold < 0 < warm and np.isclose(held, -(flux + cold + warm), rtol=1e-6)
 
 
 def test_gate_h1_heat_in_equals_heat_out_without_a_held_surface():

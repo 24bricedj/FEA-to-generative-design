@@ -142,6 +142,16 @@ class Load:
 
 
 @dataclass
+class HeatSurface:
+    """What happens to the heat on one region: its temperature is held, or a flux goes in, or a fluid touches it."""
+    region: str
+    temperature: float = None    # degrees C
+    flux: float = None           # mW/mm^2, into the part
+    convection: float = None     # the coefficient h, mW/(mm^2 K)
+    fluid: float = None          # its temperature, degrees C
+
+
+@dataclass
 class DisplacementLimit:
     region: str
     limit: float
