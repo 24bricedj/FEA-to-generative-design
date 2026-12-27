@@ -30,7 +30,7 @@ Paused on 25 December 2026, 17:05. Nothing is running.
 | GE contest bracket, walls only | 284.5 g | 668.4 (706) | **626.3** | 691, 626 | misses by 4% near the bolts |
 | Repaired 254 g design, walls and rings | 268.4 g | 655.2 (706) | 536.2 | 656, 551 | passes |
 | Repaired 254 g design, walls only | 268.4 g | 684.6 (706) | **682.2** | never checked | **misses by 14% near the bolts** |
-| **New: 5% side force, walls only** | 296.9 g | 699.5 (706) | 549.6 | – | **passes** |
+| **New: 5% side force, walls only** | 296.9 g | 699.5 (706) | 549.6 | – | passed then, **withdrawn** (finding 43) |
 | GE's winner, walls only | 343.3 g | **1,229 computed** (706). No bound at 12 sharp corners | **731.6** | 1,229 computed, 741 | misses |
 
 **New, and not good:**

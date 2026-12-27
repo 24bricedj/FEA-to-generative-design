@@ -36,6 +36,10 @@ Every number here is calculated, not tested. The queue is still running, so no n
 `results\verifier-2\overnight\summary.txt` says how far it is. Then, in `results\worktrees\verifier-2`: `..\..\..\.venv\Scripts\python break-testing\old_and_new.py` shows old and new side by side and marks every number that got
 friendlier. If the window was closed: `..\..\..\.venv\Scripts\python break-testing\overnight.py` goes on where it stopped. Until then nothing may change in that folder, and `results\worktrees\piston-0` has to stay.
 
-## Review
+## Not finished when my usage limit was reached
 
-A second reader without my notes is checking all new code. Its findings come here.
+- **The review.** A second reader without my notes has been checking all new code since 11:46. No findings had arrived, so nobody else has checked this work yet. If it finds a mistake in `caldera/verify.py`, the queue has to start
+  again.
+- **The full fast suite.** On `verifier-2` it ran once: 494 passed, 3 failed. The reasons are in commit `1f65532`, and the test files of all three pass now, but the whole suite was not run again. On `heat-2` and `piston-0` I ran
+  only the tests of the files I touched. GitHub runs all of them on every push: look at the pull requests. On Linux the test of decision 2 can fail there.
+- **The material data.** Of the three new yield stresses I found only the one of Ti-6Al-4V on its page myself (120 ksi). Those of 6061-T6 and 7075-T6 rest on the reading of the first helper, who compared every value twice.
