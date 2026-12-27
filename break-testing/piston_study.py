@@ -52,10 +52,10 @@ def average(tets, V, q, n):
     return np.stack([np.bincount(tets.ravel(), (V[:, None]*q[..., k]).ravel(), n)/share for k in range(q.shape[-1])], axis=1)
 
 
-def analyse(problem, X, T, regions, exclude, surfaces):
-    """Temperature, displacement and stress of one part. Returns a dict of arrays at the nodes."""
+def analyse(problem, X, T, regions, exclude, surfaces, heated=None):
+    """Temperature, displacement and stress of one part, as a dict of arrays at the nodes. `heated`: the surfaces of the heat, if they are not among the regions."""
     m, T = problem.material, fix_orientation(X, T)
-    field = heat.steady_heat(X, T, regions, m.conductivity, surfaces)
+    field = heat.steady_heat(X, T, heated or regions, m.conductivity, surfaces)
     X2, T2, ends = add_midpoints(X, T)
     # Six single nodes hold the part here. Its real supports hold six averages, which is just enough too, so both leave the thermal stress alone
     F = hq.thermal_load(X, T, T2, field.T, problem.heat.reference, m.E, m.nu, m.expansion)
@@ -81,7 +81,8 @@ def summary(problem, a, regions, surfaces):
     mass = float(a["V"].sum()*problem.material.density)
     out = dict(mass=mass, tets=len(a["T"]), size=a["size"], temperature=[float(t.min()), float(t.max())], hottest=X[t.argmax()].round(1).tolist(),
                temperatures={k: [float(t[m].min()), float(t[m].max())] for k, m in places.items() if m.any()},
-               heat_in_W={s.region: q/1000 for s, q in zip(surfaces, a["flow"])}, stress={}, share_of_yield={},
+               heat_in_W={s.region: q/1000 for s, q in zip(surfaces, a["flow"])},
+               area_mm2={s.region: float(regions[s.region].area(X)) for s in surfaces}, stress={}, share_of_yield={},
                wider_mm=dict(crown=2*radial(a, regions["crown"].nodes), skirt=2*radial(a, regions["wall"].nodes)))
     for load, s in a["stress"].items():
         out["stress"][load] = {k: float(s[m].max()) for k, m in places.items() if m.any()}
@@ -141,24 +142,25 @@ def finished(folder):
             break
     else:
         raise SystemExit(f"no round in {folder} has the {best['mass_g']:.1f} g of the summary")
-    X, T, regions = part.nodes, fix_orientation(part.nodes, part.tets), dict(part.regions)
-    faces, _ = boundary_faces(T)
-    regions |= {k: r for k, r in zones(problem, X, faces, regions).items()}
+    X, T = part.nodes, fix_orientation(part.nodes, part.tets)
+    heated = heated_surfaces(X, boundary_faces(T)[0], part.regions)
     exclude = build_model(problem, load_geometry(problem.geometry, problem.regions)).exclude
-    a = analyse(problem, X, T, regions, exclude, problem.heat.surfaces)
-    s = summary(problem, a, regions, problem.heat.surfaces) | dict(met_its_limits_without_heat=best["ok"], file=file.name)
+    a = analyse(problem, X, T, part.regions, exclude, problem.heat.surfaces, heated)
+    s = summary(problem, a, heated, problem.heat.surfaces) | dict(met_every_check_without_heat=best["ok"], file=file.name)
     show("the finished part", s)
+    print("  areas of the heat (mm^2): " + ", ".join(f"{k} {v:.0f}" for k, v in s["area_mm2"].items()))
     keep("finished", a)
     write("finished", {"the finished part": s})
 
 
-def zones(problem, X, faces, have):
-    """The surfaces of the heat on the finished part, by the place of every triangle: each one belongs to exactly one."""
+def heated_surfaces(X, faces, have):
+    """The surfaces of the heat on a finished part. Every outer triangle belongs to exactly one of them: the pin bores and the gallery are known from the drawing, the outside is
+    told by its place, and all the rest gets the oil of `inside`, also the faces that the design has made."""
     c = X[faces].mean(axis=1)
     n = np.cross(X[faces[:, 1]] - X[faces[:, 0]], X[faces[:, 2]] - X[faces[:, 0]])
     r, up = np.hypot(c[:, 0], c[:, 1]), np.abs(n[:, 2])/np.linalg.norm(n, axis=1)
     codes = lambda f: {tuple(q) for q in np.sort(f, axis=1).tolist()}
-    given = {k: codes(have[k].faces) for k in ("bosses", "gallery") if k in have}
+    given = {k: codes(have[k].faces) for k in ("bosses", "gallery")}
     mine = np.array([next((k for k, s in given.items() if tuple(q) in s), "") for q in np.sort(faces, axis=1).tolist()], dtype=object)
     outer = (r > 42.6) & (up < 0.3)
     for name, mask in (("crown", (c[:, 2] > 44.9) & (up > 0.9)), ("land", outer & (c[:, 2] > 36)), ("rings", outer & (c[:, 2] > 16)), ("wall", outer), ("inside", np.ones(len(c), bool))):
