@@ -17,28 +17,28 @@ GAUSS = [np.where(np.arange(4) == k, 0.5854101966249685, 0.1381966011250105) for
 
 # ------------------------------------------------------------------------------ helpers
 def warmed_quadratic(X, T, t, t_ref, held, at=np.eye(4)):
-    """Displacement and stress of a part with the corner temperatures t and no other load. held(nodes) gives the fixed DOFs."""
+    """Displacement and stress of a part with the corner temperatures t and no other load. held(all nodes, number of corners) gives the fixed DOFs."""
     X2, T2, ends = el.add_midpoints(X, T)
     F = hq.thermal_load(X, T, T2, t, t_ref, E, NU, ALPHA)
-    u = hq.displacements(X, T, T2, ends, held(X2), F, E, NU)
+    u = hq.displacements(X, T, T2, ends, held(X2, len(X)), F, E, NU)
     return X2, u.reshape(-1, 3), hq.stress(X, T, T2, u, E, NU, t, t_ref, ALPHA, at)
 
 
-def free(X2):
-    """Six single DOFs, just enough that a part cannot float away."""
-    return hang(X2, np.zeros(0, int), np.arange(len(X2)))[1]
+def free(X2, n):
+    """Six single DOFs at corners, just enough that a part cannot float away."""
+    return hang(X2, np.zeros(0, int), np.arange(n))[1]
 
 
 def on_planes(*planes):
     """Rollers: (axis, value) holds every node with that coordinate along that axis."""
-    return lambda X2: np.unique(np.concatenate([3*np.where(np.abs(X2[:, k] - v) < 1e-9)[0] + k for k, v in planes]))
+    return lambda X2, n=0: np.unique(np.concatenate([3*np.where(np.abs(X2[:, k] - v) < 1e-9)[0] + k for k, v in planes]))
 
 
 def shell(n):
     """An eighth of a hollow sphere with n cells through the wall. Its surface is one face of an octahedron, cut into triangles and blown up to a sphere.
     Every prism between two layers becomes three tets, and their corners are sorted by number, so that neighbours fit. Inner nodes are off
     the regular grid by up to 15% of a cell."""
-    m, rng = 3*n//2, np.random.default_rng(n)
+    m, rng = 2*n, np.random.default_rng(n)
     i, j = (q.ravel() for q in np.meshgrid(range(m + 1), range(m + 1), indexing="ij"))
     i, j = i[i + j <= m], j[i + j <= m]
     number = np.full((m + 2, m + 2), -1)
@@ -54,7 +54,7 @@ def shell(n):
     a, b, c = (np.concatenate([flat[:, q] + k*len(i) for k in range(n)]) for q in range(3))
     N = len(i)
     X, T = np.vstack(X), np.vstack([np.c_[a, b, c, c + N], np.c_[a, b, b + N, c + N], np.c_[a, a + N, b + N, c + N]])
-    T, F = el.fix_orientation(X, T), None
+    T = el.fix_orientation(X, T)
     F, r = boundary_faces(T)[0], np.linalg.norm(X, axis=1)
     assert el.signed_volumes(X, T).min() > 0 and abs(el.signed_volumes(X, T).sum()/(np.pi/6*(R2**3 - R1**3)) - 1) < 0.12/n
     return X, T, lambda R: F[np.isclose(r[F], R, atol=1e-9).all(axis=1)]
@@ -131,7 +131,7 @@ def test_gate_a_free_block_with_a_linear_temperature_has_no_stress(cells):
     X, T = box_mesh((3*cells, 3*cells, cells), (30.0, 30.0, 10.0))
     t = 20 + 10*X[:, 2]
     _, _, s = warmed_quadratic(X, T, t, 20.0, free)
-    linear = el.mises(warmed(X, T, t, 20.0, free(X))[1]).max()
+    linear = el.mises(warmed(X, T, t, 20.0, free(X, len(X)))[1]).max()
     print(f"\nfree block, {cells} cells through the thickness: up to {np.abs(s).max():.1e} MPa, with linear tets {linear:.1f} MPa")
     assert np.abs(s).max() < 1e-10*E*ALPHA*100 and linear > 50
 
@@ -183,8 +183,8 @@ def test_gate_even_heating_agrees_with_h2():
     warm = np.full(len(X), 100.0)
     _, _, s = warmed_quadratic(X, T, warm, 20.0, free)
     assert np.abs(s).max() < 1e-10*E*ALPHA*80
-    skin = lambda X2: (3*np.unique(boundary_faces(T)[0])[:, None] + np.arange(3)).ravel()
-    edges = lambda X2: np.union1d(skin(X2), _on_the_skin(X, T))
+    skin = lambda X2, n=0: (3*np.unique(boundary_faces(T)[0])[:, None] + np.arange(3)).ravel()
+    edges = lambda X2, n: np.union1d(skin(X2), _on_the_skin(X, T))
     _, _, s = warmed_quadratic(X, T, warm, 20.0, edges)
     linear = warmed(X, T, warm, 20.0, skin(X))[1]
     assert np.abs(s + 480*np.array([1, 1, 1, 0, 0, 0])).max() < 1e-10*480 and np.abs(s - linear[:, None]).max() < 1e-10*480

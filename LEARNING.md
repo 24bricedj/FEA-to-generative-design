@@ -34,6 +34,7 @@ module says which function comes from which phase.
 | 21 | Which places may be left out? | it is short, and it decides what "at most" is worth |
 | 22 | Heat through a surface | it is Phase 3 in 3D, plus the one term that Phase 3 did not have |
 | 23 | Stress from heat | it is short, and it shows what one temperature per tet leaves out |
+| 24 | A temperature that changes inside a tet | it explains stress that is not there, and why quadratic tets do not show it |
 
 ---
 
@@ -491,3 +492,19 @@ What it cannot grow is stress: `sigma = D (B u - eps_th)`.
 
 **Where.** `caldera/heat.py`: `assemble_thermal_load`, `thermal_stress`. Tests: `test_the_thermal_load_would_stretch_every_tet_by_its_own_expansion`,
 `test_gate_h2_a_block_held_on_all_sides_has_the_stress_of_the_closed_form`, `test_a_bar_between_two_rigid_walls_has_the_stress_of_the_textbook`.
+
+## 24. A temperature that changes inside a tet
+
+**What it does.** A free block, 10 mm thick, is 20 °C on one side and 120 °C on the other. It has no stress. Linear tets show up to 90 MPa with one cell through the thickness and still 51 MPa with four.
+`caldera/heat_quadratic.py` uses quadratic tets and the temperature as it runs between the four corners, `T = sum of L_k T_k`, for the load and for the stress. Then the block has zero stress with one cell.
+
+**Derive.**
+1. A free body has the temperature `T = T_ref + g . x`, with a constant vector g. Find a displacement u whose strain is `alpha (T - T_ref)` in all three normal directions, without any shear. Which polynomial is it, and what
+   does that say about linear and quadratic tets? What does the block look like when it is warm, and which radius does it bend to (alpha = 12e-6)?
+2. Show that `f_th[a, i] = E alpha/(1 - 2 nu) * integral of (T - T_ref) dN_a/dx_i dV`, and that the integral is the volume times `sum over j, k of M[a, j, k] dL_j/dx_i (T_k - T_ref)` with a table M of pure numbers. Work out M for a
+   corner and for an edge. How much of the load goes to the corners when all four temperatures are the same?
+3. The stress has to be calculated with the temperature of the same point, not with the average of the tet. What would the free block show with the right displacement and the average? Compare with question 1 of section 23.
+
+**Hints.** For 1: try `u = alpha ((g . x) x - g |x|^2/2)`. For 2: `dN_a/dL_a = 4 L_a - 1` at a corner and `dN/dL_i = 4 L_j` on the edge ij. Over a tet the mean of `L_j L_k` is 1/20, or 1/10 for j = k.
+
+**Where.** `caldera/heat_quadratic.py`: `thermal_table`, `thermal_load`, `stress`. Tests: `test_gate_a_free_block_with_a_linear_temperature_has_no_stress`, `test_the_thermal_load_is_the_integral_over_every_tet`.

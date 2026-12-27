@@ -594,3 +594,26 @@ of the tet, and the rest gets smaller with the elements.
 
 The von Mises stress of the block is zero, because it is pressed the same from all sides and does not change its shape. For the yielding of a metal that is right, but `check` does not show such a pressure. The bar has the full
 `E alpha dT`, and 6061-T6 reaches its 276 MPa after 170 degrees.
+
+## 24. A temperature that changes inside a tet
+
+**1.** With `u_i = alpha ((g . x) x_i - g_i |x|^2/2)`:
+
+    du_i/dx_j = alpha (g_j x_i + (g . x) delta_ij - g_i x_j)
+
+The first and the last term change their sign when i and j are swapped, so they are a rotation and drop out of the strain. What is left is `eps_ij = alpha (g . x) delta_ij`, which is the thermal strain. So `sigma = D (eps - eps_th) = 0`
+everywhere, and a free body with a linear temperature has no stress. The displacement is quadratic. A quadratic tet can follow it exactly on any mesh, a linear one cannot on any.
+
+For g along the thickness, the middle surface moves by `-alpha |g| (x^2 + y^2)/2` in that direction: a bowl with the radius `1/(alpha |g|) = 1/(12e-6 * 10) = 8333 mm`. A block that something keeps flat does get stress.
+
+**2.** `D eps_th = E alpha/(1 - 2 nu) (T - T_ref) [1, 1, 1, 0, 0, 0]`: the same push in all directions. The row of B^T for node a and direction i has `dN_a/dx_i` in the column of the normal strain i, and its other entries meet the zeros.
+By the chain rule `dN_a/dx_i = sum over j of dN_a/dL_j dL_j/dx_i`, and dL_j/dx_i is constant in a tet. So only `dN_a/dL_j` times `L_k` has to be averaged:
+
+    corner a:    M[a, a, k] = mean of (4 L_a - 1) L_k = 4/10 - 1/4 =  0.15 for k = a,  4/20 - 1/4 = -0.05 for the others
+    edge ij:     M[a, i, k] = mean of 4 L_j L_k       = 0.4 for k = j, 0.2 for the others        (and the same with i and j swapped)
+
+With the same temperature at all corners the numbers of a corner add up to `0.15 - 3 * 0.05 = 0`. A quadratic tet that is heated evenly gets no load at its corners at all. The midpoints of the edges carry everything.
+
+**3.** `B u` is then right at every point, `alpha (T - T_ref)`, and the average leaves `-E alpha/(1 - 2 nu) (average - T)` too much in all three directions. In a tet whose corners are 100 degrees apart that is up to
+`+-600 * 0.75 = 450 MPa` of pure pressure or pull with E = 200 GPa and nu = 0.3. The von Mises stress does not see it, because it is the same in all directions. So the displacement alone would not have been enough. In section 23 it was the
+other way round: there the strain is constant, so the average is the best temperature that fits it.
