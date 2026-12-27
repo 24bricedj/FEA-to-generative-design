@@ -9,6 +9,7 @@ Our own simple aluminium piston for a bore of 86 mm, with a fixed ring-shaped oi
 - **The stress at the pin bores is no result:** 83, 88, 98 MPa, rising. The pin is only a load on the upper half of its bores here. A real answer needs contact.
 - **The gallery makes this piston cooler, not stronger.** With pressure and heat together, both use about the same share of their yield stress (43% and 42%).
 - **The designed piston is not there yet.** `caldera run` with the pressure alone, and what the heat does to that part, are the last two jobs of the queue (`results/piston/`, `results/piston_study/finished.json`).
+  Its report will say that not every check passes, even if every limit is met: the gallery is drawn without the holes for its oil, so it counts as a closed cavity. A coarse trial showed that.
 
 ## The solid piston, with and without the gallery
 
