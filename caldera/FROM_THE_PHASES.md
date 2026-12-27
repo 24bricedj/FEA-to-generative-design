@@ -16,6 +16,7 @@ These had to change:
 | `KappaStressMeasure` | Merged into `StressMeasure`: the weight of a joint and the correction for the coarse mesh are both one factor per element and load case. | Same p-norm as Phase 10 to 3e-8 (`tests/test_ge.py`). |
 | Nested-mesh verifier | The whole part is solved with quadratic elements before the balls are cut out. | With linear ones a thin wall bends too little, and the stress settles on a value that is too low, without any sign of it. This is why the 682 MPa for the 254 g part is withdrawn. Force-loaded cuts give the same answer. |
 | Raising beta | When the projection gets sharper, the design variable is converted so that the density stays what it was. | With the old number kept, the coarse upright lost 30% of its mass in one step and was 16 times over its stress limit. Now the step costs 11%. |
+| `assemble_conductivity`, `apply_dirichlet_bc`, `assemble_thermal_load`, `recover_element_stress` of Phase 3 | The same formulas in `heat.py`, for tets instead of triangles and a volume instead of an area. New are heat flux, convection and the balance of the heat. | Exact solutions: a linear temperature, a pipe, a free block, a block held on all sides, a heated thick cylinder (`tests/test_heat.py`). |
 | Growing thin walls | A wall of thickness w grows by (t - w)/2 on each side, not by t/2. | A 1.4 mm wall became 2.6 mm. |
 
 In `phase9-mma/check_stress_grad.py` the second check now takes the three largest elements and three random directions. The old one failed on fine

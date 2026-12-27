@@ -78,6 +78,7 @@ def test_gate_h1_a_linear_temperature_is_exact_on_an_irregular_mesh():
     exact, skin = 35 + X @ [0.7, -0.4, 1.1], np.unique(boundary_faces(T)[0])
     assert len(X) - len(skin) == 4*3*3
     t = heat.solve_temperature(heat.assemble_conductivity(X, T, K), np.zeros(len(X)), skin, exact[skin])
+    print(f"\nlinear temperature: off by {np.abs(t - exact).max()/np.ptp(exact):.1e} of its span")
     assert np.abs(t - exact).max() < 1e-11*np.ptp(exact)
 
 
@@ -91,6 +92,7 @@ def test_gate_h1_heat_through_a_wall_is_exact_on_an_irregular_mesh(near, far, le
     X, T, P, side = block()
     r = steady(X, T, K, (side(0, 0), near), (side(0, 50), far))
     exact = level + 6*(50 - P[:, 0])/K
+    print(f"\nwall: off by {np.abs(r.T - exact).max()/np.ptp([*exact, 20]):.1e} of the span")
     assert np.abs(r.T - exact).max() < 1e-11*np.ptp([*exact, 20])
     assert np.allclose(r.flow, [6*40*30, -6*40*30], rtol=1e-11)
 
@@ -113,7 +115,7 @@ def test_gate_h1_a_hollow_cylinder_converges_to_the_log_profile_with_second_orde
         flows.append(abs(r.flow[0]/(per_mm*LONG/4) - 1))
     order = np.log2(np.divide(errors[:-1], errors[1:]))
     print(f"\n{walls}: error {errors}, order {order}, heat flow off by {flows}")
-    assert np.all(np.abs(order - 2) < 0.15) and errors[-1] < 1e-3
+    assert np.all(np.abs(order - 2) < 0.1) and errors[-1] < 1e-3
     assert flows[0] > flows[1] > flows[2] and flows[2] < 5e-3
 
 
@@ -125,6 +127,7 @@ def test_gate_h1_heat_in_equals_heat_out():
                (side(0, 50), dict(convection=0.1, fluid=90.0)))
     held, flux, cold, warm = r.flow
     total = sum(q for q in r.flow if q > 0)
+    print(f"\nheat in and out, three kinds of surface: differ by {abs(sum(r.flow))/total:.1e} of the total")
     assert abs(sum(r.flow)) < 1e-8*total and total > 1000
     assert np.isclose(flux, 6*40*30, rtol=1e-12)
     for flow, F, h, fluid in ((cold, side(1, 40), 0.25, -10), (warm, side(0, 50), 0.1, 90)):
@@ -137,6 +140,7 @@ def test_gate_h1_heat_in_equals_heat_out_without_a_held_surface():
     """Between two fluids nothing takes up a difference: both flows come from the temperatures at the walls alone."""
     X, T, side = ring(8)
     r = steady(X, T, K, (side(0, 0), dict(convection=3.0, fluid=100.0)), (side(0, 1), dict(convection=2.0, fluid=20.0)))
+    print(f"\nheat in and out, between two fluids: differ by {abs(sum(r.flow))/r.flow[0]:.1e} of the total")
     assert r.flow[0] > 0 > r.flow[1] and abs(sum(r.flow)) < 1e-8*r.flow[0]
 
 
@@ -200,7 +204,7 @@ def test_gate_h2_a_free_block_that_is_heated_evenly_has_no_stress():
     X, T, P, _ = block()
     u, s = warmed(X, T, np.full(len(X), 100.0), 20.0, hang(X, np.zeros(0, int), np.arange(len(X)))[1])
     print(f"\nfree block: largest stress {np.abs(s).max():.2e} MPa, and {E*ALPHA*80/(1 - 2*NU):.0f} MPa if it were held")
-    assert np.abs(s).max() < 1e-9*E*ALPHA*80/(1 - 2*NU)
+    assert np.abs(s).max() < 1e-10*E*ALPHA*80
     a, b = np.argmin(P.sum(axis=1)), np.argmax(P.sum(axis=1))
     way = (X[b] - X[a])/np.linalg.norm(X[b] - X[a])
     assert np.isclose((u[b] - u[a]) @ way, ALPHA*80*np.sqrt(50**2 + 40**2 + 30**2), rtol=1e-9)
@@ -239,8 +243,9 @@ def test_gate_h2_a_heated_thick_cylinder_converges_to_its_closed_form():
     """The whole chain: the temperatures of H1 on the same mesh, the load they make, and the stress. A linear tet has one stress
     for its whole volume, so the stress has an error of first order. The displacement has one of second order.
 
-    With 4 cells through the wall that order is not reached yet (0.76 from 4 to 8 cells). Heat has nothing to do with it: under a
-    pressure instead, the same meshes give 0.86. So the three meshes start at 8 cells."""
+    The order comes closer to 1 with every mesh: 0.76 from 4 to 8 cells through the wall, then 0.88 and 0.96. A pressure on the same
+    meshes, without any heat, shows the same: 0.86, 0.92 and 0.98. The three meshes here start at 8 cells, because the first try
+    with 4, 8 and 16 missed the limit of 0.8 below."""
     stress, moved = [], []
     for n in (8, 16, 32):
         X, T, side = ring(n)

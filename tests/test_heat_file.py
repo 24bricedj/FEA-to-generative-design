@@ -9,7 +9,7 @@ from test_pipeline import write_problem
 
 from caldera.__main__ import main
 from caldera import heat as heat_module
-from caldera.model import build_model
+from caldera.model import build_model, check_targets
 from caldera.problem import MATERIALS, ProblemError, load_problem
 
 STEEL = {"name": "test", "E": 70000, "nu": 0.3, "density": 2.7e-3, "yield": 400, "conductivity": 50, "expansion": 23e-6}
@@ -40,8 +40,10 @@ def test_bare_numbers_of_heat_are_always_si(units):
 
 
 @pytest.mark.parametrize("key, text, value", [("conductivity", "0.167 W/(mm K)", 167), ("conductivity", "167 W/m-K", 167), ("conductivity", "167 W/m/K", 167),
-                                              ("expansion", "23.6 um/(m K)", 23.6e-6), ("expansion", "23.6e-6/K", 23.6e-6), ("expansion", "13.1e-6 1/°F", 23.58e-6)])
+                                              ("expansion", "23.6 um/(m K)", 23.6e-6), ("expansion", "23.6e-6/K", 23.6e-6), ("expansion", "13.1e-6 1/°F", 23.58e-6),
+                                              ("expansion", "23.6 µm/m-°C", 23.6e-6), ("expansion", "23.6 \u03bcm/m-K", 23.6e-6), ("conductivity", "167 W/m-°C", 167)])
 def test_units_of_the_material(key, text, value):
+    """Among them the spellings of the usual data sheets. The two signs for micro look the same and are different characters."""
     assert np.isclose(getattr(with_heat(material={**STEEL, key: text}).material, key), value, rtol=1e-9)
 
 
@@ -75,8 +77,9 @@ def test_a_material_without_the_numbers_for_heat_is_named():
     for key in ("conductivity", "expansion"):
         with pytest.raises(ProblemError, match=f"heat needs material.{key}"):
             with_heat(material={k: v for k, v in STEEL.items() if k != key})
-    with pytest.raises(ProblemError, match=r"(?s)expansion = 23.6.*um/\(m K\)"):
-        with_heat(material={**STEEL, "expansion": 23.6})
+    for given in (23.6, "23.6 1/K"):
+        with pytest.raises(ProblemError, match=r"expansion = 23.6 per degree.*Did you mean '23.6 um/\(m K\)'"):
+            with_heat(material={**STEEL, "expansion": given})
 
 
 # ------------------------------------------------------------------------------ the completely solid part
@@ -95,7 +98,6 @@ def test_heat_and_loads_act_together():
     r = heat_module.heat_solid_part(m)
     assert np.isclose(r.field.T.max(), 20 + 50*40/50, rtol=1e-9) and np.allclose(r.field.flow, [-50*144, 50*144], rtol=1e-9)
     cold = heat_module.heat_solid_part(build_model(with_heat(heat={"surfaces": [{"region": "wall", "temperature": 20}]}), beam_mesh()))
-    from caldera.model import check_targets
     loads = check_targets(m).peak
     assert cold.alone < 1e-9 and all(np.isclose(cold.peak[c], loads[c], rtol=1e-9) for c in m.cases)
     assert all(abs(r.alone - loads[c]) < r.peak[c] < r.alone + loads[c] for c in m.cases)

@@ -64,7 +64,8 @@ def _find_unit(unit, kind):
         if u not in UNITS[kind] and u.count("*") == 1:
             u = "*".join(reversed(u.split("*")))               # in-lbf
     if kind in ("temperature", "conductivity", "convection", "heat flux", "expansion"):
-        plain = lambda name: re.sub(r"[()*\-° ]", "", name)       # W/(m K), W/(m*K), W/mK and W/m-K are the same
+        # W/(m K), W/(m*K), W/mK, W/m-K and W/m-°C are the same. There are two characters for micro
+        plain = lambda name: re.sub(r"[()*\-° ]", "", name).replace("C", "K").replace("µ", "u").replace("\u03bc", "u")
         return {plain(name): factor for name, factor in UNITS[kind].items()}.get(plain(u))
     return UNITS[kind].get(u)
 
@@ -386,7 +387,7 @@ class _Reader:
                                "is 0.0226)." + (f" Did you mean '{bare} {better}'?" if better else ""))
         k, alpha = (self.pos(m[key], key, f"material.{key}") if key in m else getattr(base, key, None) for key in ("conductivity", "expansion"))
         if alpha and alpha > 1e-3:
-            raise ProblemError(f"material.expansion = {alpha:g} per degree: nothing solid grows that much. Did you mean '{m['expansion']} um/(m K)'?")
+            raise ProblemError(f"material.expansion = {alpha:g} per degree: nothing solid grows that much. Did you mean '{alpha:g} um/(m K)'?")
         return Material(name, E, nu, rho, sy, k, alpha)
 
     def temperature(self, value, where):
