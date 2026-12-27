@@ -14,6 +14,9 @@ How each part got there, the comparison with the phase scripts and the findings 
 - **The GE contest bracket when its loads tilt by 5°** ([BREAK_REPORT.md](BREAK_REPORT.md)). How far each bracket may tilt is being calculated.
 - **GE's winner** has 12 sharp corners without a bound, so its 1,229 MPa is the highest computed stress and not an upper bound.
 - **The published `phase8-ge-benchmark/ge_bracket_254g.stl`** has a pinhole and two sharp dents. No peak stress can be stated for that file (finding 1).
+- **One fast test, now and then, on GitHub's Linux computers.** The same code passed, failed (`04629a6`, 25 December) and passed again. In
+  `test_a_problem_file_becomes_a_part_that_meets_its_limits` the plate met its limits but weighed 8.32 g, and the test allows 7.78 g. The grams depend on the
+  computer (finding 41). Neither the test nor the optimizer was changed.
 
 ## Final numbers
 
@@ -39,10 +42,12 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 
 - `caldera run problem.yaml` turns a problem file into a closed part and a report with a checked peak stress. It stops at a sharp inside corner of the drawing
   that no design can win against, and names the edge. How to write a problem file: [examples/README.md](examples/README.md).
-- All 488 fast and 11 slow tests pass with the frozen verifier (25 December, Windows). On GitHub the fast ones also pass on Linux.
+- All 488 fast and 11 slow tests pass with the frozen verifier (25 December, Windows). On GitHub the fast ones pass on Windows, and on Linux
+  except for the one above.
 - One check can need 26 of the 31 GB of memory, for a few minutes at a sharp inside corner. Close other programs first.
 - **Heat, on the branch `heat-1` only:** `caldera check` calculates the steady temperatures of the solid design space and its thermal stress (`caldera/heat.py`,
-  tests in `tests/test_heat.py`). `run`, `preview` and `verify` refuse a problem file with heat. [NIGHT_REPORT.md](NIGHT_REPORT.md) has the evidence.
+  tests in `tests/test_heat.py`). `run`, `preview` and `verify` refuse a problem file with heat. All 542 fast tests pass there (26 December,
+  Windows). [NIGHT_REPORT.md](NIGHT_REPORT.md) has the evidence.
 - None of the three parts was close to buckling (finding 34), but that was checked once, with a separate script and slightly lighter versions of them.
 
 ## Left, in this order
