@@ -56,4 +56,4 @@ Not checked by the reader: the GE brackets and the designed piston.
 `results\verifier-2\overnight\summary.txt` says how far it is. In `results\worktrees\verifier-2`, `..\..\..\.venv\Scripts\python break-testing\old_and_new.py` shows all parts side by side, and `break-testing\overnight.py` goes on if the window was
 closed. Until the end, change no Python file and no example there, and keep `results\worktrees\piston-0`. One line in the summary says FAILED, "the CODE CHANGED": that was my restart at 15:07, and its number counts.
 
-**Tests:** all 509 fast ones pass on `verifier-2`, on this computer. GitHub runs them on every push. On Linux `piston-0` and `side-loads` fail there in the test of decision 3.
+**Tests:** GitHub runs all fast ones on every push. On Windows they pass on `verifier-2`, `heat-2`, `piston-0` and `side-loads`. On Linux only the test of decision 3 fails, on any branch and not in every run, because the processor differs.
