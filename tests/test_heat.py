@@ -7,9 +7,10 @@ from conftest import box_mesh
 
 from caldera import element as el
 from caldera import heat, problem
+from caldera.loads import hang
 from caldera.mesh import boundary_faces
 from caldera.regions import Region
-from caldera.solver import SolveError
+from caldera.solver import SolveError, make_solver
 
 
 # ------------------------------------------------------------------------------ meshes and helpers
@@ -163,3 +164,97 @@ def test_impossible_heat_is_explained():
         steady(X, T, K, (side(0, 0), dict(temperature=100.0)), (side(1, 0), dict(temperature=20.0)))
     with pytest.raises(problem.ProblemError, match="'s1'.*held at a temperature"):
         steady(X, T, K, (side(0, 0), dict(temperature=100.0)), (side(0, 0), dict(flux=6.0)))
+
+
+# ------------------------------------------------------------------------------ H2: the thermal load and the thermal stress
+E, NU, ALPHA = 200e3, 0.3, 12e-6                          # the steel of phase3-thermal/coupling
+
+
+def warmed(X, T, t, t_ref, fixed):
+    """Displacement (nodes, 3) and stress (tets, 6) of a mesh with the temperatures t, without any other load."""
+    KE, _, edof, tets = el.precompute_3d_fast(X, T, E, NU)
+    assert np.array_equal(tets, T)
+    solver = make_solver(KE, edof, 3*len(X), fixed, X, "direct")
+    solver.factor(np.ones(len(T)))
+    u = solver.solve(heat.assemble_thermal_load(X, T, t, t_ref, E, NU, ALPHA))
+    return u.reshape(-1, 3), heat.thermal_stress(X, T, u, t, t_ref, E, NU, ALPHA)
+
+
+def test_the_thermal_load_would_stretch_every_tet_by_its_own_expansion():
+    """f_th = B^T D eps_th V. A free tet grows by u = alpha dT x, and that has the strain eps_th, so f_th is also K_el u.
+    dT is the mean of the four corners minus the temperature without stress."""
+    X, T, *_ = block((1, 1, 1), jitter=0.0)
+    t = np.random.default_rng(5).uniform(0, 100, len(X))
+    KE, _, edof, _ = el.precompute_3d_fast(X, T, E, NU)
+    F = np.zeros(3*len(X))
+    for e, tet in enumerate(T):
+        F[edof[e]] += KE[e] @ (ALPHA*(t[tet].sum()/4 - 20)*X[tet]).ravel()
+    f = heat.assemble_thermal_load(X, T, t, 20.0, E, NU, ALPHA)
+    assert np.allclose(f, F, atol=1e-10*np.abs(F).max())
+    f = f.reshape(-1, 3)                                                                   # inside a part, forces come in pairs
+    assert np.abs(f.sum(axis=0)).max() < 1e-11*np.abs(f).max() and np.abs(np.cross(X, f).sum(axis=0)).max() < 1e-9*np.abs(f).max()
+
+
+def test_gate_h2_a_free_block_that_is_heated_evenly_has_no_stress():
+    """Six single DOFs hold it, just enough that it cannot float away, and it grows by alpha dT in every direction."""
+    X, T, P, _ = block()
+    u, s = warmed(X, T, np.full(len(X), 100.0), 20.0, hang(X, np.zeros(0, int), np.arange(len(X)))[1])
+    print(f"\nfree block: largest stress {np.abs(s).max():.2e} MPa, and {E*ALPHA*80/(1 - 2*NU):.0f} MPa if it were held")
+    assert np.abs(s).max() < 1e-9*E*ALPHA*80/(1 - 2*NU)
+    a, b = np.argmin(P.sum(axis=1)), np.argmax(P.sum(axis=1))
+    way = (X[b] - X[a])/np.linalg.norm(X[b] - X[a])
+    assert np.isclose((u[b] - u[a]) @ way, ALPHA*80*np.sqrt(50**2 + 40**2 + 30**2), rtol=1e-9)
+
+
+def test_gate_h2_a_block_held_on_all_sides_has_the_stress_of_the_closed_form():
+    """It cannot grow at all, so the whole thermal strain turns into stress: -E alpha dT/(1 - 2 nu) in every direction, no shear."""
+    X, T, *_ = block()
+    skin = np.unique(boundary_faces(T)[0])
+    u, s = warmed(X, T, np.full(len(X), 100.0), 20.0, (3*skin[:, None] + np.arange(3)).ravel())
+    exact = -E*ALPHA*80/(1 - 2*NU)
+    print(f"\nheld block: {s[:, :3].min():.12f} to {s[:, :3].max():.12f} MPa, closed form {exact:.12f}, largest shear {np.abs(s[:, 3:]).max():.1e}")
+    assert np.isclose(exact, -480) and np.abs(s - exact*np.array([1, 1, 1, 0, 0, 0])).max() < 1e-11*480
+
+
+def thick_cylinder(r, inside=80.0):
+    """Timoshenko's stresses (radial, around, along) and the radial displacement of a long hollow cylinder that cannot grow
+    lengthwise, `inside` degrees warmer at R1 than at R2, where it is as warm as it is without stress."""
+    a2, b2, c = R1**2, R2**2, -inside/np.log(R2/R1)
+    warm = inside + c*np.log(r/R1)
+    integral = lambda r: inside*(r**2 - a2)/2 + c*(r**2*np.log(r/R1)/2 - (r**2 - a2)/4)     # of (T - T_ref) r dr, from R1 to r
+    I, J, e = integral(r), integral(R2), E*ALPHA/(1 - NU)
+    return (e*((r**2 - a2)/(r**2*(b2 - a2))*J - I/r**2), e*((r**2 + a2)/(r**2*(b2 - a2))*J + I/r**2 - warm), e*(2*NU*J/(b2 - a2) - warm),
+            ALPHA*(1 + NU)/(1 - NU)*(I/r + ((1 - 2*NU)*r**2 + a2)/(r*(b2 - a2))*J))
+
+
+def test_the_closed_form_itself():
+    """No pressure on the two walls, and the stress around the hole that the textbook gives for the log profile."""
+    radial, around, along, _ = thick_cylinder(np.array([R1, R2]))
+    l, e = np.log(R2/R1), E*ALPHA*80/(2*(1 - NU))
+    assert np.allclose(radial, 0, atol=1e-10) and np.allclose(along, NU*(radial + around) - E*ALPHA*np.array([80, 0]))
+    assert np.allclose(around, [e/l*(1 - 2*R2**2/(R2**2 - R1**2)*l), e/l*(1 - 2*R1**2/(R2**2 - R1**2)*l)])
+
+
+def test_gate_h2_a_heated_thick_cylinder_converges_to_its_closed_form():
+    """The whole chain: the temperatures of H1 on the same mesh, the load they make, and the stress. A linear tet has one stress
+    for its whole volume, so the stress has an error of first order. The displacement has one of second order."""
+    stress, moved = [], []
+    for n in (4, 8, 16):
+        X, T, side = ring(n)
+        t = steady(X, T, K, (side(0, 0), dict(temperature=100.0)), (side(0, 1), dict(temperature=20.0))).T
+        rollers = [3*np.unique(side(k, v)) + axis for k, v, axis in ((1, 0, 1), (1, 1, 0), (2, 0, 2), (2, 1, 2))]      # two planes of symmetry, two ends
+        u, s = warmed(X, T, t, 20.0, np.unique(np.concatenate(rollers)))
+        V, x = el.signed_volumes(X, T), X[T].mean(axis=1)
+        r = np.hypot(x[:, 0], x[:, 1])
+        radial, around, along, _ = thick_cylinder(r)
+        cos, sin = x[:, 0]/r, x[:, 1]/r
+        exact = np.stack([radial*cos**2 + around*sin**2, radial*sin**2 + around*cos**2, along, (radial - around)*sin*cos, 0*r, 0*r], axis=1)
+        size = lambda q: np.sqrt(V @ (q**2 @ [1, 1, 1, 2, 2, 2])/V.sum())                  # every shear stress acts twice
+        stress.append(size(s - exact)/size(exact))
+        rho = np.hypot(X[:, 0], X[:, 1])
+        right = np.stack([X[:, 0]/rho, X[:, 1]/rho, 0*rho], axis=1)*thick_cylinder(rho)[3][:, None]
+        moved.append(np.linalg.norm(u - right)/np.linalg.norm(right))
+    order = lambda e: np.log2(np.divide(e[:-1], e[1:]))
+    print(f"\nthick cylinder: stress off by {stress}, order {order(stress)}; displacement off by {moved}, order {order(moved)}")
+    assert np.all(order(stress) > 0.8) and stress[-1] < 0.05
+    assert np.all(order(moved) > 1.8) and moved[-1] < 0.01
