@@ -508,3 +508,13 @@ What it cannot grow is stress: `sigma = D (B u - eps_th)`.
 **Hints.** For 1: try `u = alpha ((g . x) x - g |x|^2/2)`. For 2: `dN_a/dL_a = 4 L_a - 1` at a corner and `dN/dL_i = 4 L_j` on the edge ij. Over a tet the mean of `L_j L_k` is 1/20, or 1/10 for j = k.
 
 **Where.** `caldera/heat_quadratic.py`: `thermal_table`, `thermal_load`, `stress`. Tests: `test_gate_a_free_block_with_a_linear_temperature_has_no_stress`, `test_the_thermal_load_is_the_integral_over_every_tet`.
+
+## 25. Pressure and heat together
+
+The first piston (`docs/PISTON.md`) has a highest stress of 69 MPa from the pressure alone, 25 MPa from the heat alone, and 65 MPa from both. `break-testing/piston_study.py` adds the six stress components of both solutions
+and only then takes the von Mises stress.
+
+a) Why may the components be added, but not the two von Mises stresses?
+b) At one point the pressure gives (-60, 0, 0) MPa in x, y and z, and the heat (20, 0, 0). What is the von Mises stress of each, and of both together? And with (-20, 0, 0) from the heat?
+c) Show that the von Mises stress of a sum is never higher than the sum of the two von Mises stresses.
+d) The yield stress falls with the temperature. Why can the place with the highest stress be another one than the place that is closest to yielding?

@@ -8,10 +8,11 @@ material and the goal. These are in this folder:
 | `engine_mount.yaml` | an engine mount from a STEP file: the lightest part that stays below 300 MPa in three load cases |
 | `upright.yaml` | a suspension upright from a STEP file: lightest part with a stress limit and a displacement limit |
 | `ge_bracket.yaml` | the GE bracket of Phases 8 to 10. Its geometry is licensed and not in this repository |
+| `piston_pressure.yaml`, `piston_heat.yaml` | a first concept of a piston, without and with its heat. Its loads are partly assumptions: [docs/PISTON.md](../docs/PISTON.md) |
 | `ge_bracket_side5.yaml`, `ge_bracket_tilt5.yaml` | the same bracket for pulls that are not quite straight: with a side force of 5% of each pull along the pin, and with each pull tilted by 5°. The bolts hold only the walls of their holes, as on GE's winner |
 
 `ge_winner.py` turns the winner of GE's challenge into a problem for `caldera verify`, from data that is not here either.
-The two `make_*.py` scripts draw the design spaces of the first two.
+The `make_*.py` scripts draw the design spaces of the first two and of the piston.
 
 ```bash
 caldera check   examples/engine_mount.yaml     # is everything there, and possible at all? (seconds)

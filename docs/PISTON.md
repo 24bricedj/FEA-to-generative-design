@@ -1,0 +1,72 @@
+# A first piston
+
+Our own simple aluminium piston for a bore of 86 mm, with a fixed ring-shaped oil gallery under the crown. It is a concept: a first look at what CALDERA can say about a hot part and what it cannot.
+**Every number here is calculated, not tested, and the piston is not for use.** Dexter approves the loads before anything is designed with heat.
+
+## What does not work yet
+
+- **The stresses have not settled.** On meshes of 4, 3 and 2 mm the highest one is 72, 63, 69 MPa with the gallery and 48, 53, 59 MPa without it (pressure only). They have no upper bound: the verifier does not know heat.
+- **The stress at the pin bores is no result:** 83, 88, 98 MPa, rising. The pin is only a load on the upper half of its bores here. A real answer needs contact.
+- **The gallery makes this piston cooler, not stronger.** With pressure and heat together, both use about the same share of their yield stress (43% and 42%).
+- **The designed piston is not there yet.** `caldera run` with the pressure alone, and what the heat does to that part, are the last two jobs of the queue (`results/piston/`, `results/piston_study/finished.json`).
+
+## The solid piston, with and without the gallery
+
+Finest mesh (2 mm). In brackets: the meshes of 4, 3 and 2 mm. Stress is the highest von Mises stress outside a zone of 3 mm around the loads and supports.
+
+| | With gallery | Without gallery |
+|---|---|---|
+| Mass (still a solid block) | 750 g | 783 g |
+| Temperature | 119 to 240 °C | 124 to 262 °C |
+| Hottest point of the pin bores | 182 °C | 204 °C |
+| Heat that comes in through the crown | 2,048 W, 620 W of it leave through the gallery | 1,959 W |
+| Stress, pressure only | 69 MPa (72, 63, 69) | 59 MPa (48, 53, 59) |
+| Stress, heat only | 25 MPa (23, 24, 25) | 31 MPa (30, 30, 31) |
+| Stress, both | 65 MPa (64, 57, 65) | 61 MPa (54, 55, 61) |
+| Both, as a share of the yield stress at the temperature of that place | 43% (45, 40, 43) | 42% (36, 37, 42) |
+| Growth in diameter, crown / skirt | 0.43 / 0.24 mm | 0.47 / 0.27 mm |
+
+- The gallery takes 30% of the heat and lowers the crown and the pin bores by 22 °C each. But the pressure stress is highest at its inner side.
+- Whether the heat raises or lowers the highest stress cannot be said: the change (69 to 65 and 59 to 61 MPa) is smaller than what the mesh still changes.
+- The source has 282 °C at the edge of its bowl. Ours has no bowl, is a solid block, and is cooled on its whole underside, so it stays cooler.
+
+`python break-testing/piston_study.py solid` repeats this in two minutes. Temperatures come from linear tets (H1), stresses from quadratic tets with a temperature that changes inside every tet.
+
+## Loads, heat and material
+
+[1] P. Baldissera, C. Delprete, *Finite Element Thermo-Structural Methodology for Investigating Diesel Engine Pistons with Thermal Barrier Coating*, SAE Int. J. Engines 12(1), 2019, doi 10.4271/03-12-01-0006
+([open copy](https://iris.polito.it/handle/11583/2722749)): a car's diesel engine at full load and 4300 rpm.
+
+| What | Value | Where from |
+|---|---|---|
+| Gas pressure on the crown and the top land | 150 bar | [1], page 5 |
+| Force of the pin | 87.1 kN | 150 bar times the area of the bore |
+| How the pin pushes | like a round pin, on the upper half of both bores | **assumption** |
+| Side force, ring forces | none | [1] leaves them out too |
+| Inertia | none | **assumption** |
+| Crown | 700 W/(m² K), gas at 741 °C | [1], table 10, zones 1 to 3. That it holds for a flat crown: **assumption** |
+| Top land | 500 W/(m² K), 225 °C | [1], table 10, zone 4 |
+| Wall where the rings would sit | 400 W/(m² K), 180 °C | [1] has 400 to 500 W/(m² K) and 160 to 200 °C in ring grooves that ours does not have: **assumption** |
+| Skirt | 1500 W/(m² K), 110 °C | [1], table 10, zone 16 |
+| Pin bores | 1500 W/(m² K), 90 °C | [1] gives this for the inside of the pin: **assumption** |
+| Opening for the rod, underside | 1500 W/(m² K), oil at 110 °C | [1], table 10, zones 18 and 19 |
+| Gallery | 1500 W/(m² K), oil at 130 °C | [1], table 10, zone 20 |
+| Material: AlSi12Cu3MgNi at 200 °C | E 74.9 GPa, Poisson 0.33, 2.7 g/cm³, 157.3 W/(m K), 22.8e-6 per K, yield 145 MPa | [1], tables 1 and 2, straight lines between their rows. One temperature for the whole piston: **assumption** |
+| Yield stress for the last row of the results | 211, 201, 90, 25, 20 MPa at 20, 150, 250, 350, 430 °C | [1], table 2 |
+| No stress at | 20 °C | **assumption** |
+| Limit for the design with pressure only | 96 MPa, the yield stress at 200 °C divided by 1.5 | **assumption** |
+| All measures of the piston, the solid layers of 3 to 6 mm | `examples/make_piston.py`, `piston_pressure.yaml` | **assumption** |
+
+**It can grow.** The supports hold six averages, as many as a body has rigid motions, and the loads balance each other to 0.04%. So the supports carry almost nothing and add no stress when the piston gets hot.
+
+## What the tool is missing for a piston
+
+1. Heat in `caldera run`: neither the optimizer nor the verifier knows it. The coupled gradient is Dexter's to derive.
+2. Properties that change with temperature. The yield stress falls from 211 to 90 MPa between 20 and 250 °C, the tool has one number for all of it.
+3. Contact: the pin in its bore, the rings in their grooves, the skirt in the cylinder. The crown grows by 0.43 mm, more than a usual clearance, so the shape has to be made smaller when cold.
+4. Inertia, the side force from the connecting rod, and the other moments of the cycle.
+5. Fatigue, from every ignition and from every start and stop. It decides about real pistons. To be derived by hand first.
+6. Creep and ageing: aluminium loses strength over hours at these temperatures.
+7. A rule for heat on the surfaces that the design itself makes. The study script gives them all to the oil.
+8. The flow of the oil. Its heat transfer is given here, not calculated, and the gallery is drawn, not designed.
+9. How it is made: a core for the gallery, holes for its oil, forging and machining.

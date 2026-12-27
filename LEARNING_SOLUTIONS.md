@@ -617,3 +617,15 @@ With the same temperature at all corners the numbers of a corner add up to `0.15
 **3.** `B u` is then right at every point, `alpha (T - T_ref)`, and the average leaves `-E alpha/(1 - 2 nu) (average - T)` too much in all three directions. In a tet whose corners are 100 degrees apart that is up to
 `+-600 * 0.75 = 450 MPa` of pure pressure or pull with E = 200 GPa and nu = 0.3. The von Mises stress does not see it, because it is the same in all directions. So the displacement alone would not have been enough. In section 23 it was the
 other way round: there the strain is constant, so the average is the best temperature that fits it.
+
+## 25. Pressure and heat together
+
+a) K u = F is linear, so the displacements of two loads add, and with them the strains and the stresses. The von Mises stress is a root of squares of the components. It is not linear, like the length of a vector: the lengths of two
+vectors do not add either.
+
+b) 60 and 20 MPa. Together (-40, 0, 0), so 40 MPa: less than the pressure alone, because the heat pulls where the pressure pushes. With (-20, 0, 0) it is (-80, 0, 0), so 80 MPa, the sum of both.
+
+c) Take the mean stress away from each state: s = sigma - mean. Then the von Mises stress is sqrt(3/2) times the length of s, and the s of a sum is the sum of the s. For lengths |s1 + s2| <= |s1| + |s2|, which gives the claim. They are equal
+only if both states point the same way, as in the second case of b).
+
+d) What counts is stress divided by yield stress at the temperature of that place. 50 MPa at 250 °C, where 90 MPa are allowed, is 56%. 80 MPa at 150 °C, where it is 201 MPa, is only 40%.

@@ -1,0 +1,53 @@
+# A simple aluminium piston for a bore of 86 mm: a first concept, for the gas pressure alone. Calculated only, NOT FOR USE.
+#
+#   caldera check examples/piston_pressure.yaml
+#   caldera run   examples/piston_pressure.yaml
+#
+# [1] P. Baldissera, C. Delprete: Finite Element Thermo-Structural Methodology for Investigating Diesel Engine Pistons with Thermal Barrier Coating,
+#     SAE Int. J. Engines 12(1), 2019, doi:10.4271/03-12-01-0006, open copy: https://iris.polito.it/handle/11583/2722749
+# Everything without a source is an ASSUMPTION. The loads wait for Dexter's yes before anything is designed with heat.
+
+name: piston under gas pressure
+geometry:
+  file: piston.step                       # drawn by make_piston.py. All its measures are assumptions
+  mesh_size: 3
+material:
+  name: AlSi12Cu3MgNi at 200 °C           # [1], tables 1 and 2, straight lines between their rows. The code knows one temperature only: 200 °C is an assumption
+  E: 74.9 GPa
+  nu: 0.33
+  density: 2.7 g/cm^3
+  yield: 145 MPa                          # 201 MPa at 150 °C, 90 MPa at 250 °C
+
+regions:
+  crown:   {plane: {normal: z, offset: 45}}
+  land:    {cylinder: {axis: z, radius: 43, range: [36, 45]}}
+  belt:    {cylinder: {axis: z, radius: 43, range: [16, 45]}}            # the top land and the wall where the rings would sit
+  pin:     {all_of: [{cylinder: {axis: x, radius: 15}}, {box: [[-44, -16, 0], [44, 16, 16]]}]}           # the upper half of both bores: here the pin pushes
+  boss +x: {all_of: [{cylinder: {axis: x, radius: 15}}, {box: [[14, -16, -16], [44, 16, 0]]}]}           # their lower halves
+  boss -x: {all_of: [{cylinder: {axis: x, radius: 15}}, {box: [[-44, -16, -16], [-14, 16, 0]]}]}
+  bosses:  {cylinder: {axis: x, radius: 15}}
+  skirt:   {all_of: [{cylinder: {axis: z, radius: 43}}, {box: [[-14, 30, -4], [14, 44, 16]]}]}           # a patch on the thrust side
+  gallery: {color: red}
+
+# Six averages are held, just as many as there are rigid motions. So nothing keeps the piston from growing, and as its loads
+# balance each other, almost no force goes through these supports. ASSUMPTION: no side force from the connecting rod, no inertia.
+supports:
+  - {region: boss +x, fix: xyz, joint: ball}
+  - {region: boss -x, fix: yz, joint: ball}
+  - {region: skirt, fix: y, joint: ball}
+
+load_cases:
+  firing:
+    - {region: crown, pressure: 15}       # 150 bar on the crown and the top land: [1], page 5
+    - {region: land, pressure: 15}
+    - {region: pin, force: [0, 0, 87.1 kN], spread: bearing}             # it pushes back with 15 MPa times the area of the bore. ASSUMPTION: like a round pin in one half of the hole
+
+keep:                                     # all of it ASSUMPTIONS
+  - {around: crown, thickness: 6}
+  - {around: belt, thickness: 5}
+  - {around: gallery, thickness: 3}
+  - {around: bosses, thickness: 4}
+objective: mass
+constraints: {max_stress: 96 MPa, margin: 5%}             # ASSUMPTION: the yield stress at 200 °C divided by 1.5
+stress: {exclude: 3}
+manufacturing: {min_wall: 2.5, min_gap: 5}
