@@ -9,7 +9,7 @@ On shapes whose exact stress is known (`known_shapes.py`, 53 shapes on two rando
 
 | | Third verifier | Second verifier, on part of the shapes |
 |---|---|---|
-| Sharp corners, slits, pits and tapers called settled | 0 of 46 | 3 of 30, and all shapes of flaws 10 to 13 |
+| Sharp corners, slits, pits and tapers called settled | 0 of 46 | 3 of 30, and in the reviewer's runs the shapes of flaws 10 to 13 |
 | Smooth fillets, necks and cavities called rising | 0 of 60 | 0 of 49 |
 | Highest bound below the exact highest stress | 0 of 60 | 4 of 49 |
 | Bound of a named place below its exact stress | 0 of 341 | 121 of 324, by up to 14% |
@@ -58,6 +58,11 @@ Added after the review of the first candidate (`912972785073`, never used for a 
 
 All of this looks harder at a place. Nothing lowers the bar. The price: a part with a sharp inside corner above 60% now always misses, also if it is only pulled along the corner. A round inside corner with a radius below about one element counts as sharp, as before. More places need a
 fourth or fifth mesh, and the bounds are a little higher.
+
+**One test fails with the frozen file on this computer.** The small plate of `tests/test_end_to_end.py` meets its limit, but weighs 8.25 g where the test allows 7.78 g. The wider bounds changed the repairs between the rounds, and those jump: with 3 threads and not 2 the same plate
+weighs 6.42 g, and with the cure that `TWO_RUNS.md` proposes 6.27 g. The limit of the test was not raised.
+
+**Nobody but me has read the repaired file.** The second reader saw the first candidate. Every way that they found is a test now, but they did not try again.
 
 ## 1. A very small hot place can be missed (the dangerous kind: it reads too low)
 
