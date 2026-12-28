@@ -39,14 +39,25 @@ jobs:
       - name: Fast tests
         env:
           PYTHONUTF8: "1"
-        run: python -m pytest -n 2 -q --durations=15 --junitxml=results.xml
+        run: python -m pytest -n 2 -q --durations=15 --junitxml=results.xml --ignore=tests/test_end_to_end.py
+      # The same arithmetic on every computer. GitHub hands out different processors, their sums differ in the last digit, and the small
+      # plate in these tests then became another part (8.3 g instead of 5.9 g). See finding 44 in docs/HISTORY.md. Only for these tests:
+      # with OPENBLAS_CORETYPE, numpy.linalg.solve killed the process in others, on most Linux computers (finding 47)
+      - name: One problem from start to end, with the same arithmetic on every computer
+        if: success() || failure()
+        env:
+          PYTHONUTF8: "1"
+          OPENBLAS_CORETYPE: Haswell
+          MKL_CBWR: AVX2
+          NPY_DISABLE_CPU_FEATURES: "X86_V4 AVX512_ICL AVX512_SPR"
+        run: python -m pytest -q --durations=5 --junitxml=results_end.xml tests/test_end_to_end.py
       - name: Show each failure as a note on the run
         if: failure()
         shell: python
         run: |
           import os, xml.etree.ElementTree as E
-          if os.path.exists("results.xml"):
-              for case in E.parse("results.xml").iter("testcase"):
+          for results in filter(os.path.exists, ("results.xml", "results_end.xml")):
+              for case in E.parse(results).iter("testcase"):
                   for bad in [*case.findall("failure"), *case.findall("error")]:
                       text = (bad.get("message") or "")[:1500] + "\n...\n" + (bad.text or "")[-1500:]
                       text = text.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
