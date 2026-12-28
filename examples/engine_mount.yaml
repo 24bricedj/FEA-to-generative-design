@@ -9,7 +9,7 @@ name: Engine mount
 geometry:
   file: engine_mount.step            # made by make_engine_mount.py
   mesh_size: 2.5                     # smaller finds finer members and takes longer
-material: 7075-T6                    # or {name: ..., E: 71.7 GPa, nu: 0.33, density: 2.81 g/cm^3, yield: 462}
+material: 7075-T6                    # or {name: ..., E: 71.7 GPa, nu: 0.33, density: 2.796 g/cm^3, yield: 462}
 
 regions:                             # surfaces, found by their shape on any mesh
   bolts: {cylinder: {axis: y, radius: 4.5}}         # all four: only the radius is given

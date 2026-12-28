@@ -142,4 +142,4 @@ def test_saved_steps_and_rounds_from_before_heat_are_still_found():
     """They are found by a code that contains the text of the material (optimize.fingerprint). If that text changed, hours of work
     would be done again. These are the texts of the version without heat."""
     assert repr(load_problem(BEAM).material) == "Material(name='test', E=70000.0, nu=0.3, density=0.0027, yield_stress=400.0)"
-    assert repr(MATERIALS["7075-T6"]) == "Material(name='7075-T6', E=71700, nu=0.33, density=0.00281, yield_stress=462)"
+    assert repr(MATERIALS["7075-T6"]) == "Material(name='7075-T6', E=71700, nu=0.33, density=0.002796, yield_stress=462)"

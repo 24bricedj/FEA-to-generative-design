@@ -10,14 +10,15 @@ nothing is guessed. These are the numbers of others, from documents that were op
 | Ti-6Al-4V, yield stress | 880 MPa | 827 MPa | -6.0% | MIL-HDBK-5J, PDF page 945, table 5.4.1.0(b): annealed plate of 0.19 to 2 in, A basis along, S basis across |
 | 6061-T6, yield stress | 276 MPa | 241 MPa | -12.7% | MIL-HDBK-5J, PDF pages 566 and 567, table 3.6.2.0: sheet, and plate up to 3 in, across, A basis |
 | 7075-T6, yield stress | 503 MPa | 462 MPa | -8.2% | MIL-HDBK-5J, PDF page 673, table 3.7.6.0(b1): plate of 1 to 2 in, across, A basis. No A value of plate up to 2 in is lower |
+| 7075-T6, density | 2.81 g/cm3 | 2.796 g/cm3 | -0.5% | MIL-HDBK-5J, 0.101 lb/in3 (`7075-t6.csv`), a typical value. Dexter's decision of 27 December 2026 |
 | Ti-6Al-4V, expansion | 8.6e-6 per K | 9.0e-6 per K | +4.7% | TIMET data sheet TMC-0150, page 1, table 2, up to 100 C. MIL-HDBK-5J, PDF page 952, says the same |
 | 6061-T6, expansion | 23.6e-6 per K | 23.4e-6 per K | -0.8% | MIL-HDBK-5J, PDF page 575, figure 3.6.2.0, and NASA-CR-123772, PDF page 82 |
 
 - **The old yield stresses were typical values, the new ones are minimums.** An A value is one that 99% of all pieces reach (with 95% confidence), an S value is the minimum of the specification.
 - **Thick 7075-T6 plate is much weaker through its thickness:** 407 MPa at 2 to 2.5 in and 345 MPa at 3.5 to 4 in. The built-in 462 MPa does not cover that.
 - **Not changed**, because the value lies between the sources: E (113.8, 68.9 and 71.7 GPa), Poisson's ratio, the conductivity (6.7, 167 and 130 W/(m K)) and the expansion of 7075-T6.
-- **Dexter decides:** the density of 7075-T6 is 2.81 g/cm3 in the program and 2.796 in every source. That is 0.5% of the mass of the engine mount and the bell crank, so it was not changed.
-- No calculated stress and no mass changes. The program uses the yield stress to refuse a limit above it, and for the safety factor in the report.
+- **Parts of 7075-T6 weigh 0.5% less than before:** the engine mount 97.7 instead of 98.1 g. The part is the same, only its weight on paper changes.
+- No calculated stress changes, and no other mass. The program uses the yield stress to refuse a limit above it, and for the safety factor in the report.
 - Saved steps of earlier runs with a built-in material are not found again after this change, because their code contains the yield stress. Finished parts and their reports stay as they are.
 
 902 rows from 33 opened sources. Nothing is averaged, interpolated or extrapolated between sources. Gaps are in gaps.csv.
