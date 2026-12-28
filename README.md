@@ -107,6 +107,23 @@ manufacturing: {min_wall: 1.5, min_gap: 3}
 
 The math that is new in the package is in [LEARNING.md](LEARNING.md), with exercises. The state of the work and everything that is not proven yet is in [STATUS.md](STATUS.md), and how it got there in [docs/HISTORY.md](docs/HISTORY.md).
 
+### What the verifier does not see
+
+At a sharp inside corner the calculated stress has no end: every finer mesh reads more. A real part has some radius there, and its stress depends on that radius, which a sharp drawing does not give. The verifier looks for such corners and gives no upper bound there. It does not find all of them. Where it misses one, it says "passes" without a reason.
+
+These are the known kinds, for the third and newest version (branch `verifier-3`). The second one misses them too, and five more. The numbers on this page come from the first one, which is older still.
+
+| It misses | What it says, and the stress with a real radius in the corner (all calculated, not tested) |
+|:---|:---|
+| A round shaft that gets thicker through a cone, without a fillet | "at most 201 MPa". With a radius of 0.2 mm it is 251 MPa, with 0.01 mm 521 MPa |
+| A sharp corner in a wall about one element thick | "at most 403 MPa". With 0.2 mm 370 MPa, with 0.01 mm 820 MPa |
+| The point of a flat pit whose sides rise by less than 18° | "at most 188 MPa". With 0.2 mm 197 MPa, with 0.01 mm 388 MPa |
+| An inside edge that folds by less than 15° | The stress there grows slowly: at 10° by 1.6 times from a mesh of 1 mm to one of 0.01 mm |
+| An inside edge that folds by less than 45° in an STL file from elsewhere | Meshing the file again can round it. Then the checked shape has a radius that the real one does not have |
+| A sharp corner with less than 60% of the highest stress, or of the limit | It is left out on purpose |
+
+**So the rule is: round every inside corner in the drawing.** Also the flat ones, and also where the load seems small. Take a radius of at least 1.5 times the `mesh_size` of the problem file. `caldera check` does not replace that look at the drawing: it warns only of inside edges that fold by 35° or more.
+
 ---
 
 ## Phase 1: 1D Bar FEA

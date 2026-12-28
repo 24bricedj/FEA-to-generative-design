@@ -8,8 +8,7 @@ How each part got there, the comparison with the phase scripts and the findings 
 
 ## What does not pass
 
-- **All three verifiers call some sharp corners settled** that have no end to their stress. The third one, on the branch `verifier-3`, finds five kinds that the second one misses, but a second attack showed three more (finding 52). It is frozen as it is until you decide. In our own parts a separate
-  search found none of the first of these kinds. It does not see the other two. So "passes" means below that no sharp corner was seen. The third verifier judges every part again in the running queue.
+- **All three verifiers call some sharp corners settled** that have no end to their stress. So "passes" means below that no sharp corner was seen: see the next section. The third one, on the branch `verifier-3`, judges every part again in the running queue.
 - **The GE bracket for a side force, `ge_side5`.** The first verifier passed both new brackets under ten load cases and not under four of these ten, so it was wrong (finding 43). The second one said that both miss under their ten, because one place on each still rose on the fourth mesh.
   The third one has a fifth mesh there and passes `ge_tilt5`: at most 679 of 706 MPa, and 545, 548, 554, 559, 561 MPa at the place in question. `ge_side5` comes last in the queue. It read 640, 643, 646, 650 MPa at (−82, −52, 25), and with 700 of 706 MPa elsewhere it is marginal at best.
 - **The suspension upright.** At one sharp inside corner, (9, −21, −45), the stress in cornering keeps rising with every finer mesh: 67, 73, 79, 99 MPa.
@@ -22,6 +21,15 @@ How each part got there, the comparison with the phase scripts and the findings 
 - **Two fast tests with the third verifier.** The small plate of `test_a_problem_file_becomes_a_part_that_meets_its_limits` meets its limits but is often too heavy: 8.25 g on this computer, and the test allows 7.78 g. On GitHub the same code failed in 3 of 5 runs, on Windows (8.25 g) and on Linux (8.68 g),
   although the settings of finding 47 were on. `test_a_ball_around_a_hot_smooth_place_does_not_hide_a_corner` fails on Linux: it demands that a sharp corner rises by its readings alone, and there only the fold in the surface shows it. No limit was changed. On the four branches with the first verifier
   all fast tests pass. `verifier-2` got the settings only on 28 December. Without them the plate failed there on Linux (8.32 g).
+
+## What the verifier does not see
+
+At a sharp inside corner the calculated stress has no end, so there is no upper bound. The third verifier finds five kinds of such corners that the second one misses, but not these (flaws 15 and 16 in `break-testing/VERIFIER_FLAWS.md` on `verifier-3`):
+
+- a round shaft that gets thicker through a cone without a fillet, a sharp corner in a wall about one element thick, and the point of a flat pit whose sides rise by less than 18°,
+- an inside edge that folds by less than 15°, and in an STL file from elsewhere one that folds by less than 45°.
+
+**The rule: round every inside corner in the drawing**, also the flat ones, with a radius of at least 1.5 times the `mesh_size`. `check` warns only from 35° on.
 
 ## Final numbers
 
