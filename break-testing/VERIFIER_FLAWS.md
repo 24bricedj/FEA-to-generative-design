@@ -5,15 +5,15 @@ Found on 24 December 2026 while `caldera/verify.py` was frozen. **Flaws 1, 2 and
 **Flaw 5 was found on 27 December and is fixed on the branch `verifier-2`, flaws 6 to 14 are fixed on the branch `verifier-3`.** Flaws 8 and 9 came out when the rules for the third verifier were tested on shapes with a known answer, flaws 10 to 14 when a second reader tried to break it. What is still open is flaw 15.
 
 **The third frozen verifier, 27 December: commit `3209b09`, fingerprint `c64a0c045416`.** Its numbers go to `results/verifier-3/`, and `old_and_new.py` puts them beside those of the second one. All numbers here are calculated, not tested.
-On shapes whose exact stress is known (`known_shapes.py`, 53 shapes on two random meshes each):
+On shapes whose exact stress is known (`known_shapes.py`, 53 shapes on two random meshes each). GitHub's Linux computers made other meshes of the same shapes, two of each sharp one and one of each smooth one:
 
-| | Third verifier | Second verifier, on part of the shapes |
-|---|---|---|
-| Sharp corners, slits, pits and tapers called settled | 0 of 46 | 3 of 30, and in the reviewer's runs the shapes of flaws 10 to 13 |
-| Smooth fillets, necks and cavities called rising | 0 of 60 | 0 of 49 |
-| Highest bound below the exact highest stress | 0 of 60 | 4 of 49 |
-| Bound of a named place below its exact stress | 0 of 341 | 121 of 324, by up to 14% |
-| Highest bound over the exact stress | 1.005 to 1.042 | 0.999 to 1.065 |
+| | Third verifier | The same on Linux's meshes | Second verifier, on part of the shapes |
+|---|---|---|---|
+| Sharp corners, slits, pits and tapers called settled | 0 of 46 | 0 of 46 | 3 of 30, and in the reviewer's runs the shapes of flaws 10 to 13 |
+| Smooth fillets, necks and cavities called rising | 0 of 60 | 0 of 30 | 0 of 49 |
+| Highest bound below the exact highest stress | 0 of 60 | 0 of 30 | 4 of 49 |
+| Bound of a named place below its exact stress | 0 of 341 | 0 of 170 | 121 of 324, by up to 14% |
+| Highest bound over the exact stress | 1.005 to 1.042 | 1.003 to 1.061 | 0.999 to 1.065 |
 
 **The second frozen verifier, 27 December: commit `1f65532`, fingerprint `4dac341a20e0`.** Its numbers are in `results/verifier-2/`, those of the first one in `results/final/` and `results/tilt/`.
 
@@ -59,8 +59,12 @@ Added after the review of the first candidate (`912972785073`, never used for a 
 All of this looks harder at a place. Nothing lowers the bar. The price: a part with a sharp inside corner above 60% now always misses, also if it is only pulled along the corner. A round inside corner with a radius below about one element counts as sharp, as before. More places need a
 fourth or fifth mesh, and the bounds are a little higher.
 
-**One test fails with the frozen file on this computer.** The small plate of `tests/test_end_to_end.py` meets its limit, but weighs 8.25 g where the test allows 7.78 g. The wider bounds changed the repairs between the rounds, and those jump: with 3 threads and not 2 the same plate
-weighs 6.42 g, and with the cure that `TWO_RUNS.md` proposes 6.27 g. The limit of the test was not raised.
+**Two fast tests fail with the frozen file.** GitHub's Windows computer passes all 543. No limit was changed.
+
+- The small plate of `tests/test_end_to_end.py` meets its limit, but weighs 8.25 g on my computer and 8.68 g on GitHub's Linux one. The test allows 7.78 g. The wider bounds changed the repairs between the rounds, and those jump: with 3 threads and not 2 the same plate weighs 6.42 g
+  here, and with the cure that `TWO_RUNS.md` proposes 6.27 g.
+- `test_a_ball_around_a_hot_smooth_place_does_not_hide_a_corner` fails on Linux only. It demands that the readings of a sharp corner rise by themselves, on one mesh. On Linux's mesh they read 40, 69, 91 MPa, and these steps look as if they get smaller. The verifier says "rises" because of the
+  fold, on this mesh and on the seven others that I tried (first point of flaw 15).
 
 **Nobody but me has read the repaired file.** The second reader saw the first candidate. Every way that they found is a test now, but they did not try again.
 
@@ -223,6 +227,8 @@ With a cap of one place it said "101.5 of 110 MPa, met", and in a note that 135 
 
 ## 15. What is still open
 
+- **By its readings alone a sharp corner often looks settled.** Of 301 series of three to five meshes, all read less than 0.75 mm from a true sharp corner, 120 do. With the border at 0.71 and not 0.87 it is 104, with the rule of the second verifier 164. (At smooth places 12 of 1288 look
+  rising with 0.87, 30 with 0.71.) So the verdict on a sharp corner rests on the fold that the verifier sees in the surface, and the next two points are the ways past it.
 - **A fold of less than 15° is not seen.** Its stress has no end either, but it grows slowly: at 10° by 1.6 times from 1 mm to 0.01 mm, at 15° by 1.9 times.
 - **MMG rounds folds of less than 45° before the verifier sees them,** with a radius of about 3 elements. For a part of our own that is right, because the STL file has the same triangles. A part from somewhere else (`verify_stl`) is meshed again if its triangles are not fit, and
   then the checked shape has a radius that the real one does not have. Not repaired: it is in `part.py`, not in the verifier.
