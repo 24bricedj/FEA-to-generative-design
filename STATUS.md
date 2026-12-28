@@ -83,7 +83,7 @@ estimate that counts the finest meshes, and `computed` in `summary.json` as the 
 
 ## Before printing
 
-Neither step exists for a part yet. A part that gets printed goes through both, in this order:
+No part has been through these two steps yet. A part that gets printed goes through both, in this order:
 
 1. **A finishing step that fills flat pits.** It has to be built. `break-testing/pits_and_walls.py` (PR 9) finds the pits, except right at an outside edge. `ge_tilt5` has three, the designed piston two, the 284.5 g bracket two, the upright two and the bell crank 16.
 2. **A new check of the filled part** with the frozen verifier. Filling changes the shape, so the check from before does not count for it.
