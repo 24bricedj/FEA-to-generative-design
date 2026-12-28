@@ -59,13 +59,17 @@ Added after the review of the first candidate (`912972785073`, never used for a 
 All of this looks harder at a place. Nothing lowers the bar. The price: a part with a sharp inside corner above 60% now always misses, also if it is only pulled along the corner. A round inside corner with a radius below about one element counts as sharp, as before. More places need a
 fourth or fifth mesh, and the bounds are a little higher.
 
-**Two fast tests fail with the frozen file.** No limit was changed.
+**One fast test fails with the frozen file, and a second one failed on Linux until 28 December.** No limit was changed.
 
 - The small plate of `tests/test_end_to_end.py` meets its limit but is often too heavy. The test allows 7.78 g, and on my computer it weighs 8.25 g. On GitHub the same code failed in 3 of 5 runs: with 8.25 g in two of three on Windows, with 8.68 g in one of two on Linux. All of them
   had the settings that should give every computer the same arithmetic. With the first verifier and these settings the plate passed 12 of 12 times. The wider bounds changed the repairs between the rounds, and those jump: with 3 threads and not 2 the same plate weighs 6.42 g here, and with
   the cure that `TWO_RUNS.md` proposes 6.27 g.
-- `test_a_ball_around_a_hot_smooth_place_does_not_hide_a_corner` fails on Linux only. It demands that the readings of a sharp corner rise by themselves, on one mesh. On Linux's mesh they read 40, 69, 91 MPa, and these steps look as if they get smaller. The verifier says "rises" because of the
+- `test_a_ball_around_a_hot_smooth_place_does_not_hide_a_corner` failed on Linux only. It demanded that the readings of a sharp corner rise by themselves, on one mesh. On Linux's mesh they read 40, 69, 91 MPa, and these steps look as if they get smaller. The verifier says "rises" because of the
   fold, on this mesh and on the seven others that I tried (first point of flaw 15).
+  **Since 28 December the test demands the verdict,** as Dexter decided, and that the verifier sees the fold there. On six meshes made on Windows the readings alone look settled on four, for example 36.6, 64.6, 84.8 MPa, and the verdict is "rises" on all six. The test still fails if the verifier
+  gives the folds no reading of their own, as the second one did, if it does not see them, or if it calls the place settled. What it no longer shows is a corner that rises by its readings alone.
+  One more thing depends on the mesh and was not changed: the test also demands that the smooth place settles by its readings alone. On three of the six meshes a last step of 0.5 to 0.7 MPa in 102 counts as rising there. That errs on the safe side, but another version of the mesher could make this
+  test fail again.
 
 **The reviewer attacked the frozen file again and broke it** (flaws 16 to 19). Nothing has been changed since.
 

@@ -20,7 +20,7 @@ from caldera.element import mises
 from caldera.mesh import Mesh, boundary_faces
 from caldera.model import build_model
 from caldera.problem import load_problem
-from caldera.verify import FOLD, SURFACE, Ball, WholePart, judge, look_closer, sharp, unsettled, verdict, verify
+from caldera.verify import FOLD, SHARP, SURFACE, Ball, WholePart, judge, look_closer, sharp, unsettled, verdict, verify
 
 UNIT = {"load": 1.0}
 
@@ -166,14 +166,15 @@ def test_a_sharp_corner_in_the_shadow_of_a_hotter_smooth_place_rises():
 
 def test_a_ball_around_a_hot_smooth_place_does_not_hide_a_corner():
     """The same shape as above, and only the ball that hid the corners. By itself its highest value settles, and that was all the verifier looked at. Beside it now stands what the ball reads
-    at the corners: that rises, by itself too."""
+    at the corners, and the verdict there: it rises, because the surface folds sharply. The readings alone would not say so on every mesh. On that of Linux, and on 4 of 6 made on
+    Windows, they look settled at this same corner (flaw 15 in break-testing/VERIFIER_FLAWS.md)."""
     shape = known.shadow(2.0, 2.5, 0.6)
     part = whole(shape, scaled(shape.stress([1.0]), at=[1, 0, 0]))
     ball = Ball(part, np.array([1.0, 0, 3.0]), 4.5)
     ball.refine()
     ball.refine()
     smooth, corner = (ball.verdicts()[0, z] for z in (0, 1))
-    assert not judge(smooth["levels"])["growing"] and judge(corner["levels"])["growing"] and corner["growing"]
+    assert not judge(smooth["levels"])["growing"] and corner["growing"] and part.fold(corner["x"]) > SHARP
     assert np.hypot(corner["x"][0] - shape.at[0], corner["x"][1]) < 0.75 and np.hypot(smooth["x"][0] - 1, smooth["x"][1]) < 0.75
 
 
