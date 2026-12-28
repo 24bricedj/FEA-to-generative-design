@@ -18,8 +18,8 @@ How each part got there, the comparison with the phase scripts and the findings 
 - **The GE contest bracket when its loads tilt by 5°** ([BREAK_REPORT.md](BREAK_REPORT.md)). How far each bracket may tilt is being calculated again.
 - **GE's winner** has 12 sharp corners without a bound, so its 1,229 MPa is the highest computed stress and not an upper bound.
 - **The published `phase8-ge-benchmark/ge_bracket_254g.stl`** has a pinhole and two sharp dents. No peak stress can be stated for that file (finding 1).
-- **The small plate** of `test_a_problem_file_becomes_a_part_that_meets_its_limits` meets its limits but is often too heavy: 5.8 to 8.7 g from computer to computer, and the test allows 7.78 g. **The cure that you chose does not cure it** (finding 56). The limit is not changed, so with the
-  second and third verifier this test stays red now and then. On the four branches with the first verifier all fast tests pass.
+- **The small plate** of `test_a_problem_file_becomes_a_part_that_meets_its_limits` meets its limits but is often too heavy: 5.8 to 8.7 g from computer to computer, and the test allows 7.78 g. **The cure that was tried does not cure it** (finding 56), and the plate is
+  parked until after the heat gradient. The limit is not changed, so until then this test stays red now and then with the second and third verifier. On the four branches with the first verifier all fast tests pass.
 
 ## What the verifier does not see
 
@@ -31,7 +31,7 @@ At a sharp inside corner the calculated stress has no end, so there is no upper 
 **The rule: round every inside corner in the drawing**, also the flat ones, with a radius of at least 1.5 times the `mesh_size`. `check` warns only from 35° on.
 
 **Our own two newest parts have such places** (finding 54, PR 9). `ge_tilt5` has three flat pits and the designed piston two. What the verifier read there is 51 to 71% below the limit. With a radius of 0.2 mm in the pit all five stay below their limits by my estimate, one on the piston by only 7%.
-No sharp corner sits on a wall about one element thick.
+No sharp corner sits on a wall about one element thick. The pits stay for now, see "Before printing".
 
 ## Final numbers
 
@@ -58,7 +58,7 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 - `caldera run problem.yaml` turns a problem file into a closed part and a report with a checked peak stress. It stops at a sharp inside corner of the drawing
   that no design can win against, and names the edge. How to write a problem file: [examples/README.md](examples/README.md).
 - All 488 fast and 11 slow tests pass with the first frozen verifier (25 December, Windows). On GitHub the fast ones pass on Windows and Linux for `side-loads`, `heat-1`, `heat-2` and `piston-0`.
-- The test that failed only on Linux demands the verdict now, as you decided, and passes there (three computers, PR 8, finding 55). The full fast suite of `linux-test`: on Windows it passes, and on Linux it passes.
+- The test that failed only on Linux demands the verdict now, as you decided (PR 8, finding 55). On `linux-test` the full fast suite passes on Windows and on Linux.
 - One check can need 26 of the 31 GB of memory, for a few minutes at a sharp inside corner. Close other programs first.
 - None of the three parts was close to buckling (finding 34), but that was checked once, with a separate script and slightly lighter versions of them.
 
@@ -71,13 +71,22 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 3. **The writing,** from the new numbers: README, the table above, `break-testing/ROBUSTNESS.md`, `SIDE_LOADS_REPORT.md`, and the chart `results/verifier-3/ge_tilt.png`. Drafts with old numbers are in `results/_work/side_loads/`.
 4. **The pull requests**, each on top of the one before: PR 4 (`verifier-2`) and PR 3 (`heat-1`) into `side-loads`, PR 7 (`verifier-3`) into `verifier-2`, PR 6 (`heat-2`: quadratic tets, material data) into `heat-1`, PR 5 (`piston-0`) into `heat-2`, and at the end
    `side-loads` into `main`. The three heat branches still have the first verifier until PR 4 and PR 7 are merged into them. `piston-1` only joins `piston-0` and `verifier-3` for the piston in the queue.
-   **New, into `verifier-3`, and only after steps 1 and 2:** PR 8 (`linux-test`) and PR 9 (`pits-and-walls`). PR 10 (`plate-cure`) is a draft on record. I would not merge it.
+   **New, into `verifier-3`, and only after steps 1 and 2:** PR 8 (`linux-test`) and PR 9 (`pits-and-walls`). PR 10 (`plate-cure`) stays a draft, because the plate is parked.
 5. **Your own upright**, planned for 5 to 10 January: put its STEP file, loads, material and hub limit into `examples/upright.yaml`. `check` names what does
    not fit within seconds.
-6. **Print one part, load it, measure it.** One measured number is worth more than another mesh study. The upright is the right part for it.
+6. **Print one part, load it, measure it.** One measured number is worth more than another mesh study. The upright is the right part for it. First come the two steps under "Before printing".
+
+**Parked until after the heat gradient:** the small plate and its cure (PR 10, finding 56), because the optimizer changes then anyway. The next idea is not tried yet: smaller repairs, with thicker walls before a larger radius, and a radius that grows with the miss.
 
 Later: fatigue, contact and bolt preload, buckling as a check inside the package, supports for printing, the same grams on every computer (finding 41), a memory
 estimate that counts the finest meshes, and `computed` in `summary.json` as the reading of the finest mesh (finding 42). Details: "Future work" in the history.
+
+## Before printing
+
+Neither step exists for a part yet. A part that gets printed goes through both, in this order:
+
+1. **A finishing step that fills flat pits.** It has to be built. `break-testing/pits_and_walls.py` (PR 9) finds the pits, except right at an outside edge. `ge_tilt5` has three, the designed piston two, the 284.5 g bracket two, the upright two and the bell crank 16.
+2. **A new check of the filled part** with the frozen verifier. Filling changes the shape, so the check from before does not count for it.
 
 ## Your decisions
 
@@ -90,12 +99,9 @@ estimate that counts the finest meshes, and `computed` in `summary.json` as the 
 - **26 December.** The upright is not repaired. Heat in 3D is built up to thermal stress (H1, H2). The coupled gradient waits until you have derived it.
 - **27 December.** The verifier is repaired once more: a place in doubt gets a new ball around its highest value, and the fifth mesh comes from the ball of the fourth. 7075-T6 gets 2.796 g/cm³. The piston's loads are approved for the study, not for a design with
   heat: you work out the inertia and the side force of the rod by hand.
-- **28 December.** The third verifier stays frozen as it is, with its extra rules, and gets no more repairs. The cure for the small plate is tried. The Linux test may demand the verdict and not the readings alone.
+- **28 December.** The third verifier stays frozen as it is, with its extra rules, and gets no more repairs. The Linux test may demand the verdict and not the readings alone. The cure for the
+  small plate was tried and failed. So the plate is parked until after the heat gradient, and PR 10 stays a draft. The five flat pits stay, and get filled before a part is printed.
 - **Always.** You merge, nobody else, and nothing is pushed to `main`.
-
-**Open for you, the plate:** stop here, or try again with smaller repairs? I would try it after the queue, on small plates: thicker walls before a larger radius, and a radius that grows with the miss instead of by at least half.
-
-**Open for you, the five flat pits:** leave them or fill them? Filling makes a new part that has to be checked again. I would leave the three in `ge_tilt5`, and look at the piston again when your loads are in it.
 
 **Open for you:** the old `ge_bracket_254g.stl` is still public. Replace it, remove it, or leave it with its warning? I would leave it: it is part of the record
 of Phase 10, and the README says what is wrong with it.
