@@ -1,10 +1,12 @@
 """The loop: designs that meet their limits, honest reports when they do not, safe restarts."""
 import copy
+from dataclasses import replace
 
 import numpy as np
 import pytest
 from conftest import box_mesh
 
+from caldera import optimize as optimizer
 from caldera.mesh import Mesh
 from caldera.element import von_mises
 from caldera.filters import DesignChain, PDEFilter
@@ -139,6 +141,30 @@ def test_a_restart_continues_exactly(tmp_path):
     resumed = optimize(model(constraints=limits, settings=settings), checkpoint=f, log=quiet)
     assert len(resumed.history) == 14
     assert np.allclose(resumed.rho, straight.rho, atol=1e-9)
+
+
+def test_another_last_digit_gives_the_same_design(monkeypatch):
+    """Another processor, or another number of threads, adds the same numbers in another order, so every solution differs in its last digits. The optimizer amplified that until the same plate
+    weighed 5.9 g on one computer and 8.3 g on the next (break-testing/TWO_RUNS.md). The two runs jumped apart at step 38, and at step 40 the projection changes."""
+    m, exact, noise = model(constraints={"max_stress": 14}, stress={"exclude": 4}, settings={"max_iterations": 45}), Responses.evaluate, np.random.default_rng(0)
+
+    def elsewhere(self, rho, gradients=True):
+        e, off = exact(self, rho, gradients), lambda a: a if a is None else a*(1 + 1e-12*noise.standard_normal(np.shape(a)))
+        return replace(e, f0=off(e.f0), df0=off(e.df0), f=off(e.f), df=off(e.df))
+    here = optimize(m, log=quiet)
+    monkeypatch.setattr(Responses, "evaluate", elsewhere)
+    there = optimize(m, log=quiet)
+    assert len(here.history) == 45 and here.history[-1]["beta"] == 2 and np.array_equal(here.rho, there.rho)
+
+
+def test_a_checkpoint_of_an_older_method_is_not_used(tmp_path, monkeypatch):
+    """Half a design by one method and half by another would be a design by neither."""
+    m, f, said = model(constraints={"max_stress": 14}, settings={"max_iterations": 2}), tmp_path/"run.npz", []
+    with monkeypatch.context() as before:
+        before.setattr(optimizer, "METHOD", optimizer.METHOD - 1)
+        optimize(m, checkpoint=f, log=quiet)
+    optimize(m, checkpoint=f, log=said.append)
+    assert any("different problem" in str(s) for s in said)
 
 
 def test_a_checkpoint_of_another_problem_is_not_used(tmp_path):

@@ -46,6 +46,7 @@ COARSER = 1.6             # preview: element sizes times this, so a quarter of t
 SPARE = 0.99              # aim this far below a limit that was missed, once more with every round, or the last one misses it by a hair
 AIM = 0.97                # and this far when a layout is kept and only gets more material: the same design, made and verified twice, differs by 2 to 3%
 NEAR = 1.10               # a stress that is less than this too high is not worth another optimization
+LOOKED = 2.5              # so far around a place, in elements of the part, the verifier has seen everything: a ball reads 3.5 elements around its middle, and its highest value lies about there
 
 
 @dataclass
@@ -268,10 +269,15 @@ def aim(model):
 
 
 def repair(model, part, checked, before=()):
-    """More material where a finished part is too hot: a surface.Repair, or None if no place is.
+    """More material where a finished part misses a limit: a surface.Repair, or None if no place does.
 
-    Too hot is a checked place whose bound lies above `aim` times its limit, or that has no bound, and any
-    other place where the whole part's own solution does, with what refining typically adds (see learn).
+    A checked place misses its limit if its bound lies above it, or if it has no bound. Any other place does if the
+    whole part's own solution lies above it, with what refining typically adds (see learn). Where the verifier has looked
+    closely and the limit is met, that estimate does not count. A repaired place should end up at `aim` times its limit.
+
+    It used to be every place above `aim`. But on a part that is fully stressed almost everywhere, 3 places lie above 95%
+    of the limit or 11, for a difference of one percent. So two plates of 5.83 g became one of 5.98 g and one of
+    7.80 g, and the heavier one got a new notch on the way (break-testing/TWO_RUNS.md).
 
     What helps depends on the place. In a hollow it is a larger radius. Measured on an engine mount, the
     stress went with the radius to the power of -0.2 to -0.4, much as handbooks have it for the fillet of a
@@ -298,8 +304,14 @@ def repair(model, part, checked, before=()):
     size, hot, goal = model.mesh.size, telling(checked.checks), aim(model)
     adds = refining_adds(hot)
     rising = unsettled(checked.checks)
-    spots = [(k.x, max(k.upper/k.limit, goal)) for k in checked.checks if k.limit and (k.upper > goal*k.limit or any(k is q for q in rising))]
-    spots += [(x, adds*share) for x, _, share in hot_spots(part.nodes, checked, size, least=goal/adds)]
+    spots = [(k.x, max(k.upper/k.limit, goal)) for k in checked.checks if k.limit and (k.upper > k.limit or any(k is q for q in rising))]
+    met = {}
+    for k in checked.checks:
+        if k.limit and k.upper <= k.limit and not k.growing:
+            met.setdefault(k.case, []).append(k.x)
+    met = {case: cKDTree(np.array(places)) for case, places in met.items()}
+    spots += [(x, adds*share) for x, case, share in hot_spots(part.nodes, checked, size, least=1/adds)
+              if case not in met or met[case].query(x)[0] > LOOKED*checked.size]
     if not spots:
         return None
     spots = sorted(spots, key=lambda s: -s[1])

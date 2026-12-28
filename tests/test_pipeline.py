@@ -306,7 +306,7 @@ COARSE = coarse()
 
 def verified(part, checks, stress=0.0, limit=14.0, met=False):
     top = max([k.upper for k in checks], default=1.0)
-    return SimpleNamespace(peak=top, checks=checks, limits=[("max_stress (MPa)", top, limit, met)], compliance={}, displacement=[],
+    return SimpleNamespace(peak=top, checks=checks, limits=[("max_stress (MPa)", top, limit, met)], compliance={}, displacement=[], size=0.6,
                            stress={"down": np.full(len(part.nodes), stress)}, allowed=np.full((len(part.nodes), 1), limit))
 
 
@@ -321,7 +321,7 @@ def test_a_hot_hollow_gets_rounder_and_a_hot_wall_thicker():
 def test_a_hollow_that_hardly_misses_still_gets_a_radius_that_makes_a_difference():
     """1.3 times the radius lowered some peaks by 7% and others by 1%. Half as much again costs a tenth of a gram and lowers all of them."""
     m, part = COARSE, bracket()
-    for miss, factor in (0.98, 1.5), (1.0, 1.5), (1.6, 3.0):
+    for miss, factor in (1.001, 1.5), (1.02, 1.5), (1.6, 3.0):
         q = repair(m, part, verified(part, [check(CORNER, miss*14)]))
         assert np.isclose(q.radius[0], 2*factor, rtol=0.08) and q.added[0] == 0
 
@@ -335,7 +335,7 @@ def test_a_hole_is_not_plugged():
         hole = mf.Manifold.batch_hull([mf.Manifold.cylinder(30, 3, 3, 64).translate((x, 10, -5)) for x in (15, 15 + slot)])
         X, F = solid(mf.Manifold.cube((60, 20, 6)) - hole, 0.8)
         part = SimpleNamespace(vertices=X, triangles=F, nodes=X, own=np.zeros(len(F), bool))
-        q = repair(COARSE, part, verified(part, [check([12, 10, 3], 1.0*14)]))
+        q = repair(COARSE, part, verified(part, [check([12, 10, 3], 1.02*14)]))
         assert np.isclose(q.radius[0], radius if radius >= 4.5*0.95 else 0, atol=0.15) and (q.added[0] > 0) == (q.radius[0] == 0)
 
 
@@ -403,12 +403,35 @@ def test_places_that_only_the_whole_part_shows_are_repaired_too():
     m, part = COARSE, bracket()
     v = verified(part, [replace(check(CORNER, 1.05*14), levels=[1.05*14/1.10, 14, 14.5])], met=False)
     leg = np.linalg.norm(part.nodes - LEG, axis=1) < 0.5
-    for share, found in (0.90, 2), (0.86, 1):                                  # times 1.10: 0.99 and 0.95 of the limit, and it aims for 0.97
+    for share, found in (0.92, 2), (0.90, 1):                                  # times 1.10: 1.01 and 0.99 of the limit
         v.stress = {"down": np.where(leg, share*14, 0.0)}
         assert len(repair(m, part, v).places) == found
     v.checks = [check(CORNER, 0.9*14)]
     v.stress = {"down": np.zeros(len(part.nodes))}
     assert repair(m, part, v) is None                                          # nothing is too hot
+
+
+def test_only_a_place_that_misses_its_limit_is_repaired():
+    """A plate that is stressed fully almost everywhere has 3 places above 95% of the limit, or 11, for a difference of one percent. When all of them got more material, one plate became
+    5.98 g and its twin 7.80 g (break-testing/TWO_RUNS.md). A place that has no bound misses its limit, whatever it reads."""
+    m, part = COARSE, bracket()
+    over, below = check(CORNER, 1.01*14), check(LEG, 0.995*14)
+    assert repair(m, part, verified(part, [over, below])).places.tolist() == [CORNER]
+    assert sorted(repair(m, part, verified(part, [over, replace(below, growing=True)])).places.tolist()) == [CORNER, LEG]
+    assert repair(m, part, verified(part, [below])) is None
+
+
+def test_the_verifier_has_the_last_word_on_a_place():
+    """Where it has looked closely and the limit is met, no estimate counts: the whole part reads 0.97 of the limit there, and times the 10% that finer meshes add elsewhere that would be too much.
+    In another load case, or farther away than its finest meshes reach, nobody has looked."""
+    m, part = COARSE, bracket()
+    corner, leg = replace(check(CORNER, 1.05*14), levels=[1.05*14/1.10, 14, 14.5]), replace(check(LEG, 0.99*14), levels=[0.97*14, 0.975*14, 0.98*14])
+    v = verified(part, [corner, leg, replace(corner, x=[6.59, 12, 6.59])])
+    v.stress = {"down": np.where(np.linalg.norm(part.nodes - LEG, axis=1) < 0.5, 0.97*14, 0.0)}
+    assert repair(m, part, v).places.tolist() == [CORNER]
+    for other in replace(leg, case="up"), replace(leg, x=[LEG[0] + 2.5, *LEG[1:]]):
+        v.checks = [corner, other, replace(corner, x=[6.59, 12, 6.59])]
+        assert len(repair(m, part, v).places) == 2
 
 
 def test_a_place_that_is_still_too_hot_after_filling_gets_thicker_as_well():
@@ -558,9 +581,10 @@ def test_the_margin_is_named_in_the_log_and_in_the_report(tmp_path):
 
 
 def test_repairs_go_down_to_the_margin():
+    """The margin is where a repair wants to end. It is no reason for one: a part is judged by the full limit."""
     m, safe, part = COARSE, coarse(margin=0.05), bracket()
     v = verified(part, [check(LEG, 0.96*14)])
-    assert repair(m, part, v) is None and len(repair(safe, part, v).places) == 1            # 96% of the limit is above 95%, not above 97%
+    assert repair(m, part, v) is None and repair(safe, part, v) is None
     v = verified(part, [check(LEG, 1.05*14)])
     assert np.isclose(repair(safe, part, v).added[0]/repair(m, part, v).added[0], (1.05/0.95 - 1)/(1.05/AIM - 1), rtol=1e-3)
 
