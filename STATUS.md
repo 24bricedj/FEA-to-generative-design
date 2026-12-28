@@ -1,9 +1,9 @@
 # Status of CALDERA
 
-Branch `side-loads`, 27 December 2026. Every number here is calculated, not tested: nothing has been printed or loaded yet.
+Branch `side-loads`, 28 December 2026. Every number here is calculated, not tested: nothing has been printed or loaded yet.
 The last two reports, one page each: [NIGHT_REPORT_2.md](NIGHT_REPORT_2.md) and [DAY_REPORT.md](DAY_REPORT.md).
 
-How each part got there, the comparison with the phase scripts and the findings 1 to 53 (code and documents name them by number) are in
+How each part got there, the comparison with the phase scripts and the findings 1 to 56 (code and documents name them by number) are in
 [docs/HISTORY.md](docs/HISTORY.md).
 
 ## What does not pass
@@ -18,9 +18,8 @@ How each part got there, the comparison with the phase scripts and the findings 
 - **The GE contest bracket when its loads tilt by 5°** ([BREAK_REPORT.md](BREAK_REPORT.md)). How far each bracket may tilt is being calculated again.
 - **GE's winner** has 12 sharp corners without a bound, so its 1,229 MPa is the highest computed stress and not an upper bound.
 - **The published `phase8-ge-benchmark/ge_bracket_254g.stl`** has a pinhole and two sharp dents. No peak stress can be stated for that file (finding 1).
-- **Two fast tests with the third verifier.** The small plate of `test_a_problem_file_becomes_a_part_that_meets_its_limits` meets its limits but is often too heavy: 8.25 g on this computer, and the test allows 7.78 g. On GitHub the same code failed in 3 of 5 runs, on Windows (8.25 g) and on Linux (8.68 g),
-  although the settings of finding 47 were on. `test_a_ball_around_a_hot_smooth_place_does_not_hide_a_corner` fails on Linux: it demands that a sharp corner rises by its readings alone, and there only the fold in the surface shows it. No limit was changed. On the four branches with the first verifier
-  all fast tests pass. `verifier-2` got the settings only on 28 December. Without them the plate failed there on Linux (8.32 g).
+- **The small plate** of `test_a_problem_file_becomes_a_part_that_meets_its_limits` meets its limits but is often too heavy: 5.8 to 8.7 g from computer to computer, and the test allows 7.78 g. **The cure that you chose does not cure it** (finding 56). The limit is not changed, so with the
+  second and third verifier this test stays red now and then. On the four branches with the first verifier all fast tests pass.
 
 ## What the verifier does not see
 
@@ -30,6 +29,9 @@ At a sharp inside corner the calculated stress has no end, so there is no upper 
 - an inside edge that folds by less than 15°, and in an STL file from elsewhere one that folds by less than 45°.
 
 **The rule: round every inside corner in the drawing**, also the flat ones, with a radius of at least 1.5 times the `mesh_size`. `check` warns only from 35° on.
+
+**Our own two newest parts have such places** (finding 54, PR 9). `ge_tilt5` has three flat pits and the designed piston two. What the verifier read there is 51 to 71% below the limit. With a radius of 0.2 mm in the pit all five stay below their limits by my estimate, one on the piston by only 7%.
+No sharp corner sits on a wall about one element thick.
 
 ## Final numbers
 
@@ -61,13 +63,14 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 
 ## Left, in this order
 
-1. **The queue**, running since 27 December, 23:44, in its own window ("CALDERA queue, verifier-3"): all final numbers, the piston and the tilt study with the third verifier. 19 calculations. By the times of the old queue that is about a day, perhaps more.
-   `results/verifier-3/overnight/summary.txt` says how far it is. If the window was closed, `break-testing/overnight.py` in `results/worktrees/verifier-3` goes on where it stopped. While it runs, no Python file and no example in that folder or in
+1. **The queue**, running since 27 December, 23:44, in its own window ("CALDERA queue, verifier-3"): all final numbers, the piston and the tilt study with the third verifier. On 28 December at 10:00 the final numbers and the piston were done except `ge_side5`, and `ge_tilt5` was found to pass with its
+   loads tilted by 6°, not by 6.3°. `results/verifier-3/overnight/summary.txt` says how far it is. If the window was closed, `break-testing/overnight.py` in `results/worktrees/verifier-3` goes on where it stopped. While it runs, no Python file and no example in that folder or in
    `results/worktrees/piston-1` may change, and nothing else that needs much memory should run (finding 50).
 2. **Old and new side by side:** `break-testing/old_and_new.py` in the same folder writes `results/verifier-3/old_and_new.md`. It marks every verdict that got friendlier. Each of those needs a look with `second_look.py` first.
 3. **The writing,** from the new numbers: README, the table above, `break-testing/ROBUSTNESS.md`, `SIDE_LOADS_REPORT.md`, and the chart `results/verifier-3/ge_tilt.png`. Drafts with old numbers are in `results/_work/side_loads/`.
 4. **The pull requests**, each on top of the one before: PR 4 (`verifier-2`) and PR 3 (`heat-1`) into `side-loads`, PR 7 (`verifier-3`) into `verifier-2`, PR 6 (`heat-2`: quadratic tets, material data) into `heat-1`, PR 5 (`piston-0`) into `heat-2`, and at the end
    `side-loads` into `main`. The three heat branches still have the first verifier until PR 4 and PR 7 are merged into them. `piston-1` only joins `piston-0` and `verifier-3` for the piston in the queue.
+   **New, into `verifier-3`, and only after steps 1 and 2:** PR 8 (`linux-test`) and PR 9 (`pits-and-walls`). PR 10 (`plate-cure`) is a draft on record. I would not merge it.
 5. **Your own upright**, planned for 5 to 10 January: put its STEP file, loads, material and hub limit into `examples/upright.yaml`. `check` names what does
    not fit within seconds.
 6. **Print one part, load it, measure it.** One measured number is worth more than another mesh study. The upright is the right part for it.
@@ -86,9 +89,12 @@ estimate that counts the finest meshes, and `computed` in `summary.json` as the 
 - **26 December.** The upright is not repaired. Heat in 3D is built up to thermal stress (H1, H2). The coupled gradient waits until you have derived it.
 - **27 December.** The verifier is repaired once more: a place in doubt gets a new ball around its highest value, and the fifth mesh comes from the ball of the fourth. 7075-T6 gets 2.796 g/cm³. The piston's loads are approved for the study, not for a design with
   heat: you work out the inertia and the side force of the rod by hand.
+- **28 December.** The third verifier stays frozen as it is, with its extra rules, and gets no more repairs. The cure for the small plate is tried. The Linux test may demand the verdict and not the readings alone.
 - **Always.** You merge, nobody else, and nothing is pushed to `main`.
 
-**Open for you, from the night of 27 December** (NIGHT_REPORT_2.md): what happens with the verifier, its rules beyond the two you approved, a cure for the plate that weighs 5.9 to 8.7 g, and the test that fails only on Linux.
+**Open for you, the plate:** stop here, or try again with smaller repairs? I would try it after the queue, on small plates: thicker walls before a larger radius, and a radius that grows with the miss instead of by at least half.
+
+**Open for you, the five flat pits:** leave them or fill them? Filling makes a new part that has to be checked again. I would leave the three in `ge_tilt5`, and look at the piston again when your loads are in it.
 
 **Open for you:** the old `ge_bracket_254g.stl` is still public. Replace it, remove it, or leave it with its warning? I would leave it: it is part of the record
 of Phase 10, and the README says what is wrong with it.
