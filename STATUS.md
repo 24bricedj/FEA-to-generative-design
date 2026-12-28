@@ -58,7 +58,7 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 - `caldera run problem.yaml` turns a problem file into a closed part and a report with a checked peak stress. It stops at a sharp inside corner of the drawing
   that no design can win against, and names the edge. How to write a problem file: [examples/README.md](examples/README.md).
 - All 488 fast and 11 slow tests pass with the first frozen verifier (25 December, Windows). On GitHub the fast ones pass on Windows and Linux for `side-loads`, `heat-1`, `heat-2` and `piston-0`.
-- The test that failed only on Linux demands the verdict now, as you decided, and passes there (three computers, PR 8, finding 55).
+- The test that failed only on Linux demands the verdict now, as you decided, and passes there (three computers, PR 8, finding 55). The full fast suite of `linux-test`: on Windows it passes, and on Linux it passes.
 - One check can need 26 of the 31 GB of memory, for a few minutes at a sharp inside corner. Close other programs first.
 - None of the three parts was close to buckling (finding 34), but that was checked once, with a separate script and slightly lighter versions of them.
 
