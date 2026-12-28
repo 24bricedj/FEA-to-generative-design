@@ -93,7 +93,7 @@ No part has been through these two steps yet. A part that gets printed goes thro
 - **23 December.** GE's and SimJEB's files, and shapes made from them, stay out of git. The smallest gap in the GE bracket stays 2.54 mm. The upright keeps its
   placeholder loads until you set your own. The claim of 682 MPa for the 254 g part is withdrawn, and Phase 10's chain is not run again.
 - **24 December.** Parts are designed with a margin of 5% and judged by the full limits. If a part passes, it is final: no chasing the last gram. You derive
-  fatigue, heat, contact and buckling by hand before anything is built.
+  fatigue, heat, contact and buckling by hand before anything is built. The old `ge_bracket_254g.stl` stays public with its warning.
 - **25 December.** The verifier is fixed and frozen. A change needs your yes, and then all final numbers are calculated again. The 284.5 g bracket stays the
   contest version, next to two new ones for side loads, held at the hole walls only. The saved print predictions (`break-testing/PRINT_TEST.md`) never change.
 - **26 December.** The upright is not repaired. Heat in 3D is built up to thermal stress (H1, H2). The coupled gradient waits until you have derived it.
@@ -102,9 +102,6 @@ No part has been through these two steps yet. A part that gets printed goes thro
 - **28 December.** The third verifier stays frozen as it is, with its extra rules, and gets no more repairs. The Linux test may demand the verdict and not the readings alone. The cure for the
   small plate was tried and failed. So the plate is parked until after the heat gradient, and PR 10 stays a draft. The five flat pits stay, and get filled before a part is printed.
 - **Always.** You merge, nobody else, and nothing is pushed to `main`.
-
-**Open for you:** the old `ge_bracket_254g.stl` is still public. Replace it, remove it, or leave it with its warning? I would leave it: it is part of the record
-of Phase 10, and the README says what is wrong with it.
 
 ## Where things are
 
