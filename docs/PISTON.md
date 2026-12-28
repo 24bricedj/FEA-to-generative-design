@@ -1,7 +1,14 @@
 # A first piston
 
 Our own simple aluminium piston for a bore of 86 mm, with a fixed ring-shaped oil gallery under the crown. It is a concept: a first look at what CALDERA can say about a hot part and what it cannot.
-**Every number here is calculated, not tested, and the piston is not for use.** Dexter approves the loads before anything is designed with heat.
+**Every number here is calculated, not tested, and the piston is not for use.** Dexter approved the loads on 27 December 2026 for this study only.
+
+## Open before anything is designed with heat
+
+Two loads are missing, so the loads below are **not approved for a design with heat**:
+
+1. **Inertia.** The piston is thrown up and down with the crankshaft, and near the end of its way that pulls on the pin bores and the crown. No number here has it. Dexter works it out by hand.
+2. **The side force from the connecting rod.** The rod stands at an angle for most of the turn and presses the skirt against the cylinder. No number here has it.
 
 ## What does not work yet
 
@@ -45,8 +52,9 @@ Finest mesh (2 mm). In brackets: the meshes of 4, 3 and 2 mm. Stress is the high
 | Gas pressure on the crown and the top land | 150 bar | [1], page 5 |
 | Force of the pin | 87.1 kN | 150 bar times the area of the bore |
 | How the pin pushes | like a round pin, on the upper half of both bores | **assumption** |
-| Side force, ring forces | none | [1] leaves them out too |
-| Inertia | none | **assumption** |
+| Side force from the rod | none | **open**, see above. [1] leaves it out too |
+| Inertia | none | **open**, see above |
+| Ring forces | none | [1] leaves them out too |
 | Crown | 700 W/(m² K), gas at 741 °C | [1], table 10, zones 1 to 3. That it holds for a flat crown: **assumption** |
 | Top land | 500 W/(m² K), 225 °C | [1], table 10, zone 4 |
 | Wall where the rings would sit | 400 W/(m² K), 180 °C | [1] has 400 to 500 W/(m² K) and 160 to 200 °C in ring grooves that ours does not have: **assumption** |
@@ -67,7 +75,7 @@ Finest mesh (2 mm). In brackets: the meshes of 4, 3 and 2 mm. Stress is the high
 1. Heat in `caldera run`: neither the optimizer nor the verifier knows it. The coupled gradient is Dexter's to derive.
 2. Properties that change with temperature. The yield stress falls from 211 to 90 MPa between 20 and 250 °C, the tool has one number for all of it.
 3. Contact: the pin in its bore, the rings in their grooves, the skirt in the cylinder. The heat makes the crown 0.43 mm wider, so the real shape has to be smaller when it is cold. By how much, the tool cannot say.
-4. Inertia, the side force from the connecting rod, and the other moments of the cycle.
+4. Inertia and the side force from the connecting rod (both open, see the top), and the other moments of the cycle.
 5. Fatigue, from every ignition and from every start and stop. It decides about real pistons. To be derived by hand first.
 6. Creep and ageing: aluminium loses strength over hours at these temperatures.
 7. A rule for heat on the surfaces that the design itself makes. The study script gives them all to the oil.
