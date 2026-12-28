@@ -19,9 +19,9 @@ How each part got there, the comparison with the phase scripts and the findings 
 - **The GE contest bracket when its loads tilt by 5°** ([BREAK_REPORT.md](BREAK_REPORT.md)). How far each bracket may tilt is being calculated again.
 - **GE's winner** has 12 sharp corners without a bound, so its 1,229 MPa is the highest computed stress and not an upper bound.
 - **The published `phase8-ge-benchmark/ge_bracket_254g.stl`** has a pinhole and two sharp dents. No peak stress can be stated for that file (finding 1).
-- **Two fast tests with the third verifier.** The small plate of `test_a_problem_file_becomes_a_part_that_meets_its_limits` meets its limits but weighs 8.25 g on this computer and 8.68 g on GitHub's Linux one, and the test allows 7.78 g (finding 48). And
-  `test_a_ball_around_a_hot_smooth_place_does_not_hide_a_corner` fails on Linux: it demands that a sharp corner rises by its readings alone, and there only the fold in the surface shows it. No limit was changed. On the other branches all fast tests pass, on Linux since the
-  settings of finding 47.
+- **Two fast tests with the third verifier.** The small plate of `test_a_problem_file_becomes_a_part_that_meets_its_limits` meets its limits but is often too heavy: 8.25 g on this computer, and the test allows 7.78 g. On GitHub the same code failed in 3 of 5 runs, on Windows (8.25 g) and on Linux (8.68 g),
+  although the settings of finding 47 were on. `test_a_ball_around_a_hot_smooth_place_does_not_hide_a_corner` fails on Linux: it demands that a sharp corner rises by its readings alone, and there only the fold in the surface shows it. No limit was changed. On the four branches with the first verifier
+  all fast tests pass. `verifier-2` got the settings only on 28 December. Without them the plate failed there on Linux (8.32 g).
 
 ## Final numbers
 
