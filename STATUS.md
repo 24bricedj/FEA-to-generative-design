@@ -3,14 +3,14 @@
 Branch `side-loads`, 27 December 2026. Every number here is calculated, not tested: nothing has been printed or loaded yet.
 The last two reports, one page each: [NIGHT_REPORT_2.md](NIGHT_REPORT_2.md) and [DAY_REPORT.md](DAY_REPORT.md).
 
-How each part got there, the comparison with the phase scripts and the findings 1 to 50 (code and documents name them by number) are in
+How each part got there, the comparison with the phase scripts and the findings 1 to 51 (code and documents name them by number) are in
 [docs/HISTORY.md](docs/HISTORY.md).
 
 ## What does not pass
 
 - **The first two verifiers called some sharp corners settled** that have no end to their stress (finding 49). The third one, on the branch `verifier-3`, repairs that. It judges every part again in the running queue, so a "passes" below is not the last word.
-- **Both new GE brackets for side loads.** The first verifier passed them under ten load cases and not under four of these ten, so it was wrong (finding 43). The second one says that both miss under their ten: one place on each still rises on the fourth mesh, so it
-  has no upper bound (limit 706 MPa). `ge_tilt5`: 545, 548, 554, 559 MPa at (−82, −23, 38). `ge_side5`: 640, 643, 646, 650 MPa at (−82, −52, 25). At fixed points there both settle, at 529 and 656 MPa (flaw 6). The third verifier looks harder at such places.
+- **The GE bracket for a side force, `ge_side5`.** The first verifier passed both new brackets under ten load cases and not under four of these ten, so it was wrong (finding 43). The second one said that both miss under their ten, because one place on each still rose on the fourth mesh.
+  The third one has a fifth mesh there and passes `ge_tilt5`: at most 679 of 706 MPa, and 545, 548, 554, 559, 561 MPa at the place in question. `ge_side5` comes last in the queue. It read 640, 643, 646, 650 MPa at (−82, −52, 25), and with 700 of 706 MPa elsewhere it is marginal at best.
 - **The suspension upright.** At one sharp inside corner, (9, −21, −45), the stress in cornering keeps rising with every finer mesh: 67, 73, 79, 99 MPa.
   So no upper bound can be given, although the highest computed stress is 111 of 120 MPa. It is not repaired: your own design will replace it.
 - **The GE contest bracket, held at the hole walls only** like GE's winner: 626.3 of 600 MPa near the bolts, 4% too much.
@@ -79,8 +79,8 @@ estimate that counts the finest meshes, and `computed` in `summary.json` as the 
   heat: you work out the inertia and the side force of the rod by hand.
 - **Always.** You merge, nobody else, and nothing is pushed to `main`.
 
-**Open for you, from the night of 27 December** (NIGHT_REPORT_2.md): the rules of the third verifier beyond the two you approved, a cure for the plate that weighs 5.9 to 8.3 g, folds of less than 15° and the 60% rule, and parts from elsewhere whose sharp folds are
-rounded before the check.
+**Open for you, from the night of 27 December** (NIGHT_REPORT_2.md): the rules of the third verifier beyond the two you approved, a cure for the plate that weighs 5.9 to 8.3 g, folds of less than 15° and the 60% rule, parts from elsewhere whose sharp folds are
+rounded before the check, and the test that fails on Linux.
 
 **Open for you:** the old `ge_bracket_254g.stl` is still public. Replace it, remove it, or leave it with its warning? I would leave it: it is part of the record
 of Phase 10, and the README says what is wrong with it.
