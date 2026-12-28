@@ -595,3 +595,18 @@ between 0.5 and 1. 0.71 is `2^-0.5`, the rate p = 0.5, and 0.87 is `2^-0.2`. Wha
 
 **4.** The wall and the axis enclose 59 degrees, so it rises by 31 degrees around the point. A chord of length h in a circle of radius R rises by `asin(h/(2R))` against the tangent. That is 18 degrees at `R = h/(2 sin 18) = 1.6 h`. But every neighbour has to lie that high, so
 the nearest one decides, at about 0.7 h, and that gives `R = 1.1 h`. A cavity with a radius of one element is not resolved by the mesh anyway. A round groove never counts as a pit, because along the groove its surface does not rise at all.
+
+## 28. When two computers agree
+
+**1.** The borders lie in the middle between two rounded values, one on every length g. The two values are rounded to different sides if a border lies between them. That is so for the share `d/g` of all places.
+
+**2.** Every value in every step is a case of its own, so `N = n m d/g`. The plate: `2880 * 160 * 9.2e-8 = 0.042`, and the chance of none is `e^-0.042 = 96%`. The engine mount: `100338 * 300 * 9.2e-8 = 2.8`, and the chance of none is 6%. So on a large part rounding alone does not make two computers agree. One
+value that went to the other side is 0.001 off, far more than a last digit, and from there on the optimizer makes it larger again. (That d is the same on a larger part is an assumption. It was measured on the plate only.)
+
+**3.** Late steps change a density by less than 0.05. With g = 0.1 each of them would be rounded back to where it came from, and the design would stand still long before it is finished. The mass: every element of volume v is off by a random amount with the standard deviation `v g/sqrt(12)`. For n of them that adds up to
+`v g sqrt(n/12)`, against a volume of `f n v` for the whole part, with f its share of the space. The ratio is `g/(f sqrt(12 n))`, for the plate with g = 0.001 and f = 0.5 about 1e-5. So the mass does not notice the grid of 0.001.
+
+**4.** A load that is 0.1% larger moves the densities by about as much as the grid is wide, or more. Then `d/g` is about 1, and nearly every value may be rounded to another side. Rounding only takes away what is much smaller than the grid. The same holds for the stress that the verifier reads on another mesh.
+
+**5.** The curve jumps at the limit: just below it nothing happens, just above it the part gets a radius that is half as large again, on the plate 0.2 to 2 g more. Beside a jump the smallest disturbance decides on which side a run ends, and no rounding helps. The extra mass would have to start at zero and grow with the
+miss. Then a small disturbance costs little.

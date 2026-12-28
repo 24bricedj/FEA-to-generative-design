@@ -498,3 +498,20 @@ wall every reading was up to 1% too low, however fine the ball was.
 **Hint.** For 1: write down three readings and subtract. For 3: start at p = 0.7 and try. For 4: a chord of a circle.
 
 **Where.** `caldera/verify.py`: `judge`, `sharp`, `turns`, `FOLDED`. Tests: `tests/test_rising.py`, the first part.
+
+## 28. When two computers agree
+
+**What it does.** Two computers add the same numbers in another order, so their designs differ in the last digits, and the optimizer makes such a difference larger with every step. So the design is rounded to 0.001 before each step. After that both computers have the same numbers again, unless a value lies right
+between two rounded ones.
+
+**Derive.**
+1. Two computers have the values x and x + d, and d is much smaller than the grid g. Every place of x between two rounded values is equally likely. What is the chance that the two are rounded to different values?
+2. A design has n elements, a run has m steps, and after one step the two computers are d apart on average. How many values do you expect to be rounded to different sides in a run? What is the chance that there is none? The plate has n = 2,880, m = 160, d = 9.2e-11 and g = 0.001. And the engine mount, with
+   n = 100,338, m = 300 and the same d?
+3. What speaks against a much coarser grid, g = 0.1? And how much can the mass change if every element is rounded by a random amount between -g/2 and g/2?
+4. Rounding does not help against a load that is 0.1% larger. Why not?
+5. As soon as a limit is missed, by however little, a repair makes the radius at least 1.5 times as large. Draw the mass of the finished part over the stress of the first one. What would this curve have to look like so that a small disturbance stays small?
+
+**Hint.** For 1: draw the grid and the borders between two rounded values. For 2: if N rare cases are expected, the chance of none is about e^-N. For 3: a number that lies anywhere on a length g with the same chance has the variance g^2/12.
+
+**Where.** `caldera/optimize.py`: `even`. Test: `test_another_last_digit_gives_the_same_design` in `tests/test_optimize.py`. What came of it: `break-testing/PLATE_CURE.md`.

@@ -28,6 +28,8 @@ from .responses import Responses
 FEASIBLE = 0.02         # a constraint within 2% of its limit counts as met (Phase 10's rule)
 GRAY = 0.35             # more half-dense material than this deserves a warning
 MEMORY = "x1", "x2", "L", "U", "lam", "raa"                # what MMA carries from one step to the next
+DECIMALS, DIGITS = 3, 4                                    # the design is rounded to so many decimals before every step, and lam and raa to so many digits
+METHOD = 2                                                 # goes up when the same problem gets another design: a checkpoint or a round of an older method is not used
 
 
 @dataclass
@@ -53,7 +55,7 @@ def fingerprint(model):
     """A short code for the problem being solved, so that an old checkpoint is never mixed
     up with a new problem. Iteration limits and tolerances may change between runs."""
     p, s = model.problem, model.problem.settings
-    text = repr((p.objective, p.constraints, p.material, s.penalty, s.relaxation, s.p_norm, s.beta_max, filter_radius(model)))
+    text = repr((METHOD, p.objective, p.constraints, p.material, s.penalty, s.relaxation, s.p_norm, s.beta_max, filter_radius(model)))
     h = hashlib.sha256(text.encode())
     for a in (model.nodes, model.tets, model.F, model.fixed, model.means, model.keep, model.weight, model.measured, model.kappa):
         h.update(b"" if a is None else np.ascontiguousarray(a).tobytes())
@@ -69,6 +71,19 @@ def start_design(model):
         kept = model.V[model.keep].sum()
         r_max = (budget - kept)/(total - kept)
     return np.where(model.keep, 1.0, np.clip(r_max, 0.05, 1.0))
+
+
+def even(rho, mma):
+    """Take away what two computers do not agree on: the design rounded to 0.001, and with it the numbers that MMA carries on to 4 digits.
+
+    Another processor, or another number of threads, adds the same numbers in another order, so every solution differs in its last digits. The
+    optimizer amplified that. A small plate weighed 5.9 g on one computer and 8.3 g on another: at step 38 the last digit decided whether an
+    element that hardly moved went up or down, and from there on they were two designs. Now a difference only survives where
+    a value lies right between two rounded ones (break-testing/TWO_RUNS.md; LEARNING.md has how often that happens)."""
+    for k in "lam", "raa":
+        if getattr(mma, k, None) is not None:
+            setattr(mma, k, np.array([float(f"{v:.{DIGITS}g}") for v in np.atleast_1d(getattr(mma, k))]))
+    return np.round(rho, DECIMALS)
 
 
 def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, log=print):
@@ -113,6 +128,7 @@ def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, lo
 
     e, converged, reason = None, False, ""
     while len(history) < s.max_iterations:
+        rho = even(rho, mma)
         e = responses.evaluate(rho)
         # MMA works best when slopes are of order 1; here they are about 1 / (number of
         # elements). Dividing a function and its slopes by one number changes nothing else.
@@ -153,6 +169,7 @@ def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, lo
     if checkpoint:
         _save(checkpoint, key, rho, history, in_stage, chain, responses, mma)
     responses.freeze = True
+    rho = even(rho, mma)
     final = responses.evaluate(rho)                        # the design that is handed over, not the one before it
     if not converged:
         over = [f"{n} is {100*v:.1f}% over its limit" for n, v in zip(final.names, final.f) if v > FEASIBLE]
