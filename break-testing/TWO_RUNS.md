@@ -40,6 +40,8 @@ everywhere in the same way, and a small change of the problem can still change t
 
 **C. Fix the arithmetic.** Always 4 threads for PARDISO, `MKL_CBWR=AVX2`, `OPENBLAS_CORETYPE=Haswell`. *Cost:* nothing changes in the method, but it is slower on large computers, it needs a processor with AVX2, the last setting crashed other tests on Linux, and it hides the
 weakness instead of curing it. The settings of PARDISO that are meant for this (iparm 2 and 34) changed no bit at this size.
+**On GitHub it is not enough.** The tests there run with these two settings and 2 threads. With the third verifier the same code still failed in 3 of 5 runs, with 8.25 g on Windows and 8.68 g on Linux, and passed in the other two. The logs do not name the processor, and I have not looked for what
+still differs.
 
 With A or B every design comes out differently. Finished parts stay valid, because each is checked on its own. But `caldera run` would give another part than the one in the tables until the examples are designed again.
 

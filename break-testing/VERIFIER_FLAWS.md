@@ -2,7 +2,7 @@
 
 Found on 24 December 2026 while `caldera/verify.py` was frozen. **Flaws 1, 2 and 3 were fixed on 25 December**, each with tests that failed before the fix
 (`tests/test_verify.py`, `tests/test_pipeline.py`, `tests/test_report.py`). Flaw 4 is as it was. Below each flaw: what it was, then what was changed.
-**Flaw 5 was found on 27 December and is fixed on the branch `verifier-2`, flaws 6 to 14 are fixed on the branch `verifier-3`.** Flaws 8 and 9 came out when the rules for the third verifier were tested on shapes with a known answer, flaws 10 to 14 when a second reader tried to break it. **Open are flaws 15 to 19.** The last four come from a second attack on the frozen file. Among them are sharp corners that are called settled, and for that case Dexter's rule is to stop and report. So none of them is repaired.
+**Flaw 5 was found on 27 December and is fixed on the branch `verifier-2`, flaws 6 to 14 are fixed on the branch `verifier-3`.** Flaws 8 and 9 came out when the rules for the third verifier were tested on shapes with a known answer, flaws 10 to 14 when a second reader tried to break it. **Open are flaws 15 to 20.** Flaws 16 to 19 come from a second attack on the frozen file. Among them are sharp corners that are called settled, and for that case Dexter's rule is to stop and report. So none of them is repaired.
 
 **The third frozen verifier, 27 December: commit `3209b09`, fingerprint `c64a0c045416`.** Its numbers go to `results/verifier-3/`, and `old_and_new.py` puts them beside those of the second one. All numbers here are calculated, not tested.
 On shapes whose exact stress is known (`known_shapes.py`, 53 shapes on two random meshes each). GitHub's Linux computers made other meshes of the same shapes, two of each sharp one and one of each smooth one:
@@ -59,10 +59,11 @@ Added after the review of the first candidate (`912972785073`, never used for a 
 All of this looks harder at a place. Nothing lowers the bar. The price: a part with a sharp inside corner above 60% now always misses, also if it is only pulled along the corner. A round inside corner with a radius below about one element counts as sharp, as before. More places need a
 fourth or fifth mesh, and the bounds are a little higher.
 
-**Two fast tests fail with the frozen file.** GitHub's Windows computer passes all 543. No limit was changed.
+**Two fast tests fail with the frozen file.** No limit was changed.
 
-- The small plate of `tests/test_end_to_end.py` meets its limit, but weighs 8.25 g on my computer and 8.68 g on GitHub's Linux one. The test allows 7.78 g. The wider bounds changed the repairs between the rounds, and those jump: with 3 threads and not 2 the same plate weighs 6.42 g
-  here, and with the cure that `TWO_RUNS.md` proposes 6.27 g.
+- The small plate of `tests/test_end_to_end.py` meets its limit but is often too heavy. The test allows 7.78 g, and on my computer it weighs 8.25 g. On GitHub the same code failed in 3 of 5 runs: with 8.25 g in two of three on Windows, with 8.68 g in one of two on Linux. All of them
+  had the settings that should give every computer the same arithmetic. With the first verifier and these settings the plate passed 12 of 12 times. The wider bounds changed the repairs between the rounds, and those jump: with 3 threads and not 2 the same plate weighs 6.42 g here, and with
+  the cure that `TWO_RUNS.md` proposes 6.27 g.
 - `test_a_ball_around_a_hot_smooth_place_does_not_hide_a_corner` fails on Linux only. It demands that the readings of a sharp corner rise by themselves, on one mesh. On Linux's mesh they read 40, 69, 91 MPa, and these steps look as if they get smaller. The verifier says "rises" because of the
   fold, on this mesh and on the seven others that I tried (first point of flaw 15).
 
@@ -249,8 +250,10 @@ The exact stress is infinite in all three. The reviewer found them, I repeated t
 *Why:* by its readings alone a sharp corner often looks settled (flaw 15), so the verifier looks for folds in the surface. That search has borders, and right beside each of them something slips through. A shaft turns around its own axis, so its faces do not count as flat. In a sheet of one element the
 fold is a single mesh edge, and the search wants it to go on. The point of a pit counts from a rise of 18° on, and this one rises by 17°.
 
-*Do our own parts have such corners?* In the STEP drawings of the engine mount, the upright, the bell crank and the piston no inside edge between two faces folds by 8 to 35°. A separate search that finds the fold of the shaft on three meshes finds no such line in nine finished parts, only single
-mesh edges of 15 to 16°, and on the upright pieces of up to 4 edges below 19°. It does not see the other two kinds, so this is no proof. (Scripts of both attacks and of this search: `results/verifier-3/review/`, on my computer only.)
+*Do our own parts have such corners?* In the STEP drawings of the engine mount, the upright, the bell crank and the piston no inside edge between two faces folds by 8 to 35°, and no face is a cone. A separate search that finds the fold of the shaft on three meshes finds no such line in nine finished
+parts, only single mesh edges of 15 to 16° (one of them on the engine mount with the overhang limit, where the whole part reads 251 of 300 MPa) and on the upright pieces of up to 4 edges below 19°. This search does not see the other two kinds. A sheet of one element does not occur, because the
+thinnest walls of these parts are 2.4 to 4.6 mesh edges thick. A flat dent in an optimized surface would slip through, so this is no proof. `check` does warn of sharp corners in a drawing, but it looks at the triangles too, and only from 35° on. (Scripts of both attacks and of this search:
+`results/verifier-3/review/`, on my computer only.)
 
 *What now?* Each kind can be repaired by itself, as flaws 10 to 14 were. But the second attack found new ones right beside the borders that the first repairs had drawn. The drawing knows its edges and their angles exactly, the facets do not. Taking the folds from the drawing would find the first two
 kinds on every mesh. That is an idea, not tried, and it does not help with STL files from elsewhere.
@@ -271,6 +274,11 @@ the ball and loses none, so the wall pays too little. So a bound can be about 1%
 - A round hole of 1.5 mm with 10 facets. They fold by 36°, and from 35° on a fold counts as sharp.
 
 What held in the second attack: fewer load cases never gave a worse verdict, and thin plates held on both faces, graded meshes and drilled pits of 118 to 140° were judged rightly.
+
+## 20. The log gives stresses near a joint on another scale (open, only in the log)
+
+While it searches, the verifier multiplies a stress near a joint by the limit of the part over the limit of the joint, so that all places can be compared. At GE's bolts that is 706/600. The lines of the log print these numbers as MPa and do not say so: a place with 332 MPa has "391 MPa on the whole
+part" there. The verdicts, the reports and the stored numbers are right. Only the log misleads, and it misled me: two bounds near the bolts in the night report were too high for that reason.
 
 ## Outside the verifier
 
