@@ -6,11 +6,16 @@ Every number here is calculated, not tested. The queue of the third verifier has
 
 1. **Sharp corners were called settled.** You had written: then stop and report. The second verifier does it with five kinds of corner, and two more ways lead it to a wrong "met". My tests found two of the seven before the new code was written. The reviewer found the other five, and they
    broke my first candidate too. I went on, because Task 2 says "repair and freeze again". Now 23 known sharp shapes, on two meshes each, all count as rising. But every "passes" of the first two verifiers is provisional.
-2. **The third verifier has no number for a finished part yet.** The first job, `ge_tilt5`, is running.
-3. **One fast test fails with it.** The small plate meets its limit but weighs 8.25 g on this computer, and the test allows 7.78 g. I did not raise the limit. It is the lottery of Task 4: with 3 threads instead of 2 the same plate weighs 6.42 g. GitHub's runs with this verifier are not finished yet.
-4. **Task 4 has no full cure.** One proposal gives the same part everywhere, but not a better one. The other gives lighter parts and fails in one of four runs.
-5. **Two mistakes of mine.** The three lines for Linux crashed other tests on 3 of 4 branches when I set them for all tests. Now only the test that needs them has them, and all four branches pass. And my tests ran beside the old queue and took its memory, so `tilt_ge_bracket` stopped after 46 minutes.
-6. **More than 80 turns.** If every step with a tool counts, it was about 150. I counted one complete answer as one turn, without asking you.
+2. **The surface gives a sharp corner away, not the readings.** Of 301 readings right at a true sharp corner, 120 look settled by themselves. The verdict was right in all 46 runs because the verifier sees the fold in the surface. So where it does not see a fold, a sharp corner can still
+   pass: below 15°, or rounded before the check (decisions 3 and 4).
+3. **The third verifier has no number for a finished part yet.** The first job, `ge_tilt5`, is running.
+4. **Two fast tests fail with it.** GitHub's Windows computer passes all 543, but:
+   - The small plate meets its limit and is too heavy: 8.25 g on this computer, 8.68 g on GitHub's Linux one, and the test allows 7.78 g. It is the lottery of Task 4: with 3 threads instead of 2 the same plate weighs 6.42 g here.
+   - One of my tests demands that a sharp corner rises by its readings alone, on one mesh. On the mesh that Linux makes it does not, and here it fails on 2 of 4 meshes. The verifier says "rises" on all four because of the fold. A run of all known sharp shapes on Linux is not finished yet.
+   I changed neither the tests nor their limits.
+5. **Task 4 has no full cure.** One proposal gives the same part everywhere, but not a better one. The other gives lighter parts and fails in one of four runs.
+6. **Two mistakes of mine.** The three lines for Linux crashed other tests on 3 of 4 branches when I set them for all tests. Now only the test that needs them has them, and those four branches pass. And my tests ran beside the old queue and took its memory, so `tilt_ge_bracket` stopped after 46 minutes.
+7. **More than 80 turns.** If every step with a tool counts, it was about 160. I counted one complete answer as one turn, without asking you.
 
 ## Verdicts that changed
 
@@ -39,8 +44,10 @@ The two friendlier ones probably come from flaw 5 (the first verifier ended the 
 
 ## Your decisions
 
-1. **The rules beyond the two you approved.** The search goes on at cool sharp folds, and nothing settles at a sharp fold. Slow steps get a wider bound, or none. Every ball pays for how much too stiff the whole part is there. A search that was broken off meets no limit. They all look harder, and none lowers the bar. The price: a part
-   with a sharp inside corner above 60% of its highest stress always misses, and bounds are a little higher. My advice: keep them. A no to one of them means that all numbers are calculated again.
+1. **The rules beyond the two you approved.** The search goes on at cool sharp folds, and nothing settles at a sharp fold. Slow steps get a wider bound, or none. Every ball pays for how much too stiff the whole part is there. A search that was broken off meets no limit. They all look harder, and none lowers
+   the bar. The price: a part with a sharp inside corner above 60% of its highest stress always misses, and bounds are a little higher. My advice: keep them. A no to one of them means that all numbers are calculated again.
+   One border in there is a choice: a place has no bound if its last step is more than 0.87 of the one before. I had 0.71 first, and a smooth place on the small plate counted as rising. With 0.71, 104 of the 301 readings above look settled and not 120, but 30 of 1288 readings at smooth places look
+   rising and not 12. The queue stores every reading, so this can wait until it is done.
 2. **The small plate.** My advice: round the design to 0.001 after every step, and repair only where a limit is missed. That gave 6.26 g with 2 and with 4 threads, and 6.27 g with the third verifier. It costs two small changes and about 15% more steps, and the examples have to be designed again to match
    their tables. One plate is thin evidence, so try the engine mount first.
 3. **What the verifier still does not see:** folds of less than 15°, and sharp corners below 60% of the highest stress. Both are conventions. My advice: leave them and say so in the README.
