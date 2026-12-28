@@ -4,7 +4,7 @@ Found on 24 December 2026 while `caldera/verify.py` was frozen. **Flaws 1, 2 and
 (`tests/test_verify.py`, `tests/test_pipeline.py`, `tests/test_report.py`). Flaw 4 is as it was. Below each flaw: what it was, then what was changed.
 **Flaw 5 was found on 27 December and is fixed on the branch `verifier-2`, flaws 6 to 14 are fixed on the branch `verifier-3`.** Flaws 8 and 9 came out when the rules for the third verifier were tested on shapes with a known answer, flaws 10 to 14 when a second reader tried to break it. What is still open is flaw 15.
 
-**The third frozen verifier, 27 December: commit `COMMIT`, fingerprint `c64a0c045416`.** Its numbers go to `results/verifier-3/`, and `old_and_new.py` puts them beside those of the second one. All numbers here are calculated, not tested.
+**The third frozen verifier, 27 December: commit `3209b09`, fingerprint `c64a0c045416`.** Its numbers go to `results/verifier-3/`, and `old_and_new.py` puts them beside those of the second one. All numbers here are calculated, not tested.
 On shapes whose exact stress is known (`known_shapes.py`, 53 shapes on two random meshes each):
 
 | | Third verifier | Second verifier, on part of the shapes |
