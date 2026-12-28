@@ -27,8 +27,9 @@ MPa, upper bounds. "Rises" is a place without a bound. "Open" is still in the qu
 | `ge_side5`, GE's four load cases | bolts (600) | 547, and 346 rises | 547 | open | **friendlier.** The part has 700 of 706, so it is marginal |
 | `ge_bracket`, tilted by 5° | bolts (600) | 537, and 337 rises | 537 | open | **friendlier,** but the part still misses with 835 of 706 |
 
-`ge_tilt5` passes again because of a repair that you approved: the place that rose now has a fifth mesh from the same ball, 545, 548, 554, 559, 561 MPa, so at most 567. Its own bound went up, from 671 to 679. The other two friendlier verdicts probably come from flaw 5 (the first verifier ended the
-search too early in cooler load cases). I did not look at those two places. All other verdicts are the same: `results/verifier-2/old_and_new.md`.
+`ge_tilt5` passes again because of a repair that you approved: the place that rose now has a fifth mesh from the same ball, 545, 548, 554, 559, 561 MPa, so at most 567. Its own bound went up, from 671 to 679. The other two friendlier verdicts I followed up
+in the stored logs. The first verifier read these places at the edge of a ball around a hot spot of another load case, where the stress still climbs towards a hotter spot (flaws 5 and 6). The second one gives every load case balls of its own and finds at most 436 and 554 MPa there, of 600.
+All other verdicts are the same: `results/verifier-2/old_and_new.md`.
 **Marginal, less than 1% to spare:** `ge_side5` with 700 of 706 MPa, and 705 when its loads tilt by 0.2° (at 0.5° it misses). `engine_mount_overhang` with 1494 of 1500 mm² of overhang.
 
 ## The tasks
