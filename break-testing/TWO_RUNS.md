@@ -43,6 +43,8 @@ weakness instead of curing it. The settings of PARDISO that are meant for this (
 
 With A or B every design comes out differently. Finished parts stay valid, because each is checked on its own. But `caldera run` would give another part than the one in the tables until the examples are designed again.
 
+The runs above use the first verifier. With the third one, frozen afterwards, the lottery is the same: 8.25 g with 2 threads and 6.42 g with 3. With B and repairs only where a limit is missed it is 6.27 g (2 threads).
+
 What did not help: to leave the walls of elements that hardly move where they are (first parts of 5.88 to 6.14 g), and to round to 0.0001 (5.82 and 5.83 g).
 
 **My advice: B, and repairs only where a limit is missed.** Two small changes, the same part everywhere, and 6.26 g here. After that the size of a repair needs a look of its own. One plate is thin evidence: try the engine mount before you decide.
