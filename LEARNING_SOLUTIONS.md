@@ -578,3 +578,20 @@ stress is 100. A ball with its highest value inside has read everything around i
 **4.** (energy in the sliver) / (energy in the wall). Pulled, both have the same energy density, which gives `e/t`. Bent, the energy density at the surface is three times its average over the thickness, because the average of `y^2` is `t^2/12` and at the surface it is
 `t^2/4`. That gives `3e/t`. All this holds if the wall has to carry a given force or moment. In a thick part the material around the hollow is hardly changed by the sliver and keeps the cut where it is, so less is missing. Measured: bent necks of 2 to 3 elements miss 0.4 to
 1.0% (the fraction says 0.6 to 0.75%, and the error of the stiffness is added anyway), grooves in thick blocks 0 to 0.2% (the fraction says 0.2 to 0.3%).
+
+**5.** With given displacements at the cut and no other load, the solution is the one with the least energy among all fields that a mesh can describe. Every finer mesh contains the one before, so it can only find less (the better surface makes no difference to this, as long as it takes
+steel away). The energy is half of force times displacement, and the displacement is given, so the force through the ball goes down by the same share: `F_1/F_k = E_1/E_k`. But the wall has to carry the force of the whole part, not the smaller one. So everything in the ball has to grow by `E_1/E_k`, and
+the stress that it reads is too low by `E_1/E_k - 1`. For a wall in bending read moment and rotation instead of force and displacement. The energy on the finest mesh is still a little too high itself, so the verifier multiplies the share by 1.25. Measured in the arm of a block: 97.7 MPa without it, 100.6 with it, 99.7 exact.
+
+## 27. Where the stress has no end
+
+**1.** The readings are `c h^-a (1, 2^a, 4^a)`, and the steps `c h^-a (2^a - 1)` and `2^a` times that. So each step is larger than the one before, by `2^a`, between 1 and 1.41. At a smooth place the error `e h^q` gives steps with the ratio `2^-q`: 1/2 for q = 1 and 1/4 for q = 2. The border has to lie
+between 0.5 and 1. 0.71 is `2^-0.5`, the rate p = 0.5, and 0.87 is `2^-0.2`. What is missing is `d (r + r^2 + ...) = d r/(1 - r)`. The band is `3.02 d`, so it is too small as soon as `r/(1 - r) > 3.02`, from r = 0.75 on. So between 0.71 and 0.87 the verifier takes
+`1.25 d r/(1 - r)` instead, which is the same formula with the rate that was read. Closer to 1 a small error in r changes the result without limit, and there it gives no bound.
+
+**2.** `2^(3/2) = 2.83`.
+
+**3.** `w = 213 degrees = 3.718`. At p = 0.734: `sin(2.729) = 0.401` and `-0.734 sin(3.718) = 0.400`. So a = 0.266, and at 0.01 mm the stress is `100 * 100^0.266 = 340 MPa`. The verifier had said "at most 215".
+
+**4.** The wall and the axis enclose 59 degrees, so it rises by 31 degrees around the point. A chord of length h in a circle of radius R rises by `asin(h/(2R))` against the tangent. That is 18 degrees at `R = h/(2 sin 18) = 1.6 h`. But every neighbour has to lie that high, so
+the nearest one decides, at about 0.7 h, and that gives `R = 1.1 h`. A cavity with a radius of one element is not resolved by the mesh anyway. A round groove never counts as a pit, because along the groove its surface does not rise at all.

@@ -25,7 +25,7 @@ from unittest import mock
 import numpy as np
 from scipy.optimize import brentq
 
-from caldera.element import add_midpoints, mises
+from caldera.element import add_midpoints, fix_orientation, mises
 from caldera.geometry import fill_surface
 from caldera.mesh import Mesh, boundary_faces
 from caldera.model import build_model
@@ -146,13 +146,46 @@ def _mesh(solid, seed, onto=None):
     return (X if onto is None else onto(X)), T
 
 
+def _flat(points, faces, size, seed):
+    """Tets inside flat faces, each a list of loops of corners (the second one is a hole). gmsh keeps every edge between them. MMG keeps only those that fold by more than 45 degrees: it
+    rounds the others, with a radius of some 3 mm, and the shape has no sharp corner any more."""
+    import gmsh
+    gmsh.initialize(interruptible=False)
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        g, lines = gmsh.model.geo, {}
+        points = [g.addPoint(*map(float, q)) for q in points]
+
+        def line(a, b):
+            if (b, a) in lines:
+                return -lines[b, a]
+            lines[a, b] = lines.get((a, b)) or g.addLine(points[a], points[b])
+            return lines[a, b]
+        sides = [g.addPlaneSurface([g.addCurveLoop([line(a, b) for a, b in zip(q, q[1:] + q[:1])]) for q in loops]) for loops in faces]
+        g.addVolume([g.addSurfaceLoop(sides)])
+        g.synchronize()
+        for name, value in (("Mesh.MeshSizeMax", size), ("Mesh.MeshSizeMin", size), ("Mesh.RandomSeed", seed + 1)):
+            gmsh.option.setNumber(name, value)
+        gmsh.model.mesh.generate(3)
+        gmsh.model.mesh.optimize("Netgen")
+        tags, X, _ = gmsh.model.mesh.getNodes()
+        _, _, q = gmsh.model.mesh.getElements(3)
+    finally:
+        gmsh.finalize()
+    number = np.zeros(int(tags.max()) + 1, int)
+    number[tags.astype(int)] = np.arange(len(tags))
+    used, T = np.unique(number[q[0].astype(int)], return_inverse=True)
+    X, T = X.reshape(-1, 3)[used], T.reshape(-1, 4)
+    return X, fix_orientation(X, T)
+
+
 def _prism(outline, thick):
     import manifold3d as mf
     return mf.CrossSection([np.asarray(outline, float)]).extrude(thick)
 
 
 def fillet(radius, seed=0, half=None, thick=6.0, hole=None):
-    """A block of 2 half x 2 half x thick with a groove along z. Its bottom is at (radius/2, 0) and curved with this radius. `hole`: (depth below it, side) of a square hole."""
+    """A block of 2 half x 2 half x thick with a groove along z. Its bottom is at (radius/2, 0) and curved with this radius. `hole`: (depth below it, width, number of corners) of a hole with straight sides."""
     half = half or max(9.0, radius + 2)
     wall = lambda y: radius/2 - y**2/(2*radius)
     top = min(half, np.sqrt(2*radius*(half + radius/2)))                     # where the groove leaves the block
@@ -167,8 +200,9 @@ def fillet(radius, seed=0, half=None, thick=6.0, hole=None):
         return X
     solid = _prism(outline, thick)
     if hole:
-        x, a = radius/2 + hole[0], hole[1]
-        solid -= _prism([[x, -a/2], [x + a, -a/2], [x + a, a/2], [x, a/2]], thick)
+        depth, a, n = hole
+        q = 2*np.pi*(np.arange(n) + 0.5)/n
+        solid -= _prism((np.c_[np.cos(q), np.sin(q)]*a/2/np.cos(np.pi/n) + [radius/2 + depth + a/2, 0]).tolist(), thick)
     X, T = _mesh(solid, seed, onto)
     return SimpleNamespace(X=X, T=T, half=half, thick=thick, flat=True, stress=lambda a: fillet_stress(radius, a), at=np.array([radius/2, 0, thick/2]),
                            surface=lambda n=4001: np.c_[wall(q := np.linspace(-top, top, n)), q])
@@ -180,15 +214,41 @@ def corner(degrees, seed=0, half=9.0, thick=6.0):
     p = np.array([-h, h*np.tan(b)]) if np.tan(b) <= 1 else np.array([-h/np.tan(b), h])
     side = [[-h, h]] if np.tan(b) <= 1 else []
     outline = [[0, 0], [p[0], -p[1]]] + [[q[0], -q[1]] for q in side] + [[h, -h], [h, h]] + side + [p.tolist()]
-    X, T = _mesh(_prism(outline, thick), seed)
+    if degrees < 225:
+        n = len(outline)
+        ring = list(range(n))
+        X, T = _flat([[*q, z] for z in (0, thick) for q in outline], [[ring[::-1]], [[q + n for q in ring]]] + [[[a, b, b + n, a + n]] for a, b in zip(ring, ring[1:] + ring[:1])], 1.0, seed)
+    else:
+        X, T = _mesh(_prism(outline, thick), seed)
     return SimpleNamespace(X=X, T=T, half=half, thick=thick, flat=True, stress=lambda a: corner_stress(degrees, a), at=np.array([0, 0, thick/2]))
 
 
-def shadow(radius, depth, side, seed=0):
+def shadow(radius, depth, side, seed=0, corners=4):
     """`at`: the middle of the hole."""
-    shape = fillet(radius, seed, hole=(depth, side))
+    shape = fillet(radius, seed, hole=(depth, side, corners))
     shape.at = np.array([radius/2 + depth + side/2, 0, shape.thick/2])
     return shape
+
+
+def edge(degrees, seed=0, half=6.0):
+    """The block with a sharp corner again, with exact loads on all six faces. So it can also be pulled along its edge."""
+    shape = corner(degrees, seed, half=half, thick=2*half)
+    shape.X, shape.flat, shape.thick, shape.at = shape.X - [0, 0, half], False, None, np.zeros(3)
+    return shape
+
+
+def pit(facets=8, degrees=118, depth=2.5, half=6.0, size=1.0, seed=0):
+    """A cube with a conical pit, as a drill leaves it. The stress at its point is infinite. With 8 facets around it no edge there folds by more than 25 degrees."""
+    t, h = np.tan(np.radians(degrees/2)), half
+    rim = [[depth*t*np.cos(q), depth*t*np.sin(q), h] for q in 2*np.pi*(np.arange(facets) + 0.5)/facets]
+    square, low, up, ring = [(-h, -h), (h, -h), (h, h), (-h, h)], [0, 1, 2, 3], [4, 5, 6, 7], list(range(8, 8 + facets))
+    X, T = _flat([[*q, z] for z in (-h, h) for q in square] + rim + [[0, 0, h - depth]],
+                 [[low[::-1]], [up, ring[::-1]]] + [[[a, b, b + 4, a + 4]] for a, b in zip(low, low[1:] + low[:1])] + [[[a, b, 8 + facets]] for a, b in zip(ring, ring[1:] + ring[:1])], size, seed)
+    F = np.unique(boundary_faces(T)[0])
+    r, z = np.hypot(X[F, 0], X[F, 1]), X[F, 2] - (h - depth)
+    on = (r > 1e-9) & (z > 1e-9) & (np.abs(r - z*t) < 0.1*np.maximum(r, 0.1))
+    X[F[on], :2] *= (z[on]*t/r[on])[:, None]                                   # onto the cone
+    return SimpleNamespace(X=X, T=fix_orientation(X, T), half=h, thick=None, flat=False, at=np.array([0, 0, h - depth]))
 
 
 def slot(width, seed=0, half=9.0, thick=6.0):

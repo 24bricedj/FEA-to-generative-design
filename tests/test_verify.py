@@ -33,7 +33,7 @@ def bar(X, T, **changes):
 
 def inside(ball, P):
     """What a stand-in for a ball has to know besides its readings: which nodes it reads, that its highest value lies inside, and that flat faces hide nothing."""
-    ball.facets, ball.seen, ball.edge = np.zeros(len(ball.where)), np.where(np.linalg.norm(ball.part.X - P, axis=1) < 3.5*ball.part.size)[0], np.zeros(ball.where.shape[:2], bool)
+    ball.stiff, ball.seen, ball.edge = np.zeros(len(ball.where)), np.where(np.linalg.norm(ball.part.X - P, axis=1) < 3.5*ball.part.size)[0], np.zeros(ball.where.shape[:2], bool)
 
 
 def test_judge_is_the_original_rule():
@@ -133,7 +133,7 @@ def test_two_meshes_only_serve_to_rule_a_place_out():
     j = judge([100, 110])
     assert np.isclose(j["upper"], 1.2*110 + 1.25*10/(2**0.5 - 1)) and not j["growing"]
     assert judge([100, 110, 125])["growing"] and not judge([100, 110, 112])["growing"]
-    assert not judge([481, 495, 501, 511])["growing"]                    # irregular, but not speeding up
+    assert judge([481, 495, 501, 511])["growing"] and not judge([481, 495, 501, 511, 515])["growing"]       # irregular: it takes a fifth mesh to show that it settles
 
 
 def test_a_thin_wall_in_bending():
@@ -333,7 +333,7 @@ def test_load_cases_with_their_peaks_side_by_side_share_one_ball(monkeypatch):
             self.peaks.append(self.peaks[-1] + 1)
     monkeypatch.setattr("caldera.verify.Ball", Counted)
     monkeypatch.setattr("caldera.verify._sharp_inside_corner", lambda part, x: False)
-    place = lambda top, x: dict(judge([top - 9, top - 4, top]), levels=[top - 9.0, top - 4.0, top], x=x, h=0.5, facets=0.0)
+    place = lambda top, x: dict(judge([top - 9, top - 4, top]), levels=[top - 9.0, top - 4.0, top], x=x, h=0.5, stiff=0.0)
     found = {(0, 0): place(90.0, [1.4, 0, 0]), (1, 0): place(100.0, [0, 0, 0]), (2, 0): place(80.0, [6.0, 0, 0])}
     look_closer(SimpleNamespace(size=2.0), found, lambda key, v: len(v["levels"]) < 4)
     assert made == [(2.5, [0, 0, 0]), (2.5, [6.0, 0, 0])]                      # 1.4 mm are 0.7 elements, 6 mm are three

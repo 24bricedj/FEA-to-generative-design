@@ -17,10 +17,10 @@ from conftest import box_mesh
 from test_verify import BAR, inside
 
 from caldera.element import mises
-from caldera.mesh import Mesh
+from caldera.mesh import Mesh, boundary_faces
 from caldera.model import build_model
 from caldera.problem import load_problem
-from caldera.verify import FOLD, SURFACE, Ball, WholePart, judge, look_closer, unsettled, verify
+from caldera.verify import FOLD, SURFACE, Ball, WholePart, judge, look_closer, sharp, unsettled, verdict, verify
 
 UNIT = {"load": 1.0}
 
@@ -62,7 +62,86 @@ def test_the_exact_solutions_are_exact():
 SLOW = pytest.mark.slow                                                      # minutes each. break-testing/known_shapes.py has many more meshes of each
 
 
-@pytest.mark.parametrize("degrees, load", [pytest.param(225, [1.0, 0], marks=SLOW, id="obtuse corner"), pytest.param(270, [0.4, 1.0], id="corner of an L, sheared"), pytest.param(356, [1.0, 0], id="slit")])
+def test_steps_that_do_not_get_smaller_have_no_bound():
+    """At the point of a pit the last step was not the largest, by 0.2 MPa, and that was enough for "at most 255"."""
+    for levels in ([105.6, 126.6, 152.0, 177.2], [80.0, 100.0, 104.0, 107.9], [96.0, 98.0, 99.8]):
+        assert judge(levels)["growing"], levels
+    for levels in ([92.0, 98.0, 100.0, 100.6], [100.0, 99.0, 99.8, 100.1], [96.0, 98.0, 99.2]):
+        assert not judge(levels)["growing"], levels
+
+
+def test_a_place_that_settles_slowly_gets_a_wider_bound():
+    """Readings that go to 100 MPa, with steps that get smaller by the same factor every time. The band takes for granted that this factor is at most 0.71. With 0.85 it ended at 97.7 MPa."""
+    smooth, stress = SimpleNamespace(folds=None), lambda factor: [100 - 8*factor**k for k in range(4)]
+    for factor in (0.5, 0.6, 0.7, 0.75, 0.8, 0.85):
+        v = verdict(smooth, stress(factor), [0.0, 0, 0], 0.1, 0.0)
+        assert not v["growing"] and v["upper"] >= 100, (factor, v["upper"])
+        assert factor > 0.71 or v["upper"] == judge(stress(factor))["upper"]                                 # nothing changes where the band was right
+    assert judge(stress(0.85))["upper"] < 98
+    for factor in (0.9, 0.99, 1.1, 1.4):                                                                     # that slow, or faster and faster: no bound
+        assert verdict(smooth, np.cumsum([92, 1, factor, factor**2, factor**3]).tolist(), [0.0, 0, 0], 0.1, 0.0)["growing"], factor
+
+
+def test_at_a_sharp_fold_nothing_settles():
+    """The readings of a corner that is pulled along its edge, and only a little across it: the exact stress is infinite, and four meshes looked settled."""
+    part = whole(shape := known.corner(270), scaled(shape.stress([1.0, 0]), at=[1, 0, 0]))
+    for levels in ([97.5, 96.8, 99.6, 99.9], [100.0, 100.0, 100.0, 100.0]):
+        assert verdict(part, levels, [0.0, 0, 3.0], 0.1, 0.0, fold=True)["growing"] and not verdict(part, levels, [0.0, 0, 3.0], 0.1, 0.0)["growing"]
+
+
+@pytest.mark.parametrize("shape, degrees", [pytest.param(("corner", 213), 33, id="taper without a fillet"), pytest.param(("corner", 200), 20, marks=SLOW, id="flat taper"), pytest.param(("corner", 270), 90, id="corner of an L"),
+                                            pytest.param(("pit", 8), 62, id="point of a pit"), pytest.param(("pit", 10, 140, 1.5), 40, marks=SLOW, id="point of a flat pit")])
+def test_where_the_exact_stress_has_no_end_is_seen_in_the_surface(shape, degrees):
+    """A fold counts if it is sharp, or if all of it happens at one edge between flat faces. The point of a pit counts too: the surface rises steeply around it in every direction, and no edge there has to fold much."""
+    shape = getattr(known, shape[0])(*shape[1:])
+    at, turn = sharp(shape.X, boundary_faces(shape.T)[0])
+    here = np.hypot(at[:, 0] - shape.at[0], at[:, 1] - shape.at[1]) < 1e-3
+    assert here.any() and here.all() and np.allclose(turn[here], degrees, atol=0.15*degrees)
+
+
+@pytest.mark.parametrize("shape", [("fillet", 2.0), ("cavity", 2.0), pytest.param(("neck", 0.6, 2.0), marks=SLOW), pytest.param(("neck", 2.0, 2.0), marks=SLOW), pytest.param(("fillet", 3.0), marks=SLOW), pytest.param(("fillet", 18.0), marks=SLOW)])
+def test_a_round_hollow_has_no_sharp_fold(shape):
+    """With elements of 1 mm. It folds a little at every edge, and that is only the mesh."""
+    shape = getattr(known, shape[0])(*shape[1:])
+    assert len(sharp(shape.X, boundary_faces(shape.T)[0])[0]) == 0
+
+
+@SLOW
+def test_a_corner_that_is_pulled_along_its_edge_rises():
+    shape = known.edge(270)
+    across = scaled(shape.stress([1.0, 0]), to=2.0, at=[1.0, 0, 0])
+    v = known.judged(shape, {"load": lambda X: across(X) + np.array([0, 0, 100.0, 0, 0, 0])}, limit=105.0)
+    assert not v.bounded and rising_at(v, shape)
+
+
+@SLOW
+def test_the_point_of_a_pit_rises():
+    """It is sharp without being a fold: none of the 8 facets around it meets the next one at more than 25 degrees."""
+    shape = known.pit()
+    v = known.judged(shape, {"load": lambda X: np.tile([50.0, 50, 0, 0, 0, 0], (len(X), 1))}, limit=300.0)
+    assert not v.bounded and any(np.linalg.norm(c.x - shape.at) < 0.75 for c in unsettled(v.checks))
+
+
+def test_the_search_goes_on_at_folds_that_look_cold(monkeypatch):
+    """A hole with 8 sharp corners, 5 mm behind a groove and outside of every ball there. Its corners read 43 MPa on the whole part, and the search only asked for places that can beat the 100 MPa of the groove.
+    Finer meshes read 41, 54, 66, 82 MPa, without an end. Stand-ins for the balls: here only the places count that they are asked for."""
+    shape = known.shadow(1.0, 5.3, 1.85, corners=8)
+    double, made = staged(lambda P: ([100.0, 100.1, 100.1, 100.1, 100.1], None))
+    m, loads = known.part(shape, {"load": scaled(shape.stress([1.0]), at=[0.5, 0, 0])}, limit=110.0)
+    monkeypatch.setattr("caldera.verify.supports_and_loads", loads)
+    monkeypatch.setattr("caldera.verify.Ball", double)
+    verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, log=lambda *a: None)
+    assert any(np.hypot(p[0] - shape.at[0], p[1]) < 1.5 for _, p, _ in made)
+
+
+@SLOW
+def test_a_corner_far_behind_a_hotter_groove_rises():
+    shape = known.shadow(1.0, 5.3, 1.85, corners=8)
+    v = known.judged(shape, {"load": scaled(shape.stress([1.0]), at=[0.5, 0, 0])}, limit=110.0)
+    assert not v.bounded and rising_at(v, shape, 1.5)
+
+
+@pytest.mark.parametrize("degrees, load", [pytest.param(213, [1.0, 0], marks=SLOW, id="taper without a fillet"), pytest.param(225, [1.0, 0], marks=SLOW, id="obtuse corner"), pytest.param(270, [0.4, 1.0], id="corner of an L, sheared"), pytest.param(356, [1.0, 0], id="slit")])
 def test_a_true_sharp_corner_rises(degrees, load):
     shape = known.corner(degrees, half=6.0, thick=4.0)
     v = known.judged(shape, {"load": scaled(shape.stress(load), at=[1, 0, 0])}, limit=5000)
@@ -154,13 +233,35 @@ def test_a_thin_neck_is_not_read_too_low(thick, radius):
     assert all(s <= c.upper for c, s in zip(v.checks, there))
 
 
-def test_flat_faces_hide_nothing_on_a_flat_surface():
+def test_a_ball_measures_how_much_too_stiff_the_whole_part_is():
+    """The energy on its first mesh is that of the whole part. On finer ones it is lower, and the share that is lost is missing in the stress of a wall that carries a given load."""
     m = build_model(load_problem(copy.deepcopy(BAR)), Mesh(*box_mesh((3, 3, 8), (10, 10, 40))))
     part = WholePart(m.problem, m.nodes, m.tets, m.regions, m.exclude)
-    assert Ball(part, part.X[part.stress[:, 0].argmax()], 4.5).facets == 0
+    assert np.allclose(part.energy.sum(axis=0), list(part.compliance.values()), rtol=1e-5)
+    ball = Ball(part, np.array([5.0, 5.0, 20.0]), 4.5)
+    assert ball.stiff[0] == 0
+    ball.refine()
+    assert ball.stiff[0] < 0.002                                             # a plain bar, all surfaces are flat. The little that is left comes from its clamped end
     neck = known.neck(3.0, 6.0)
     part = whole(neck, scaled(neck.stress([0, 1.0]), at=[0, 1.5, 0]))
-    assert 0.004 < Ball(part, np.array([0, 1.5, 3.0]), 4.5).facets[0] - SURFACE < 0.008                   # 0.4 and 0.6% were missing on two meshes
+    ball = Ball(part, np.array([0, 1.5, 3.0]), 4.5)
+    ball.refine()
+    ball.refine()
+    assert 0.004 < ball.stiff[0] - SURFACE < 0.015                           # 0.4 and 0.6% were missing on two meshes
+
+
+@pytest.mark.parametrize("thick, radius", [(0.6, 2.0), (1.0, 3.0), (2.0, 6.0)])
+def test_the_bound_of_a_thin_wall_needs_no_help_from_the_rest_of_the_part(thick, radius):
+    """The error of the whole part's stiffness is an average over the whole part. As the arm of a heavy block, such a bent neck got nothing from it: "at most 96.1 MPa" where the exact stress is 100.
+    So the ball alone has to pay for what is missing."""
+    neck = known.neck(thick, radius)
+    field = neck.stress([0, 1.0])
+    part = whole(neck, scaled(field, exact=known.highest(neck, field)))
+    ball = Ball(part, np.array([0, thick/2, 3.0]), 4.5)
+    ball.refine()
+    ball.refine()
+    v = ball.verdicts()[0, 0]
+    assert v["finest"] < 100 <= v["upper"] < 125, (v["levels"], v["upper"], v["stiff"])
 
 
 def test_a_ball_knows_that_its_highest_value_lies_at_its_edge():
@@ -200,11 +301,11 @@ def staged(answers):
 CALM, CLIMBS, HOTTER = [300.0, 301.0, 301.2, 301.2, 301.2], [624.0, 628.0, 634.0, 641.0, 649.0], [640.0, 655.0, 660.0, 661.0, 661.2]
 
 
-def judged_bar(monkeypatch, answers, limit=706.0):
+def judged_bar(monkeypatch, answers, limit=706.0, most=3):
     double, made = staged(answers)
     monkeypatch.setattr("caldera.verify.Ball", double)
     m = build_model(load_problem({**copy.deepcopy(BAR), "constraints": {"max_stress": limit}}), Mesh(*box_mesh((3, 3, 8), (10, 10, 40))))
-    return verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, per_case=1, most=3, log=lambda *a: None), made
+    return verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, per_case=1, most=most, log=lambda *a: None), made
 
 
 def test_a_ball_that_ends_on_the_way_up_gives_way_to_one_around_its_highest_value(monkeypatch):
@@ -243,6 +344,21 @@ def test_a_way_up_ends_where_another_ball_has_answered(monkeypatch):
     assert all(np.allclose(c.levels[:3], HOTTER[:3]) for c in v.checks)
 
 
+def test_an_answer_from_another_ball_is_not_looked_at_again(monkeypatch):
+    """That ball has had its fourth and fifth mesh already. A closer look would start from there, with a sixth and a seventh: 8 and 64 times as many tets, more than any memory holds."""
+    first = []
+
+    def answers(P):
+        first.append(P) if not first else None
+        near = np.linalg.norm(P - first[0]) < 1
+        return ([640.0, 655.0, 671.0, 688.0, 706.0, 725.0, 745.0], None) if near else ([624.0, 628.0, 634.0, 641.0, 649.0, 658.0, 668.0], first[0] + [0, 0, 0.5])
+    double, made = staged(answers)
+    monkeypatch.setattr("caldera.verify.Ball", double)
+    m = build_model(load_problem({**copy.deepcopy(BAR), "constraints": {"max_stress": 706}}), Mesh(*box_mesh((3, 3, 8), (10, 10, 40))))
+    v = verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, per_case=3, log=lambda *a: None)
+    assert v.places > 1 and not v.bounded and max(len(b.peaks) for *_, b in made) == 5
+
+
 def test_only_a_ball_with_its_highest_value_inside_clears_a_place(monkeypatch):
     """Every ball ends on the way up. Then nobody has seen the top, the first answer stands, and no smaller ball is asked: it would read the neighbour."""
     seen = []
@@ -253,6 +369,13 @@ def test_only_a_ball_with_its_highest_value_inside_clears_a_place(monkeypatch):
     v, made = judged_bar(monkeypatch, answers)
     assert not v.bounded and v.rising == {"max_stress (MPa)": 634.0}
     assert len(made) > 4 and all(r == 4.5 for r, *_ in made)
+
+
+def test_a_search_that_was_broken_off_meets_no_limit(monkeypatch):
+    """It said "101.5 MPa, the limit of 110 is met", and in a note that 135 MPa are possible at a place that nobody has looked at."""
+    v, _ = judged_bar(monkeypatch, lambda P: ([50.0, 50.5, 50.6, 50.6, 50.6], None), most=1)                 # so low that every other place could still be higher
+    assert any("stopped after 1 places" in n for n in v.notes) and v.peak < 706
+    assert not v.limits[0][3]
 
 
 def test_the_fifth_mesh_comes_from_the_ball_of_the_fourth(monkeypatch):
@@ -268,7 +391,7 @@ def test_a_ball_gets_no_more_tets_than_fit_into_the_memory(monkeypatch):
     double, made = staged(lambda P: ([524.6, 526.1, 530.9, 536.1, 537.5], None))
     monkeypatch.setattr("caldera.verify.Ball", double)
     monkeypatch.setattr("caldera.verify._sharp_inside_corner", lambda part, x: False)
-    place = lambda: {(0, 0): dict(judge([524.6, 526.1, 530.9]), levels=[524.6, 526.1, 530.9], x=[0.0, 0, 0], h=0.25, facets=0.0)}
+    place = lambda: {(0, 0): dict(judge([524.6, 526.1, 530.9]), levels=[524.6, 526.1, 530.9], x=[0.0, 0, 0], h=0.25, stiff=0.0)}
     for crowd, far, radii, meshes in ((400, 400, [2.5], 5), (400, 5000, [2.5, 1.6], 5), (5000, 5000, [2.5], 4)):          # tets within 1.6 and within 2.5 elements
         made.clear()
         centre = np.r_[np.full(crowd, 1.0), np.full(far - crowd, 2.0)][:, None]*[1.0, 0, 0]

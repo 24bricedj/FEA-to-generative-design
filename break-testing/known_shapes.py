@@ -31,7 +31,10 @@ SMOOTH = {**{f"fillet r{r:g} {name}": ("fillet", (r,), a) for r in (2.0, 3.0, 4.
 SHARP = {**{f"corner {d:g} {name}": ("corner", (d,), a) for d in (225.0, 240.0, 270.0, 300.0, 330.0, 356.0) for name, a in (("pulled", [1.0, 0]), ("sheared", [0.4, 1.0]))
             if d > 257.5 or name == "pulled"},
          **{f"slot {w:g}": ("slot", (w,), [1.0, 0]) for w in (0.2, 0.5)},
-         **{f"shadow {d:g} {a:g}": ("shadow", (2.0, d, a), PULL) for d, a in ((2.0, 0.8), (2.5, 0.6), (3.0, 1.0))}}
+         **{f"shadow {d:g} {a:g}": ("shadow", (2.0, d, a), PULL) for d, a in ((2.0, 0.8), (2.5, 0.6), (3.0, 1.0))},
+         # what the review of 27 December 2026 found: a corner far behind a hotter groove, the point of a drilled pit, tapers without a fillet
+         "far 8 corners": ("shadow", (1.0, 5.3, 1.85, 0, 8), PULL), **{f"pit {d:g} with {n} facets": ("pit", (n, d, deep), None) for n, d, deep in ((6, 118.0, 2.5), (8, 118.0, 2.5), (10, 118.0, 2.5), (8, 140.0, 1.5))},
+         **{f"taper {d:g}": ("corner", (d,), [1.0, 0]) for d in (200.0, 205.0, 213.0)}}
 
 
 def attempt(*job):
@@ -49,8 +52,9 @@ def one(code, name, seed, close):
     import known_answers as known
     from caldera.element import mises
     kind, args, load = {**SMOOTH, **SHARP}[name]
-    shape, t = getattr(known, kind)(*args, seed=seed), time.time()
-    field, sharp, at = shape.stress(np.array(load) if kind == "cavity" else load), kind in ("corner", "slot", "shadow"), shape.at
+    shape, t = known.shadow(*args[:3], seed, args[4]) if len(args) == 5 else getattr(known, kind)(*args, seed=seed), time.time()
+    field = (lambda X: np.tile([50.0, 50, 0, 0, 0, 0], (len(X), 1))) if kind == "pit" else shape.stress(np.array(load) if kind == "cavity" else load)
+    sharp, at = kind in ("corner", "slot", "shadow", "pit"), shape.at
     exact = np.inf
     if kind in ("fillet", "neck", "shadow"):
         exact = known.highest(shape, field)
@@ -60,7 +64,7 @@ def one(code, name, seed, close):
     scale = 100/(exact if np.isfinite(exact) else float(mises(field(np.array([[1.0, 0, 0]])))[0]))                 # 100 MPa at the hottest smooth point, or 1 mm from the corner
     limit = (110.0 if not sharp else 5000.0) if close else 1e6
     v = known.judged(shape, {"load": lambda X: scale*field(X)}, limit=limit)
-    checks = [dict(x=c.x, levels=c.levels, growing=c.growing, upper=c.upper, facets=getattr(c, "facets", None), why=c.why, exact=float(scale*mises(field(np.array([c.x])))[0]) if not sharp else None,
+    checks = [dict(x=c.x, levels=c.levels, growing=c.growing, upper=c.upper, stiff=getattr(c, "stiff", None), why=c.why, exact=float(scale*mises(field(np.array([c.x])))[0]) if not sharp else None,
                    from_the_corner=float(np.hypot(c.x[0] - at[0], c.x[1] - at[1])) if sharp else None) for c in v.checks]
     return dict(name=name, seed=seed, close=close, sharp=sharp, exact=scale*exact if not sharp else None, peak=v.peak, bounded=bool(v.bounded), met=all(q for *_, q in v.limits), places=v.places, tets=len(shape.T),
                 size=v.size, stiffness_error=v.stiffness_error, checks=checks, notes=v.notes, seconds=round(time.time() - t, 1))
