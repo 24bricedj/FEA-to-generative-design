@@ -2,7 +2,7 @@
 
 Found on 24 December 2026 while `caldera/verify.py` was frozen. **Flaws 1, 2 and 3 were fixed on 25 December**, each with tests that failed before the fix
 (`tests/test_verify.py`, `tests/test_pipeline.py`, `tests/test_report.py`). Flaw 4 is as it was. Below each flaw: what it was, then what was changed.
-**Flaw 5 was found on 27 December and is fixed on the branch `verifier-2`, flaws 6 to 14 are fixed on the branch `verifier-3`.** Flaws 8 and 9 came out when the rules for the third verifier were tested on shapes with a known answer, flaws 10 to 14 when a second reader tried to break it. What is still open is flaw 15.
+**Flaw 5 was found on 27 December and is fixed on the branch `verifier-2`, flaws 6 to 14 are fixed on the branch `verifier-3`.** Flaws 8 and 9 came out when the rules for the third verifier were tested on shapes with a known answer, flaws 10 to 14 when a second reader tried to break it. **Open are flaws 15 to 19.** The last four come from a second attack on the frozen file. Among them are sharp corners that are called settled, and for that case Dexter's rule is to stop and report. So none of them is repaired.
 
 **The third frozen verifier, 27 December: commit `3209b09`, fingerprint `c64a0c045416`.** Its numbers go to `results/verifier-3/`, and `old_and_new.py` puts them beside those of the second one. All numbers here are calculated, not tested.
 On shapes whose exact stress is known (`known_shapes.py`, 53 shapes on two random meshes each). GitHub's Linux computers made other meshes of the same shapes, two of each sharp one and one of each smooth one:
@@ -66,7 +66,7 @@ fourth or fifth mesh, and the bounds are a little higher.
 - `test_a_ball_around_a_hot_smooth_place_does_not_hide_a_corner` fails on Linux only. It demands that the readings of a sharp corner rise by themselves, on one mesh. On Linux's mesh they read 40, 69, 91 MPa, and these steps look as if they get smaller. The verifier says "rises" because of the
   fold, on this mesh and on the seven others that I tried (first point of flaw 15).
 
-**Nobody but me has read the repaired file.** The second reader saw the first candidate. Every way that they found is a test now, but they did not try again.
+**The reviewer attacked the frozen file again and broke it** (flaws 16 to 19). Nothing has been changed since.
 
 ## 1. A very small hot place can be missed (the dangerous kind: it reads too low)
 
@@ -235,6 +235,42 @@ With a cap of one place it said "101.5 of 110 MPa, met", and in a note that 135 
 - **Rough facets make a bound far too high.** A fillet with 3 facets of 30° gets "at most 171" where 100 is exact, with facets of 12° 103. That is on the safe side.
 - **A wall of less than one element** has no bound (0.6 mm above). In one of about one element, one place that was not the highest had a bound 0.04% below its exact stress.
 - **60% stays a convention.** A sharp corner with less than 60% of the highest stress, or of the limit, does not count, although its exact stress is infinite as well.
+
+## 16. Sharp corners that the third verifier still calls settled (the dangerous kind, open)
+
+The exact stress is infinite in all three. The reviewer found them, I repeated them with the same numbers, and the second verifier says the same:
+
+| Shape | Readings (MPa) | It says | With a real radius of 0.2 mm, 0.01 mm |
+|---|---|---|---|
+| Round shaft, radius 4 to 6 mm through a cone of 30° without a fillet, elements of 1.1 mm | 140, 160, 173 | at most 201, limit 250 met (on 1 of 3 meshes) | 251, 521 MPa |
+| Sheet of 1 mm, one element thick, with a taper of 33° | 198, 242, 282, 316, 339 | at most 403, limit 450 met | 370, 820 MPa |
+| Point of a flat pit of 146°, 1.5 mm deep | 97, 114, 135, 149 | at most 188, limit 200 met | 197, 388 MPa |
+
+*Why:* by its readings alone a sharp corner often looks settled (flaw 15), so the verifier looks for folds in the surface. That search has borders, and right beside each of them something slips through. A shaft turns around its own axis, so its faces do not count as flat. In a sheet of one element the
+fold is a single mesh edge, and the search wants it to go on. The point of a pit counts from a rise of 18° on, and this one rises by 17°.
+
+*Do our own parts have such corners?* In the STEP drawings of the engine mount, the upright, the bell crank and the piston no inside edge between two faces folds by 8 to 35°. A separate search that finds the fold of the shaft on three meshes finds no such line in nine finished parts, only single
+mesh edges of 15 to 16°, and on the upright pieces of up to 4 edges below 19°. It does not see the other two kinds, so this is no proof. (Scripts of both attacks and of this search: `results/verifier-3/review/`, on my computer only.)
+
+*What now?* Each kind can be repaired by itself, as flaws 10 to 14 were. But the second attack found new ones right beside the borders that the first repairs had drawn. The drawing knows its edges and their angles exactly, the facets do not. Taking the folds from the drawing would find the first two
+kinds on every mesh. That is an idea, not tried, and it does not help with STL files from elsewhere.
+
+## 17. Of two joint limits for one region only one is checked (open)
+
+*Test:* `stress.joints` with 200 MPa within 8 mm and 30 MPa within 3 mm of the same region. In the inner zone there are 51 MPa, and the search finds them. But the only line is "100.9 of 200 MPa, met". *Why:* both rules have the name of the region, and `_limits` throws them together. No problem file here
+has two rules for one region.
+
+## 18. A thin wall beside a loaded block gets a bound that is too low (open)
+
+*Test:* a bent wall of 1 mm, 2.5 mm beside a block that is pulled with 70 MPa: at most 99.4 MPa, and 100.0 is exact. At a place on the same wall at most 97.7, exact 100.0. A second case: 101.8 for 102.8. *Why:* a ball pays for the share of energy that it has lost. The block holds most of the energy in
+the ball and loses none, so the wall pays too little. So a bound can be about 1% too low, and 2.3% at a place that is not the highest.
+
+## 19. Smooth places that count as rising (open, on the safe side)
+
+- A fillet of 1.4 mm, and 2.5 mm beside it a step without a fillet that carries hardly any stress: 86, 94, 98, 101 MPa, "rises", exact 100. Near a sharp fold the steps have to get smaller by 0.71, and there is no fifth mesh.
+- A round hole of 1.5 mm with 10 facets. They fold by 36°, and from 35° on a fold counts as sharp.
+
+What held in the second attack: fewer load cases never gave a worse verdict, and thin plates held on both faces, graded meshes and drilled pits of 118 to 140° were judged rightly.
 
 ## Outside the verifier
 
