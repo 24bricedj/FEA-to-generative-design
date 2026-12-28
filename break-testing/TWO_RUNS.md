@@ -49,4 +49,6 @@ The runs above use the first verifier. With the third one, frozen afterwards, th
 
 What did not help: to leave the walls of elements that hardly move where they are (first parts of 5.88 to 6.14 g), and to round to 0.0001 (5.82 and 5.83 g).
 
+**Tried on 28 December, and it does not cure the plate:** [PLATE_CURE.md](PLATE_CURE.md). What follows is the advice as it stood before.
+
 **My advice: B, and repairs only where a limit is missed.** Two small changes, the same part everywhere, and 6.26 g here. After that the size of a repair needs a look of its own. One plate is thin evidence: try the engine mount before you decide.
