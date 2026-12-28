@@ -39,6 +39,11 @@ jobs:
       - name: Fast tests
         env:
           PYTHONUTF8: "1"
+          # The same arithmetic on every computer. GitHub hands out different processors, their sums differ in the last digit, and
+          # one small plate in the tests then became another part (8.3 g instead of 5.9 g). See finding 44 in docs/HISTORY.md
+          OPENBLAS_CORETYPE: Haswell
+          MKL_CBWR: AVX2
+          NPY_DISABLE_CPU_FEATURES: "X86_V4 AVX512_ICL AVX512_SPR"
         run: python -m pytest -n 2 -q --durations=15 --junitxml=results.xml
       - name: Show each failure as a note on the run
         if: failure()
