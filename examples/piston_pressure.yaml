@@ -5,7 +5,8 @@
 #
 # [1] P. Baldissera, C. Delprete: Finite Element Thermo-Structural Methodology for Investigating Diesel Engine Pistons with Thermal Barrier Coating,
 #     SAE Int. J. Engines 12(1), 2019, doi:10.4271/03-12-01-0006, open copy: https://iris.polito.it/handle/11583/2722749
-# Everything without a source is an ASSUMPTION. The loads wait for Dexter's yes before anything is designed with heat.
+# Everything without a source is an ASSUMPTION. Dexter approved the loads on 27 December 2026 for this study only.
+# Not for a design with heat: inertia and the side force of the rod are missing (docs/PISTON.md).
 
 name: piston under gas pressure
 geometry:
