@@ -31,6 +31,11 @@ def bar(X, T, **changes):
     return m, verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, log=lambda *a: None)
 
 
+def inside(ball, P):
+    """What a stand-in for a ball has to know besides its readings: which nodes it reads, that its highest value lies inside, and that flat faces hide nothing."""
+    ball.facets, ball.seen, ball.edge = np.zeros(len(ball.where)), np.where(np.linalg.norm(ball.part.X - P, axis=1) < 3.5*ball.part.size)[0], np.zeros(ball.where.shape[:2], bool)
+
+
 def test_judge_is_the_original_rule():
     from summarize_verification import judge as original
     rng = np.random.default_rng(0)
@@ -211,6 +216,7 @@ def test_a_place_gets_more_meshes_until_the_answer_is_clear(monkeypatch, series,
 
         def __init__(self, part, P, radius):
             self.part, self.peaks, self.where = part, [], np.zeros((1, 1, 3)) + P
+            inside(self, P)
             self.refine()
 
         def refine(self):
@@ -238,6 +244,7 @@ def readings(series):
 
         def __init__(self, part, P, radius):
             self.part, self.peaks, self.where, self.levels = part, [], np.zeros((1, 1, 3)) + P, series(P)
+            inside(self, P)
             self.refine()
 
         def refine(self):
@@ -326,7 +333,7 @@ def test_load_cases_with_their_peaks_side_by_side_share_one_ball(monkeypatch):
             self.peaks.append(self.peaks[-1] + 1)
     monkeypatch.setattr("caldera.verify.Ball", Counted)
     monkeypatch.setattr("caldera.verify._sharp_inside_corner", lambda part, x: False)
-    place = lambda top, x: dict(judge([top - 9, top - 4, top]), levels=[top - 9.0, top - 4.0, top], x=x, h=0.5)
+    place = lambda top, x: dict(judge([top - 9, top - 4, top]), levels=[top - 9.0, top - 4.0, top], x=x, h=0.5, facets=0.0)
     found = {(0, 0): place(90.0, [1.4, 0, 0]), (1, 0): place(100.0, [0, 0, 0]), (2, 0): place(80.0, [6.0, 0, 0])}
     look_closer(SimpleNamespace(size=2.0), found, lambda key, v: len(v["levels"]) < 4)
     assert made == [(2.5, [0, 0, 0]), (2.5, [6.0, 0, 0])]                      # 1.4 mm are 0.7 elements, 6 mm are three
@@ -438,6 +445,7 @@ def readings_per_case(series):
 
         def __init__(self, part, P, radius):
             self.part, self.peaks, self.where = part, [], np.zeros((len(part.cases), 1, 3)) + P
+            inside(self, P)
             self.levels = [series(case, P) for case in part.cases]
             self.refine()
 
