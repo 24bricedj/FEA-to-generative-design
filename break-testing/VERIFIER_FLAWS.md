@@ -2,10 +2,20 @@
 
 Found on 24 December 2026 while `caldera/verify.py` was frozen. **Flaws 1, 2 and 3 were fixed on 25 December**, each with tests that failed before the fix
 (`tests/test_verify.py`, `tests/test_pipeline.py`, `tests/test_report.py`). Flaw 4 is as it was. Below each flaw: what it was, then what was changed.
-**Flaw 5 was found on 27 December and is fixed on the branch `verifier-2`, flaws 6 to 9 are fixed on the branch `verifier-3`.** Flaws 8 and 9 came out when the rules for the third verifier were tested on shapes with a known answer.
+**Flaw 5 was found on 27 December and is fixed on the branch `verifier-2`, flaws 6 to 14 are fixed on the branch `verifier-3`.** Flaws 8 and 9 came out when the rules for the third verifier were tested on shapes with a known answer, flaws 10 to 14 when a second reader tried to break it. What is still open is flaw 15.
 
-**The second frozen verifier, 27 December: commit `1f65532`, fingerprint `4dac341a20e0`.** Its numbers go to `results/verifier-2/`. Those of the first one stay in `results/final/` and `results/tilt/`, and
-`old_and_new.py` puts both side by side. All numbers here are calculated, not tested.
+**The third frozen verifier, 27 December: commit `3209b09`, fingerprint `c64a0c045416`.** Its numbers go to `results/verifier-3/`, and `old_and_new.py` puts them beside those of the second one. All numbers here are calculated, not tested.
+On shapes whose exact stress is known (`known_shapes.py`, 53 shapes on two random meshes each):
+
+| | Third verifier | Second verifier, on part of the shapes |
+|---|---|---|
+| Sharp corners, slits, pits and tapers called settled | 0 of 46 | 3 of 30, and all shapes of flaws 10 to 13 |
+| Smooth fillets, necks and cavities called rising | 0 of 60 | 0 of 49 |
+| Highest bound below the exact highest stress | 0 of 60 | 4 of 49 |
+| Bound of a named place below its exact stress | 0 of 341 | 121 of 324, by up to 14% |
+| Highest bound over the exact stress | 1.005 to 1.042 | 0.999 to 1.065 |
+
+**The second frozen verifier, 27 December: commit `1f65532`, fingerprint `4dac341a20e0`.** Its numbers are in `results/verifier-2/`, those of the first one in `results/final/` and `results/tilt/`.
 
 **The first frozen verifier, 25 December: commit `2f7c1dd`.** The fingerprint of this `caldera/verify.py` is `9ca5e5a6d5b5` (the first 12 digits of its SHA-256, with LF line ends). Every final number is
 stored with it (`final_numbers.py`). Besides the three fixes there is one change that only saves time: load cases that peak side by side share the ball for their fourth mesh. With ten load cases
@@ -31,11 +41,23 @@ How:
 - **The fifth mesh comes from the ball of the fourth** (2.5 elements), not from one of 1.6 elements, where often nothing is left to read. If it would get more than three million tets (15 GB), the smaller ball is taken as before.
 - **A sharp inside fold gets a reading of its own:** the highest value within a quarter of an element of it, besides the highest value of everything else in the ball. A ball may now move away from a corner, so the corner must not depend on where the
   highest value lies. This was not in the proposal. Rule 1 needs it.
-- **Every bound pays for the flat faces of the whole part.** Across a hollow surface they leave slivers of steel that the part does not have, so the whole part is a little too stiff there, and every ball hangs on its displacements. A thin wall
-  read up to 1% too little. The bound gets the energy in these slivers over the energy in the ball on top: 0.6 to 0.75% in bent necks of 2 to 3 elements (0.4 to 1.0% were missing), 0.2 to 0.3% in thick blocks (up to 0.2% missing), nothing on
-  flat surfaces. The curved surface is also only known at the nodes. With the slivers alone 4 of 83 places on smooth grooves were still up to 0.13% too low, so every ball with a curved surface gets another 0.3%. The first part is derived,
-  the second is measured. Neither was in the proposal. Rule 4 needs them.
-- When a stress counts as rising does not change: its last step is the largest, or it lies at a sharp fold and four meshes do not show that it settles.
+- **Every bound pays for the stiffness of the whole part.** Its elements are coarse, and across a hollow surface its flat faces leave slivers of steel that the part does not have. So it moves too little, and every ball hangs on its displacements. The
+  ball measures how much that is: the energy that it holds on its first mesh over that on its third one, times the safety factor of 1.25. The curved surface is also only known at the nodes, so a ball with a curved surface gets another 0.3%. The first part is
+  derived, the second is measured. Neither was in the proposal. Rule 4 needs them.
+
+Added after the review of the first candidate (`912972785073`, never used for a number), each with a test that failed before:
+
+- **At a sharp fold nothing settles,** whatever the meshes show (flaw 12). A fourth mesh is still calculated, to say how high the stress is at least.
+- **What is sharp shows in the surface:** an inside fold of more than 35°, as before. One of 15 to 35° if both sides are flat (flaw 13). And the point of a pit, where the surface rises by more than 18° on all sides (flaw 11).
+- **The search goes on at cool folds** until none is left whose stress could reach 60% of the highest one or of the limit. At a fold three finer meshes can add a factor of 2.8, not only 1.4 (flaw 10). As soon as one such place without a bound is known, more of them change nothing.
+- **A bound needs steps that get smaller** (flaw 11). The band takes for granted that each step is at most 0.71 of the one before. If the readings are slower than that, the band is now as wide as they say. If a step is more than 0.87 of the one before, and more
+  than half a percent, there is no bound. Before, only a last step that was the largest of all was called rising.
+  (The second candidate, `aa0313ee697e`, gave no bound from 0.71 on. Then a smooth place on the small plate of the tests counted as rising, with 10.83, 11.00, 11.12, 11.23, 11.33 MPa and steps of 0.8 times the one before. That breaks rule 2, so it was changed before the file was
+  frozen. None of the shapes with a known answer had shown it.)
+- **A search that was broken off meets no limit** (flaw 14).
+
+All of this looks harder at a place. Nothing lowers the bar. The price: a part with a sharp inside corner above 60% now always misses, also if it is only pulled along the corner. A round inside corner with a radius below about one element counts as sharp, as before. More places need a
+fourth or fifth mesh, and the bounds are a little higher.
 
 ## 1. A very small hot place can be missed (the dangerous kind: it reads too low)
 
@@ -148,7 +170,7 @@ hole of 0.8 mm, 2 mm behind the groove, they said "at most 106 MPa" on one of tw
 
 *Why:* a ball only gave its highest value. That lies in the groove, reads 102, 102, 102 MPa and settles. The corners in the same ball read 38, 64, 90 MPa. Nobody looked, and the whole ball counted as done.
 
-**Fixed (`verifier-3`):** what lies at a sharp inside fold has a reading of its own in every ball. Two limits are as before: such a corner counts from 60% of the highest stress or of the limit on, and a fold of less than 35° is taken for a smooth curve.
+**Fixed (`verifier-3`):** what lies at a sharp inside fold has a reading of its own in every ball. As before, such a corner counts from 60% of the highest stress or of the limit on.
 
 ## 9. Thin curved walls read too low
 
@@ -156,7 +178,52 @@ hole of 0.8 mm, 2 mm behind the groove, they said "at most 106 MPa" on one of tw
 
 *Why:* the whole part has flat faces. Across a hollow surface each of them leaves a sliver of steel that the part does not have, so the wall is too thick, and the cut of every ball moves too little.
 
-**Fixed (`verifier-3`):** every bound gets the energy in these slivers over the energy in the ball on top, and 0.3% for a curved surface that is only known at its nodes. See the rules at the top, and question 26 in LEARNING.md.
+The first candidate added the energy in these slivers, over the energy in the ball, and still leaned on the error of the whole part's stiffness. That is an average over the whole part. The reviewer made the same strut the arm of a heavy block, and the average fell from 1.2 to 0.05%:
+
+| Wall, radius (mm), elements of 0.94 mm | Exact | Second verifier | First candidate | Third verifier |
+|---|---|---|---|---|
+| 0.6, 2 | 99.1 | 89.0 | 96.1, a limit of 98 "met" | no bound |
+| 1.0, 3 | 99.7 | 96.4 | 97.7 | 100.6 |
+| 1.5, 4 | 99.8 | – | 99.2 | 100.7 |
+
+**Fixed (`verifier-3`):** every ball measures the energy that is lost from its first to its third mesh, see the rules at the top and question 26 in LEARNING.md.
+
+## 10. A sharp corner far behind a hotter place is never looked at (the dangerous kind)
+
+*Test:* a groove of 1 mm radius with 100 MPa, and 6 mm behind it a hole with 8 sharp corners. "At most 102.5 MPa, the limit of 110 is met", and none of the three places studied was at the hole. A ball there reads 41, 54, 66, 82 MPa, without an end. With a real radius of
+0.02 mm at the corners the stress is 120 MPa, with 0.01 mm 150 (2D reference).
+
+*Why:* the search only asked which places can beat the highest stress so far. But a place without a bound counts from 60% of it on. The second verifier did the same. **Fixed.**
+
+## 11. The point of a drilled pit is called settled (the dangerous kind)
+
+*Test:* a pit of 118° in a cube that is pulled both ways. On its point: 106, 127, 152, 177 MPa, "at most 255, the limit of 300 is met". The exact stress is infinite, about r^-0.25. With a radius of 0.02 mm it is 360 MPa. On 3 of 4 meshes this was called settled.
+
+*Why:* the 8 facets around the point meet at 25°, so no edge there folds sharply. And the last step, 25.2, was smaller than the one before, 25.4. **Fixed twice:** by the shape, and by the steps.
+
+## 12. A corner that is pulled along its edge is called settled
+
+*Test:* an inside corner of 90° with 100 MPa along its edge and 2 MPa across: 97.5, 96.8, 99.6, 99.9, "at most 100.2". The exact stress is infinite, but the part of it that grows is small: 98 MPa at 0.01 mm, 124 at 0.001 mm. **Fixed,** although it hardly matters in practice. "Sharp" is now a
+question of the shape alone.
+
+## 13. A taper without a fillet passes for a smooth curve (the dangerous kind)
+
+*Test:* two flat faces that meet at an inside fold of 33°, with 100 MPa 1 mm before the corner: 205, 208, 210, "at most 215", without a note. The exact stress is infinite, r^-0.27. With a radius of 0.2 mm it is 417 MPa, with 0.01 mm 925.
+
+*Why:* every fold below 35° was taken for the facets of a round surface, and rounded over one element. This convention is as old as the verifier. **Fixed** for folds from 15° on, if both sides are flat. The same corner now reads 261, 291, 302, 308 MPa and has no bound.
+
+## 14. A search that was broken off still said "met"
+
+With a cap of one place it said "101.5 of 110 MPa, met", and in a note that 135 MPa are possible at a place that nobody has looked at. In real runs the cap is 150 places in each load case. **Fixed:** such a limit is not met.
+
+## 15. What is still open
+
+- **A fold of less than 15° is not seen.** Its stress has no end either, but it grows slowly: at 10° by 1.6 times from 1 mm to 0.01 mm, at 15° by 1.9 times.
+- **MMG rounds folds of less than 45° before the verifier sees them,** with a radius of about 3 elements. For a part of our own that is right, because the STL file has the same triangles. A part from somewhere else (`verify_stl`) is meshed again if its triangles are not fit, and
+  then the checked shape has a radius that the real one does not have. Not repaired: it is in `part.py`, not in the verifier.
+- **Rough facets make a bound far too high.** A fillet with 3 facets of 30° gets "at most 171" where 100 is exact, with facets of 12° 103. That is on the safe side.
+- **A wall of less than one element** has no bound (0.6 mm above). In one of about one element, one place that was not the highest had a bound 0.04% below its exact stress.
+- **60% stays a convention.** A sharp corner with less than 60% of the highest stress, or of the limit, does not count, although its exact stress is infinite as well.
 
 ## Outside the verifier
 

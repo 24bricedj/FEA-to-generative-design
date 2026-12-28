@@ -535,7 +535,24 @@ wall every reading was up to 1% too low, however fine the ball was.
 3. A hollow surface of radius R is cut into flat faces of length h. How thick is the sliver of material between the face and the true surface, at its thickest and on average? A wall of thickness t gets that much
    thicker. By which share is it too stiff when it is pulled, and when it is bent? The ball has the right thickness, but its cut follows the wall that is too thick. By which share is its stress too low?
 4. Write the answer to 3 as one fraction of two energies that holds for both. Why is it too much in a thick part?
+5. The verifier does not calculate the slivers. It takes the energy of the ball on its first mesh over that on its finest one, minus 1. The cut is held at given displacements. Why does this energy only go down from mesh to mesh? Show that a wall that has to carry a given
+   force reads too little stress by exactly this share, whatever made the first mesh too stiff.
 
 **Hint.** For 1: which condition on d_0, d_1 and d_2 makes the second step the larger one? First keep d_2 fixed. For 3: a given moment bends a wall like 1/t^3, a given curvature gives a stress like t.
 
-**Where.** `caldera/verify.py`: `Ball._read`, `move`, `Ball._facets`. Tests: `tests/test_rising.py`, with the exact solutions in `tests/known_answers.py`.
+**Where.** `caldera/verify.py`: `Ball._read`, `move`, `Ball.refine`. Tests: `tests/test_rising.py`, with the exact solutions in `tests/known_answers.py`.
+
+## 27. Where the stress has no end
+
+**What it does.** At a sharp inside corner the exact stress is infinite, so no finite reading is a bound. The verifier has to know such a place by its readings, or by its shape. Every number in the rules for that follows from a short calculation.
+
+**Derive.**
+1. Near a corner the stress goes like r^-a, and a mesh with elements of size h reads about c h^-a. What is the ratio of two steps in a row when h is halved each time? And at a smooth place, where the error goes with h or with h^2? So between which two numbers has the
+   border to lie? Which rates p do 0.71 and 0.87 stand for? The last step is d, and each further one is r times the one before. How much is still missing, and for which r is the band of 1.25 d/(2^0.5 - 1) too small?
+2. At a slit a = 1/2. By how much can three finer meshes raise the reading at most? (That is `FOLDED`.)
+3. Two flat faces meet at an inside fold of 33 degrees, so there are 213 degrees of steel. Free faces ask for sin(p w) = -p sin(w), with w the angle of steel and a = 1 - p. Find a. The stress is 100 MPa at 1 mm. What is it at 0.01 mm?
+4. A drill leaves a pit with an angle of 118 degrees. How steeply does its wall rise around the point? In a round cavity of radius R, how steeply does the line to a neighbour at the distance h rise? Below which R would the rule of 18 degrees take the cavity for a pit?
+
+**Hint.** For 1: write down three readings and subtract. For 3: start at p = 0.7 and try. For 4: a chord of a circle.
+
+**Where.** `caldera/verify.py`: `judge`, `sharp`, `turns`, `FOLDED`. Tests: `tests/test_rising.py`, the first part.

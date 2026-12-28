@@ -29,20 +29,26 @@ What is new compared with Phases 8 and 10:
     finer mesh then has nodes closer to that edge, so the reading rises although the stress is
     finite. Such a place gets a new ball around this value (move). Only a ball that has its highest value
     inside may answer for a place in doubt.
-  * At a sharp inside corner the exact stress is infinite. There the readings themselves have to
-    show that they settle, on four meshes (verdict). And every such fold has a reading of its own in each
-    ball. A smooth place beside it may be hotter on these meshes, settle, and hide it.
-  * The ball hangs on displacements of a mesh with flat faces. Across a hollow surface they leave slivers of
-    material that the part does not have. In a thin wall this made the stress up to 1% too low. And the curved
-    surface is only known at the nodes. Every bound gets what these two can hide (Ball._facets). On flat
-    surfaces that is nothing.
+  * At a sharp inside corner the exact stress is infinite. So nothing there counts as settled, whatever a few
+    meshes show, and every such fold has a reading of its own in each ball: a smooth place beside it may be
+    hotter on these meshes, settle, and hide it. The search also goes on at folds that are much cooler than the
+    hottest place, because their stress has no end.
+  * What is sharp shows in the surface: a fold of more than 35 degrees, a flatter one between two flat faces, and the point of a pit,
+    where no edge has to fold much (sharp). A fold of less than 15 degrees is not seen. The stress there rises too, but slowly.
+  * A bound rests on steps that get smaller, each at most 0.71 of the one before. Where the readings are slower, the bound is wider (verdict), and
+    where a step is more than 0.87 of the one before, there is none (judge).
+  * The ball hangs on the displacements of the whole part, and the mesh of the whole part is a little too stiff:
+    its elements are coarse, and across a hollow surface its flat faces leave slivers of material that the part does
+    not have. In a thin wall this made the stress up to 12% too low. The ball itself shows how much it is: the
+    energy that it holds on the first mesh, over that on its finest one. Every bound gets this share (Ball.refine),
+    and a little for the curved surface, which is only known at the nodes.
   * The hottest place on the whole part need not hold the highest stress. Every place is
     checked that could exceed the highest one so far, if finer meshes added as much there as at
     the worst place yet, and at least RISE times its reading. Where the stress jumps from one element
     to the next, the mesh does not resolve it, and the reading says little: at a cavity of 0.5 mm a
     mesh of 1.4 mm read 117 MPa, and finer ones 269 and more. So JUMP times that jump is added there.
   * Every limit has a search of its own: a place near a joint is only held against others near that
-    joint. So each number is the highest of its zone, also when another limit is missed.
+    joint. So each number is the highest of its zone, also when another limit is missed. If a search is broken off, its limit is not met.
   * Every load case is judged as if it were the only one, and the part gets the worst of the answers. One thing
     is shared: each stress is made larger by the error of the stiffness, and by the largest one of all load cases. So a part can
     miss a limit by that error under several load cases and meet it under each of them alone, but never the other way
@@ -57,7 +63,7 @@ from types import SimpleNamespace
 import numpy as np
 from scipy.spatial import cKDTree
 
-from .curved import Curved, inside_corners, split_faces
+from .curved import Curved, split_faces, triangle_normals, twins
 from .element import add_midpoints, fix_orientation, iso_D_3d, mises, precompute_3d_fast, quadratic_corner_stress, signed_volumes
 from .loads import free_motions, hang
 from .mesh import boundary_faces, typical_size
@@ -75,9 +81,12 @@ CLOSER, CROWDED = 2.5, 1.6              # smaller balls: for a fourth and a fift
 SURFACE = 0.003                         # what may be missing because a curved surface is only known at its nodes. On shapes with a known stress it was up to 0.0013
 MOST_TETS = 3e6                         # that the fifth mesh may have. They take about 15 GB
 FOLD = 0.25                             # in elements: what is this close to a sharp inside fold has a reading of its own
+SHARP, SHALLOW, POINT = 35.0, 15.0, 18.0        # degrees: what counts as a sharp inside fold, see `sharp`
 FS, P_MIN, P_MAX = 1.25, 0.5, 1.0       # Roache's safety factor; the range the rate is clipped to
+P_SLOW = 0.2                            # the slowest rate that still counts as settling: each step 0.87 of the one before
 RISE = 1.4                              # how many times its reading on the whole part the stress of an unchecked place may have
 JUMP = 2.0                              # and how many times the jump of the stress between its elements it may lie above that reading
+FOLDED = 2**1.5                         # how many times its reading on the whole part a sharp inside fold may read three meshes later: at a slit the stress goes with 1/sqrt(distance)
 MATTERS = 0.6                           # a stress without a bound counts from this share of the highest one that settles, or of the limit
 
 
@@ -99,8 +108,9 @@ def judge(levels):
     of a finished GE bracket the third mesh went past the bound 7 times without them (by up to
     5%), and never with them.
 
-    `growing`: the last step is the largest of all, and more than half a percent. A peak
-    that settles does not do that; at a sharp inside corner it goes on forever."""
+    `growing`: the last step is more than half a percent, and it is the largest of all or more than 0.87 of the one before. A peak that settles does not do that. At a sharp
+    inside corner, or at the point of a pit, the steps never get smaller. It used to be enough that the last step was not the largest of
+    all: 106, 127, 152, 177 MPa at the point of a pit, and "at most 255". For steps between 0.71 and 0.87 see `verdict`."""
     d = np.diff(levels)
     last = float(levels[-1])
     if len(levels) == 2:
@@ -110,7 +120,7 @@ def judge(levels):
     p = P_MIN if not np.isfinite(rate) else float(np.clip(rate, P_MIN, P_MAX))
     k = 1/(2**p - 1)
     return dict(finest=last, estimate=float(max(last, last + d[-1]*k)), upper=float(last + FS*abs(d[-1])*k),
-                rate=rate, growing=bool(d[-1] > max(d[:-1].max(), 0.005*abs(last))))
+                rate=rate, growing=bool(d[-1] > max(min(2**-P_SLOW*abs(d[-2]), d[:-1].max()), 0.005*abs(last))))
 
 
 def settles(levels):
@@ -124,13 +134,22 @@ def settles(levels):
     return len(d) > 1 and bool((d > 0).all() or (d < 0).all()) and bool(abs(d[-1]) <= 2**-P_MIN*abs(d[-2]))
 
 
-def verdict(part, levels, x, h, facets):
+def verdict(part, levels, x, h, stiff, fold=0.0):
     """`judge` with a look at the surface. On a smooth one, theory says that the peak settles. At a sharp inside corner it says the
     opposite: the exact stress is infinite there. So a place beside one only counts as settled if its readings show it (`settles`),
     and on four meshes: 719, 1100, 1330 MPa looked good too, and went on to 1608. A slit in a surface read 792, 7725, 7261, 8134 MPa.
-    Its first step was the largest, so the last one looked harmless. `facets`: see Ball._facets."""
-    v = dict(judge(levels), levels=levels, x=x, h=h, facets=float(facets))
-    v["upper"] *= 1 + v["facets"]
+    Its first step was the largest, so the last one looked harmless. At a `fold` itself (its angle) no number of meshes is enough: 97.5, 96.8, 99.6, 99.9 MPa
+    looked settled, at a corner that was pulled along its edge and only a little across it. `stiff`: see Ball.refine.
+
+    The band of `judge` takes for granted that each step is at most 0.71 of the one before (p = 0.5). Where the readings are slower than that, it gets as wide as they say:
+    10.83, 11.00, 11.12, 11.23, 11.33 MPa on a smooth surface, with steps of 0.8 times the one before, end at 11.8 at most and not at 11.6."""
+    v = dict(judge(levels), levels=levels, x=x, h=h, stiff=float(stiff), fold=float(fold))
+    step = levels[-1] - levels[-2]
+    if not v["growing"] and v["rate"] < P_MIN and step > 0.005*abs(levels[-1]):
+        more = step/(2**v["rate"] - 1)
+        v["estimate"], v["upper"] = float(levels[-1] + more), float(levels[-1] + FS*more)
+    v["upper"] *= 1 + v["stiff"]
+    v["growing"] |= fold > 0
     if len(levels) > 2 and not v["growing"] and not (len(levels) > 3 and settles(levels)):
         v["growing"] = _sharp_inside_corner(part, np.array(x))
     return v
@@ -142,6 +161,49 @@ def unclear(v, share, limit):
     against `limit`. A place with only two meshes is not meant: it has been ruled out, or gets its third."""
     finest, upper = share*v["finest"], share*v["upper"]
     return len(v["levels"]) > 2 and (finest <= limit < upper or upper > max(1.05*finest, 0.9*limit))
+
+
+# ------------------------------------------------------------------ where the exact stress has no end
+def turns(X, F, n):
+    """How the surface runs around every node, in degrees: how far it turns, which is the largest angle between the normals n of two of its triangles, and
+    how steeply it rises, which is the smallest angle between an edge and the plane through the node. That is only positive where it rises on all sides, at the bottom of a pit."""
+    corner, count = F.ravel(), np.bincount(F.ravel(), minlength=len(X))
+    order, first, turn = np.argsort(corner, kind="stable"), np.cumsum(count) - count, np.zeros(len(X))
+    for k in np.unique(count[count > 1]):
+        v = np.where(count == k)[0]
+        t = order[first[v][:, None] + np.arange(k)]//3
+        turn[v] = np.degrees(np.arccos(np.clip(n[t] @ n[t].transpose(0, 2, 1), -1, 1))).max(axis=(1, 2))
+    up = np.stack([np.bincount(corner, np.repeat(q, 3), len(X)) for q in n.T], axis=1)
+    up /= np.maximum(np.linalg.norm(up, axis=1, keepdims=True), 1e-300)
+    way = X[F[:, [1, 2, 0]].ravel()] - X[corner]                                 # every edge is there twice, once from each of its ends
+    rise = np.where(count > 0, 1.0, -1.0)
+    np.minimum.at(rise, corner, np.einsum("ij,ij->i", way, up[corner])/np.linalg.norm(way, axis=1))
+    return turn, np.degrees(np.arcsin(np.clip(rise, -1, 1)))
+
+
+def sharp(X, F):
+    """Where the exact stress is infinite: points along the sharp inside folds of the surface, close together, and by how many degrees it folds there.
+
+    The surface is given by triangles, and a round hollow folds a little at every edge. A sharp fold is
+
+      * an edge that folds inward by more than SHARP. The triangles of a hollow that is rounded with an element or more fold less.
+      * an edge that folds by more than SHALLOW, if all of that happens at this edge: at the far corners of its two triangles the surface turns by less than a quarter of it. A
+        round hollow goes on turning there. And the fold has to go on at one of its ends, or it is only an uneven triangle. A taper without a
+        fillet folds by 33 degrees, and its infinite stress was "at most 215 MPa".
+      * a node around which the surface rises on all sides by more than POINT, like the point of a drilled pit (20 to 31 degrees). No edge has to fold much there. In a
+        round cavity it rises that much only if the radius is about an element or less."""
+    n, twin = triangle_normals(X, F), twins(F)
+    turn, rise = turns(X, F, n)
+    h = np.where(twin > np.arange(len(twin)))[0]                                 # each edge once
+    f, g, far = h//3, twin[h]//3, F[:, [2, 0, 1]].ravel()
+    a, b = F.ravel()[h], F[:, [1, 2, 0]].ravel()[h]
+    angle = np.degrees(np.arccos(np.clip(np.einsum("ij,ij->i", n[f], n[g]), -1, 1)))
+    inward = np.einsum("ij,ij->i", n[f], X[F[g]].mean(axis=1) - X[a]) > 0
+    fold = inward & ((angle > SHARP) | (angle > SHALLOW) & (4*np.maximum(turn[far[h]], turn[far[twin[h]]]) < angle))
+    meet = np.bincount(np.r_[a[fold], b[fold]], minlength=len(X))
+    fold &= (angle > SHARP) | (meet[a] > 1) | (meet[b] > 1)
+    a, b, angle, point = X[a[fold]], X[b[fold]], angle[fold], (rise > POINT) & (meet == 0)
+    return np.vstack([(1 - t)*a + t*b for t in np.linspace(0, 1, 9)] + [X[point]]), np.r_[np.tile(angle, 9), turn[point]]
 
 
 # -------------------------------------------------------------------- nested refinement
@@ -197,7 +259,6 @@ class Check:
     upper: float
     rate: float
     growing: bool                 # the stress does not settle, so `upper` is no bound
-    facets: float = 0.0           # share in `upper` for the flat faces of the whole part (Ball._facets)
 
 
 @dataclass
@@ -292,12 +353,14 @@ class WholePart:
         around = np.bincount(T.ravel(), np.repeat(self.V, 4), n)
         average = lambda q: np.bincount(T.ravel(), (self.V[:, None]*q).ravel(), n)/np.maximum(around, 1e-30)
         self.stress, self.jump, self.errors = np.zeros((n, len(self.cases))), np.zeros((n, len(self.cases))), []
+        self.energy = np.zeros((len(T), len(self.cases)))
         for c in range(len(self.cases)):
             s = quadratic_corner_stress(X, T, T2, U[:, c], m.E, m.nu)
             self.stress[:, c] = average(mises(s))
             off = np.stack([average(s[..., k])[T] for k in range(6)], axis=2) - s               # the average at a node, minus what each element says there
             np.maximum.at(self.jump[:, c], T.ravel(), mises(off).ravel())
-            self.errors.append(self._error_energy(off)/C[c])
+            self.errors.append(float(self._energy(off).sum()/C[c]))
+            self.energy[:, c] = self._energy(s)
         self.stiffness_error = max(self.errors)
 
         self.faces, _ = boundary_faces(T)
@@ -305,12 +368,17 @@ class WholePart:
         self.codes = self._code(self.faces)
         self.order = np.argsort(self.codes)
         self.held = self._held()
-        a, b = X[inside_corners(X, self.faces)].transpose(1, 0, 2)
-        self.folds = cKDTree(np.concatenate([(1 - t)*a + t*b for t in np.linspace(0, 1, 9)])) if len(a) else None
+        at, self.degrees = sharp(X, self.faces)
+        self.folds = cKDTree(at) if len(at) else None
 
     def at_a_fold(self, X):
         """Which points lie at a sharp inside fold of the surface?"""
         return self.folds.query(X, distance_upper_bound=FOLD*self.size)[0] < np.inf if self.folds else np.zeros(len(X), bool)
+
+    def fold(self, x):
+        """By how many degrees the surface folds at x, 0 if there is no sharp inside fold."""
+        far, k = self.folds.query(x) if self.folds else (np.inf, 0)
+        return float(self.degrees[k]) if far < FOLD*self.size else 0.0
 
     def _held(self):
         """The nodes on the surfaces that are held or loaded."""
@@ -324,20 +392,19 @@ class WholePart:
         one, c = copy(self), self.cases.index(case)
         one.problem, one.cases = replace(self.problem, load_cases={case: self.problem.load_cases[case]}), [case]
         one.stress, one.jump, one.U, one.U2 = (q[..., [c]] for q in (self.stress, self.jump, self.U, self.U2))
-        one.errors, one.stiffness_error = [self.errors[c]], self.errors[c]
+        one.errors, one.stiffness_error, one.energy = [self.errors[c]], self.errors[c], self.energy[:, [c]]
         one.held = one._held()
         return one
 
-    def _error_energy(self, off):
-        """How much strain energy this mesh misses (Zienkiewicz and Zhu, 1987).
+    def _energy(self, stress):
+        """The integral of stress times strain over each tet. stress: (ne, 4 corners, 6), linear in between.
 
-        The stress jumps from element to element, and averaged at the nodes it is closer to the
-        truth. The energy of the difference estimates the error, and the compliance is too low
-        by exactly the energy of the error. off: that difference, (ne, 4 corners, 6)."""
+        Of the difference between the stress of each element and the average at the nodes, which is closer to the truth, this is the energy
+        that the mesh misses (Zienkiewicz and Zhu, 1987). The compliance is too low by exactly that."""
         m = self.problem.material
         C = np.linalg.inv(iso_D_3d(m.E, m.nu))
         mass = (np.ones((4, 4)) + np.eye(4))/20                            # integrals of L_i L_j over a tet of volume 1
-        return float(np.einsum("e,eik,eik->", self.V, np.einsum("ij,ejk->eik", mass, off), off @ C))
+        return self.V*np.einsum("eik,eik->e", np.einsum("ij,ejk->eik", mass, stress), stress @ C)
 
     def _code(self, faces):
         n = len(self.X)
@@ -367,7 +434,8 @@ class Ball:
 
     def __init__(self, part, P, radius):
         self.part = part
-        ids, t = np.unique(part.T[np.linalg.norm(part.centre - P, axis=1) < radius*part.size], return_inverse=True)
+        near = np.linalg.norm(part.centre - P, axis=1) < radius*part.size
+        ids, t = np.unique(part.T[near], return_inverse=True)
         self.X, self.T, m = part.X[ids], t.reshape(-1, 4), part.problem.material
         self.faces, _ = boundary_faces(self.T)
         # which of its faces belong to the part's own surface, and which one is it there?
@@ -387,29 +455,22 @@ class Ball:
         self.known = part.held[ids].copy()
         self.known[self.faces[~self.skin]] = True
         self.U = part.U[ids]
-        KE, V, *_ = precompute_3d_fast(self.X, self.T, m.E, m.nu)
-        self.facets = self._facets(part.stress[ids]**2, V)
+        KE, *_ = precompute_3d_fast(self.X, self.T, m.E, m.nu)
+        self.energy, self.surface = part.energy[near].sum(axis=0), SURFACE*self._curved()
+        self.stiff = np.full(part.stress.shape[1], self.surface)
         self.solver = NestedSolver(KE, self.T, 3*len(self.X), self._fixed())
         self.peaks = []
         self.seen = ids[self._read(part.stress[ids])]                            # nodes of the whole part where this ball reads the stress
         self._midpoints()
 
-    def _facets(self, density, V):
-        """By what share the stress in this ball may be too low in every load case, because the whole part has flat faces.
-
-        A flat face across a hollow surface leaves a sliver of material that the part does not have. The whole part is a little too stiff there, so the
-        cut of the ball moves too little. A wall that carries a given load is too stiff by the energy in its slivers over the energy in the wall, and
-        its stress in the ball is too low by the same share. In a thick part the material around carries some of that, so there it is less.
-        The curved surface itself is a guess between the nodes (curved.py), and a small bump in it changes the stress. That is SURFACE, measured and not derived.
-        density: the stress squared at the nodes. The energy density goes with it."""
+    def _curved(self):
+        """Is any of its surface curved? Between the nodes that is a guess (curved.py), and a small bump in it changes the stress."""
         skin, X = self.patch[self.skin], self.part.X[self.part.faces[self.patch[self.skin]]]
         outward = np.cross(X[:, 1] - X[:, 0], X[:, 2] - X[:, 0])/2               # as long as the area of the face
         out = np.zeros(len(skin))                                                # volume between the face and the curved surface, which is highest at the midpoints
         for w in 0.5*(np.eye(3) + np.eye(3)[[1, 2, 0]]):
             out += ((self.part.curved(skin, np.tile(w, (len(skin), 1))) - w @ X)*outward).sum(axis=1)/3
-        slivers = -out @ density[self.faces[self.skin]].mean(axis=1)
-        curved = (np.abs(out) > 1e-6*self.part.size*np.linalg.norm(outward, axis=1)).any()
-        return np.maximum(slivers/np.maximum(V @ density[self.T].mean(axis=1), 1e-300), 0) + SURFACE*curved
+        return bool((np.abs(out) > 1e-6*self.part.size*np.linalg.norm(outward, axis=1)).any())
 
     def _fixed(self):
         return (3*np.where(self.known)[0][:, None] + np.arange(3)).ravel()
@@ -434,7 +495,12 @@ class Ball:
         self.U[node[g]] = np.einsum("ns,nsdc->ndc", shape, self.six[f[g]])
 
     def refine(self):
-        """Split every tet into 8, put new surface nodes on the curved surface, solve again."""
+        """Split every tet into 8, put new surface nodes on the curved surface, solve again.
+
+        `stiff`: by what share the stress in this ball may be too low in every load case. The cut moves as in the whole part, whose mesh is too stiff here. With
+        given displacements the energy, half of force times displacement, only goes down from mesh to mesh, and the force through the ball goes down with it. A wall
+        that has to carry a given load therefore moves more, by the share that is lost, and so does its stress. In a thick part the material around carries some of that, and there it is less.
+        The energy on the finest mesh is not the exact one either, so the share gets the safety factor of the band (FS)."""
         m, nc = self.part.problem.material, self.U.shape[2]
         node, f, w = self.new
         s = self.skin[f]
@@ -449,6 +515,8 @@ class Ball:
         quadratic = NestedSolver(KE, self.T10, len(lift), self._fixed(), self.solver, self.ends)
         U = lift + quadratic.solve(-quadratic.force(lift), self.U.reshape(-1, nc))           # K u = 0, with some of u given
         self.U = U.reshape(-1, 3, nc)
+        if len(self.peaks) < 3:
+            self.stiff = FS*np.maximum(self.energy/np.maximum((U*quadratic.force(U)).sum(axis=0), 1e-300) - 1, 0) + self.surface
         around = np.bincount(self.T.ravel(), np.repeat(V, 4), n)
         vm = [mises(quadratic_corner_stress(X, self.T, self.T10, U[:, c], m.E, m.nu)) for c in range(nc)]
         self._read(np.stack([np.bincount(self.T.ravel(), (V[:, None]*q).ravel(), n)/np.maximum(around, 1e-30) for q in vm], axis=1))
@@ -476,7 +544,8 @@ class Ball:
     def verdicts(self):
         """{(case, zone): verdict on its peaks} for all that are read on every mesh. The second half of the zones are the sharp folds (_read)."""
         P = np.array(self.peaks)
-        return {(c, z): verdict(self.part, P[:, c, z].tolist(), self.where[c, z].tolist(), self.part.size/2**(len(P) - 1), self.facets[c])
+        folds = (P.shape[2] + 1)//2
+        return {(c, z): verdict(self.part, P[:, c, z].tolist(), self.where[c, z].tolist(), self.part.size/2**(len(P) - 1), self.stiff[c], self.part.fold(self.where[c, z]) if z >= folds else 0.0)
                 for c in range(P.shape[1]) for z in range(P.shape[2]) if np.isfinite(P[:, c, z]).all()}
 
 
@@ -528,7 +597,7 @@ def look_closer(part, found, doubtful):
             step = ball.peaks[len(old)][key] - ball.peaks[len(old) - 1][key]
             if np.isfinite(step):
                 levels = old + [float(old[-1] + step)]
-                found[key] = verdict(part, levels, ball.where[key].tolist(), part.size/2**(len(levels) - 1), found[key]["facets"])
+                found[key] = verdict(part, levels, ball.where[key].tolist(), part.size/2**(len(levels) - 1), found[key]["stiff"], found[key].get("fold", 0.0))
         balls.clear()
 
 
@@ -561,7 +630,7 @@ def _search(part, per_case, most, log, before=0):
     relative = np.array([1.0] + [top/j.max_stress for j in joints])          # stress in a joint counts more: its limit is lower
     read = np.where(ok[:, None], part.stress, 0.0)
     hot = read*relative[zone][:, None]
-    checks, done, covered = [], [], np.zeros(len(X), bool)
+    checks, done, covered, broken = [], [], np.zeros(len(X), bool), []
     nz = len(limits)                                                         # what a ball reads at sharp folds has the zone's number plus nz
     calm, sure = np.zeros(nz), np.zeros(nz)                                  # per zone, the highest stress that settles; or that was read where it does not
     answers, by = [], np.full((nz, len(X)), -1)                              # the verdicts of all balls with their highest value inside, and which of them holds at a node
@@ -593,12 +662,12 @@ def _search(part, per_case, most, log, before=0):
                 at = by[z, np.linalg.norm(X - x, axis=1).argmin()]
                 return answers[at] if at >= 0 else None
             v, around = move(part, ball, key, answered)
-            if v is None:
-                stuck.add(key)                                               # nobody has seen the top, and a smaller ball would see even less
-            else:
+            if v:
                 found[key] = v
-                if around:
-                    holds[key] = around
+            if around:
+                holds[key] = around
+            else:                                                            # a closer look adds nothing: the ball that has answered has had it already,
+                stuck.add(key)                                               # or nobody has seen the top, and a smaller ball would see even less
         look_closer(part, found, doubtful)
         for (c, z), its in holds.items():
             mine = its.seen[(zone[its.seen] == z) & ~part.at_a_fold(X[its.seen])]
@@ -614,7 +683,7 @@ def _search(part, per_case, most, log, before=0):
                 risen = max(risen, v["finest"]*relative[z])
             else:
                 calm[z], settled = max(calm[z], v["upper"]), max(settled, v["upper"]*relative[z])
-            checks.append(Check(why=why, case=cases[c], zone=joints[z - 1].region if z else "", limit=part.limit_at(z - 1), **v))
+            checks.append(Check(why=why, case=cases[c], zone=joints[z - 1].region if z else "", limit=part.limit_at(z - 1), **{k: q for k, q in v.items() if k not in ("stiff", "fold")}))
         peak, reads = max(peak, best), max(hot[inside].max(), 1e-300)
         rise = max(rise, best/reads) if best > 0.6*peak else rise
         factor = max(factor, settled/reads) if settled > 0.6*(calm*relative).max() else factor
@@ -635,21 +704,32 @@ def _search(part, per_case, most, log, before=0):
     for _, i, why in sorted(first, reverse=True):
         if all(np.linalg.norm(X[i] - X[j]) > 0.5*APART*s for j in done):
             study(i, why)
-    while True:                                                # could any other place still beat the highest stress of its zone?
+    fold = part.at_a_fold(X)
+
+    def bar():
+        """From which stress on a place counts, node by node: from the highest one of its zone. At a sharp inside fold a lower one counts too, because it has no bound. Once such a
+        place is known in a zone, more of them change nothing."""
+        known = {c.zone for c in unsettled(checks)}
+        new = np.array([(joints[z - 1].region if z else "") not in known for z in range(nz)])
+        return np.maximum(np.where(fold & new[zone], MATTERS*np.minimum(sure, limits)[zone], sure[zone]), 1e-9)[:, None]
+
+    while True:                                                # could any other place still count?
         could = np.where((ok & ~covered)[:, None], np.maximum(max(factor, RISE)*read, read + JUMP*part.jump), 0.0)
-        over = could/np.maximum(sure, 1e-9)[zone][:, None]
+        could[fold & ok & ~covered] = np.maximum(could, FOLDED*read)[fold & ok & ~covered]
+        over = could/bar()
         i, c = np.unravel_index(over.argmax(), over.shape)
         if over[i, c] <= 1:
             break
         if len(done) >= most:
             where = f" near {joints[zone[i] - 1].region}" if zone[i] else ""
-            notes.append(f"stopped after {most} places in load case {cases[0]!r}, so the search{where} is not complete. An unchecked place there reads {read[i, c]:.0f} MPa on the "
-                         f"whole part, and up to about {could[i, c]:.0f} MPa are possible")
+            notes.append(f"stopped after {most} places in load case {cases[0]!r}, so the search{where} is not complete, and its limit does not count as met. An unchecked place there reads "
+                         f"{read[i, c]:.0f} MPa on the whole part, and up to about {could[i, c]:.0f} MPa are possible")
+            broken = [joints[z - 1].region if z else "" for z in np.unique(zone[(over > 1).any(axis=1)])]
             break
         study(int(i), f"{cases[c]} (extra)")
-    left = np.where(covered[:, None], 0.0, read)/np.maximum(sure, 1e-9)[zone][:, None]
+    left = np.where(covered[:, None], 0.0, read)/bar()
     needed = float(1/left.max()) if left.max() > 0 else np.inf
-    return SimpleNamespace(checks=checks, notes=notes, places=len(done), rise=float(rise), needed=needed, ok=ok, joint=joint)
+    return SimpleNamespace(checks=checks, notes=notes, places=len(done), rise=float(rise), needed=needed, ok=ok, joint=joint, broken=broken)
 
 
 # --------------------------------------------------------------------------- everything
@@ -702,12 +782,12 @@ def verify(problem, X, T, regions, exclude, size=None, per_case=3, most=150, log
                      stress={n: part.stress[:, i] for i, n in enumerate(cases)}, U=part.U, places=places, rise=max(q.rise for q in found.values()), needed=min(q.needed for q in found.values()),
                      notes=notes, forces=part.forces,
                      allowed=np.where(read, np.array([problem.constraints.max_stress or np.nan] + [j.max_stress for j in joints])[found[cases[0]].joint + 1, None], np.nan))
-    v.limits = _limits(problem, v, float(part.V.sum()), share, X, T)
+    v.limits = _limits(problem, v, float(part.V.sum()), share, X, T, broken={z for q in found.values() for z in q.broken})
     return v
 
 
-def _limits(problem, v, volume, share, X, T):
-    """Every limit of the problem against the finished part."""
+def _limits(problem, v, volume, share, X, T, broken=()):
+    """Every limit of the problem against the finished part. `broken`: the zones ("" is the part) with places that count and that nobody has looked at. Their limit is not met."""
     c, rho, rows = problem.constraints, problem.material.density, []
     if c.max_stress:
         for zone in ["", *dict.fromkeys(j.region for j in problem.stress.joints)]:
@@ -720,7 +800,7 @@ def _limits(problem, v, volume, share, X, T):
                     worst = settled                                              # a plain miss says more than a lower stress that still rises
                 elif rising:
                     v.rising[name] = max(rising)
-                rows.append((name, worst.upper, worst.limit, worst.upper <= worst.limit and not rising))
+                rows.append((name, worst.upper, worst.limit, worst.upper <= worst.limit and not rising and zone not in broken))
     if c.max_volume:
         rows.append(("max_mass (g)", volume*rho, c.max_volume*rho, volume <= 1.005*c.max_volume))
     for case, limit in c.max_compliance.items():
@@ -745,5 +825,4 @@ def _apart(checks, distance):
 
 def _sharp_inside_corner(part, x):
     """Is there an edge near x where the surface folds inward?"""
-    near_x = np.linalg.norm(part.X[part.faces].mean(axis=1) - x, axis=1) < 3*part.size
-    return near_x.any() and len(inside_corners(part.X, part.faces[near_x])) > 0
+    return part.folds is not None and part.folds.query(x)[0] < 3*part.size
