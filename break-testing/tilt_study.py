@@ -17,7 +17,7 @@ allowed: a scan over all angles says where a limit is reached, corrected by what
 down to 0.1 degrees, is verified. This is repeated until an angle passes and one at most 0.3 degrees above it does not.
 
 Only the two stress limits count here. The limits on the stiffness belong to the four loads as they were planned.
-It needs the results of the runs, which follow GE's and SimJEB's shapes and are not in the repository. Its own go to results/tilt.
+It needs the results of the runs, which follow GE's and SimJEB's shapes and are not in the repository. Its own go to results/verifier-3/tilt.
 """
 import dataclasses
 import json
@@ -30,13 +30,13 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
 import robustness                                                                               # noqa: E402
-from final_numbers import JUDGE, RESULTS, the_part                                              # noqa: E402
+from final_numbers import CODE, JUDGE, NUMBERS, ours, the_part                                  # noqa: E402
 from robustness import Units, results, tilted, tilted_cases, with_loads                         # noqa: E402
 
 from caldera.element import mises                                                               # noqa: E402
 from caldera.verify import verify                                                               # noqa: E402
 
-OUT, FINAL = RESULTS/"tilt", RESULTS/"final"/"numbers.json"
+OUT, FINAL = NUMBERS/"tilt", NUMBERS/"final"/"numbers.json"
 PLANNED = "vertical", "horizontal", "diagonal", "torsion"                    # GE's four. The new problems have more load cases
 PIN = np.array([1.0, 0, 0])                                                  # its axis (not for the winner, which comes in SimJEB's axes)
 
@@ -87,7 +87,7 @@ class Study:
         t, scan, lines = time.time(), {}, []
         v = verify(self.cases(angle, scan), self.part.nodes, self.part.tets, self.part.regions, self.model.exclude, log=lambda s: lines.append(str(s)))
         stress = [(n, a, b, bool(k)) for n, a, b, k in v.limits if n.startswith("max_stress")]
-        done = dict(part=self.name if angle else self.straight, mass=self.part.mass, angle=angle, verifier=JUDGE, passes=all(k for *_, k in stress), stress=stress, rising=v.rising, cases=results(v), scan=scan,
+        done = dict(part=self.name if angle else self.straight, mass=self.part.mass, angle=angle, verifier=JUDGE, code=CODE, passes=all(k for *_, k in stress), stress=stress, rising=v.rising, cases=results(v), scan=scan,
                     compliance=v.compliance, limits=v.limits, places=v.places, needed=v.needed, notes=v.notes, log=lines, seconds=time.time() - t)
         OUT.mkdir(parents=True, exist_ok=True)
         (OUT/f"{done['part']}_{angle:g}.json").write_text(json.dumps(done, indent=1, default=float), encoding="utf-8")
@@ -114,7 +114,7 @@ class Study:
 
     def known(self):
         """What this verifier has found so far: angle -> result."""
-        found, same = {}, lambda old: old.get("verifier") == JUDGE and abs(old["mass"] - self.part.mass) < 1e-6*self.part.mass
+        found, same = {}, lambda old: ours(old) and abs(old["mass"] - self.part.mass) < 1e-6*self.part.mass
         for file in OUT.glob(f"{self.straight}_*.json"):
             old = json.loads(file.read_text(encoding="utf-8"))
             if "angle" in old and old["part"] == (self.name if old["angle"] else self.straight) and same(old):
@@ -155,7 +155,7 @@ def main(name, what):
         if w == "allowed":
             good, bad = study.allowed()
             print(f"{study.name}: " + ("misses a limit without any tilt" if good is None else f"passes at {good:g} degrees, not at {bad:g}"), flush=True)
-            (OUT/f"allowed_{study.name}.json").write_text(json.dumps(dict(part=study.name, mass=study.part.mass, verifier=JUDGE, passes=good, fails=bad), indent=1), encoding="utf-8")
+            (OUT/f"allowed_{study.name}.json").write_text(json.dumps(dict(part=study.name, mass=study.part.mass, verifier=JUDGE, code=CODE, passes=good, fails=bad), indent=1), encoding="utf-8")
         elif w != "pin":
             study.verified(float(w))
 

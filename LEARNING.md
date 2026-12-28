@@ -457,10 +457,13 @@ of a finished part are easy ones. In the engine mount they rose by 11% at most, 
 **Derive.**
 1. Of 329 places in three finished parts, 6 rose by more than 25%. A search leaves out 30 places that would beat the peak with such a rise. How likely is it that none of them does?
 2. The peak has 92% of the limit. Which readings may be left out if the stress can be 1.11 times the reading? And with 1.4 times?
-3. A round cavity in a pulled bar has about twice the stress of the bar beside it, however small it is. The elements of the whole part are larger than the cavity and hardly see it. Up to which peak
+3. A place is dropped as soon as its bound lies below the highest bound so far. v(c) is the answer for load case c alone, and the answer for several load cases is the worst v(c) among them. Show that fewer load
+   cases can then never give a worse answer. The first frozen verifier compared every place with one highest bound for all load cases together. Find two places and two load cases for which it calls a part safe,
+   but unsafe as soon as one load case is taken away.
+4. A round cavity in a pulled bar has about twice the stress of the bar beside it, however small it is. The elements of the whole part are larger than the cavity and hardly see it. Up to which peak
    elsewhere does a rule with 1.4 find it? Which other information would you use, so that no factor is needed?
 
-**Hint.** For 1: multiply the chances. For 3: the package knows the smallest radius that it gave to the surface itself (`min_gap`), but not that of a part from somewhere else.
+**Hint.** For 1: multiply the chances. For 3: a place without a bound, because its stress rises with every mesh, makes a part unsafe. How many meshes does it take to see that? For 4: the package knows the smallest radius that it gave to the surface itself (`min_gap`), but not that of a part from somewhere else.
 
 **Where.** `caldera/verify.py`: `verify`, `RISE`. Test: `test_a_place_that_the_whole_part_reads_far_too_low_is_found`.
 
@@ -518,3 +521,21 @@ a) Why may the components be added, but not the two von Mises stresses?
 b) At one point the pressure gives (-60, 0, 0) MPa in x, y and z, and the heat (20, 0, 0). What is the von Mises stress of each, and of both together? And with (-20, 0, 0) from the heat?
 c) Show that the von Mises stress of a sum is never higher than the sum of the two von Mises stresses.
 d) The yield stress falls with the temperature. Why can the place with the highest stress be another one than the place that is closest to yielding?
+
+## 26. The edge of a ball, and the slivers behind it
+
+**What it does.** The verifier cuts a ball out of the finished part, reads the highest stress in it on finer and finer meshes, and asks whether it settles. Its cut surface is held at the displacements of the whole part. Two things
+went wrong with that. Where the stress climbs towards a hotter place outside the ball, the highest value lies at the edge of what is read, and it "rose" on every mesh although the stress is finite. And in a thin curved
+wall every reading was up to 1% too low, however fine the ball was.
+
+**Derive.**
+1. Towards the edge of what is read, the stress climbs by g MPa per mm. On mesh k the node next to the edge lies d_k before it, anywhere between 0 and h/2^k with equal chance. What does the ball read on each mesh, and to which
+   value does it settle? How likely is it that the second step is larger than the first, so that "it rises" is said of a finite stress? (Take meshes 0, 1 and 2, so two steps.)
+2. The old repair was a smaller ball around that highest value. Whose stress does its last step belong to? Why may only a ball with its highest value inside answer?
+3. A hollow surface of radius R is cut into flat faces of length h. How thick is the sliver of material between the face and the true surface, at its thickest and on average? A wall of thickness t gets that much
+   thicker. By which share is it too stiff when it is pulled, and when it is bent? The ball has the right thickness, but its cut follows the wall that is too thick. By which share is its stress too low?
+4. Write the answer to 3 as one fraction of two energies that holds for both. Why is it too much in a thick part?
+
+**Hint.** For 1: which condition on d_0, d_1 and d_2 makes the second step the larger one? First keep d_2 fixed. For 3: a given moment bends a wall like 1/t^3, a given curvature gives a stress like t.
+
+**Where.** `caldera/verify.py`: `Ball._read`, `move`, `Ball._facets`. Tests: `tests/test_rising.py`, with the exact solutions in `tests/known_answers.py`.
