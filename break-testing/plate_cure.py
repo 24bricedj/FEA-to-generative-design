@@ -1,13 +1,14 @@
 """
 Is the small plate cured? The runs of PLATE_CURE.md, each in a process of its own.
 
-    python break-testing/plate_cure.py                         all runs that are not done yet, with the program of this folder. Some hours, in its own window
+    python break-testing/plate_cure.py                         all runs that are not done yet, one after the other, with the program of this folder. Some hours, in its own window
     python break-testing/plate_cure.py --code ../linux-test    the same with the program of another folder, for comparison
     python break-testing/plate_cure.py --plate long            the second plate
     python break-testing/plate_cure.py --one t2                a single run, here and now
     python break-testing/plate_cure.py --table                 what came out so far
 
-A queue with other calculations goes first: a run is stopped, and done again later, as soon as the queue could be short of memory.
+The check of such a plate needs about 11 GB of memory for a short time. A queue with other calculations goes first: a run is stopped, and done again later, as soon as the queue could be short of
+memory. On 28 December the runs were made on GitHub's computers instead, one for each run.
 Writes results/plate_cure/<which program>/<plate>/<run>.json, a folder with each part, and results/plate_cure/summary.txt.
 """
 import argparse
@@ -33,8 +34,7 @@ from folders import RESULTS, _fingerprint                                       
 OUT = RESULTS/"plate_cure"
 PROGRAM = _fingerprint(*sorted(f for f in CODE.glob("caldera/*.py") if f.stem not in ("report", "__main__")))        # which program: all code that can change a number
 QUEUE = RESULTS/"verifier-3"/"overnight"/"summary.txt"
-AT_ONCE = 3
-KEEP, WINNER = 10.0, 16.5               # GB that the queue has to find when its next check starts. GE's winner has 1.28 million elements, so the verifier asks for 15.3 GB
+KEEP, WINNER = 9.5, 16.0                # GB that the queue has to find when its next check starts. GE's winner has 1.28 million elements, so the verifier asks for 15.3 GB
 TEST_LIMIT = 0.75*40*24*4*2.7e-3        # g: what tests/test_end_to_end.py allows, 7.78
 
 RUNS = {                                # what is different from the test
@@ -62,6 +62,11 @@ def write(folder, plate, run):
     return folder/"plate.yaml"
 
 
+def computer():
+    info = Path("/proc/cpuinfo")
+    return re.search(r"model name\s*: (.*)", info.read_text())[1] if info.exists() else os.environ.get("PROCESSOR_IDENTIFIER", "?")
+
+
 def one(plate, name):
     """One run from the problem file to the checked part, as `caldera run` does it."""
     import caldera.optimize as optimizer
@@ -73,10 +78,20 @@ def one(plate, name):
         start = optimizer.start_design
         optimizer.start_design = lambda model: np.clip(start(model) - 0.01*np.random.default_rng(run["start"]).uniform(0, 1, len(model.V)), 0.001, 1)
     r = caldera_run(write(folder, plate, run), folder/"out")
-    found = dict(program=PROGRAM, verifier=_fingerprint(CODE/"caldera"/"verify.py"), plate=plate, run=name, mass=r.part.mass, ok=bool(r.ok), peak=r.checked.peak, limit=PLATES[plate]["limit"],
+    found = dict(program=PROGRAM, computer=computer(), system=sys.platform, threads=os.environ["CALDERA_THREADS"], verifier=_fingerprint(CODE/"caldera"/"verify.py"), plate=plate, run=name, mass=r.part.mass, ok=bool(r.ok), peak=r.checked.peak, limit=PLATES[plate]["limit"],
                  rounds=[dict(mass=q["mass"], peak=q["peak"], verdict=q["verdict"], kept=q["kept"], steps=q["iterations"]) for q in r.rounds],
                  minutes=(time.time() - t)/60, memory_gb=getattr(psutil.Process().memory_info(), "peak_wset", 0)/2**30, notes=r.notes)
     folder.with_suffix(".json").write_text(json.dumps(found, indent=1), encoding="utf-8")
+    print("RESULT " + json.dumps(found), flush=True)
+
+
+def start(plate, name, log=None):
+    """The run in a process of its own, because the libraries read their settings when they start. MKL_DYNAMIC: else MKL takes fewer threads than asked for on a computer with few cores."""
+    run = RUNS[name]
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1", "MPLBACKEND": "Agg", "MKL_DYNAMIC": "FALSE",
+           "CALDERA_THREADS": str(run.get("threads", 2)), **run.get("env", {}), "PLATE_RUN": name}
+    return subprocess.Popen([sys.executable, __file__, "--one", name, "--plate", plate, "--code", str(CODE)], cwd=OUT, env=env, stdout=log, stderr=subprocess.STDOUT if log else None,
+                            creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
 
 
 def queue():
@@ -93,7 +108,7 @@ def queue():
 
 
 def batch(plate, names):
-    todo, running, tries = [n for n in names if not (OUT/PROGRAM/plate/f"{n}.json").exists()], {}, {}
+    todo, running = [n for n in names if not (OUT/PROGRAM/plate/f"{n}.json").exists()], {}
     (OUT/PROGRAM/plate).mkdir(parents=True, exist_ok=True)
 
     def say(text):
@@ -117,19 +132,16 @@ def batch(plate, names):
         holds, needs = queue()
         free = psutil.virtual_memory().available/2**30
         if running and (free + holds < needs or free < 3):
-            name, p = running.popitem()                                                         # the youngest
+            name, p = running.popitem()
             for q in [*psutil.Process(p.pid).children(recursive=True), psutil.Process(p.pid)]:
                 q.kill()
             todo.append(name)
             say(f"{name}: stopped, the queue needs the memory ({free:.0f} GB are free). It starts again later")
             time.sleep(20)
-        elif todo and len(running) < AT_ONCE and free + holds > needs + 3 and free > 6:
+        elif todo and not running and free + holds > needs + 9:
             name = todo.pop(0)
-            run, tries[name] = RUNS[name], tries.get(name, 0) + 1
-            env = {**os.environ, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1", "MPLBACKEND": "Agg", "CALDERA_THREADS": str(run.get("threads", 2)), **run.get("env", {})}
             with open(OUT/PROGRAM/plate/f"{name}.log", "w", encoding="utf-8") as log:
-                running[name] = subprocess.Popen([sys.executable, __file__, "--one", name, "--plate", plate, "--code", str(CODE)], cwd=OUT, env=env, stdout=log, stderr=subprocess.STDOUT,
-                                                 creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
+                running[name] = start(plate, name, log)
             time.sleep(5)
     say("finished")
 
@@ -139,9 +151,9 @@ def table():
     for folder in sorted(q for q in OUT.glob("*/*") if q.is_dir() and any(q.glob("*.json"))):
         names = PLATES[folder.name]["runs"]
         found = {n: json.loads((folder/f"{n}.json").read_text(encoding="utf-8")) for n in names if (folder/f"{n}.json").exists()}
-        print(f"\nprogram {folder.parent.name}, plate {folder.name}: {len(found)} of {len(names)} runs\n\n| Run | First part (g) | Finished (g) | At most (MPa) | Limits | Rounds |\n|---|---|---|---|---|---|")
+        print(f"\nprogram {folder.parent.name}, plate {folder.name}: {len(found)} of {len(names)} runs\n\n| Run | First part (g) | Finished (g) | At most (MPa) | Limits | Rounds | Processor |\n|---|---|---|---|---|---|---|")
         for n, q in found.items():
-            print(f"| `{n}` | {q['rounds'][0]['mass']:.3f} | {q['mass']:.3f} | {q['peak']:.2f} of {q['limit']} | {'met' if q['ok'] else '**missed**'} | {len(q['rounds'])} |")
+            print(f"| `{n}` | {q['rounds'][0]['mass']:.3f} | {q['mass']:.3f} | {q['peak']:.2f} of {q['limit']} | {'met' if q['ok'] else '**missed**'} | {len(q['rounds'])} | {q.get('computer', '?')} |")
         for what, some in (("all", list(found)), ("disturbed", [n for n in found if n in DISTURBED])):
             if some:
                 m = [found[n]["mass"] for n in some]
@@ -157,4 +169,7 @@ if __name__ == "__main__":
     a.add_argument("--runs", nargs="+", choices=list(RUNS))
     a.add_argument("--table", action="store_true")
     a = a.parse_args()
+    OUT.mkdir(parents=True, exist_ok=True)
+    if a.one and os.environ.get("PLATE_RUN") != a.one:
+        sys.exit(start(a.plate, a.one).wait())
     table() if a.table else one(a.plate, a.one) if a.one else batch(a.plate, a.runs or PLATES[a.plate]["runs"])
