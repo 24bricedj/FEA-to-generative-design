@@ -85,7 +85,7 @@ def test_a_number_is_only_used_again_if_the_same_code_has_found_it(script):
     """Numbers were recognised by verify.py alone. After a change in the solver the old ones would have passed as new."""
     f = script("folders")
     assert f.ours(dict(verifier=f.JUDGE, code=f.CODE)) and f.ours(dict(verifier=f.JUDGE))
-    assert not f.ours(dict(verifier=f.JUDGE, code="other")) and not f.ours(dict(verifier=f.FIRST, code=f.CODE)) and not f.ours({}) and f.FIRST != f.JUDGE
+    assert not f.ours(dict(verifier=f.JUDGE, code="other")) and not f.ours(dict(verifier=f.FIRST, code=f.CODE)) and not f.ours({}) and not {f.FIRST, f.SECOND} & {f.JUDGE}
 
 
 def test_what_the_first_verifier_found_is_neither_skipped_nor_overwritten(script, monkeypatch, tmp_path):
@@ -108,7 +108,7 @@ def test_what_the_first_verifier_found_is_neither_skipped_nor_overwritten(script
 def side_by_side(script, monkeypatch, tmp_path):
     """(store numbers as the scripts do, the last column of every row in the table of old and new numbers)"""
     module = script("old_and_new")
-    for name, value in dict(RESULTS=tmp_path/"first", NUMBERS=tmp_path/"second", FIRST="first", ours=lambda v: v.get("verifier") == "second").items():
+    for name, value in dict(OLD=tmp_path/"first", NUMBERS=tmp_path/"second", SECOND="first", ours=lambda v: v.get("verifier") == "second").items():
         monkeypatch.setattr(module, name, value, raising=False)
 
     def store(run, limits, mass=296.9, verifier=None, tilt=None, rising=None):
@@ -120,7 +120,7 @@ def side_by_side(script, monkeypatch, tmp_path):
             file, out = tmp_path/run/"tilt"/f"bracket_{tilt:g}.json", out | dict(angle=tilt, stress=[(n, v, 706.0, ok) for n, (v, ok) in limits.items()])
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(json.dumps(out), encoding="utf-8")
-    return store, lambda: [line.strip("| ").split(" | ")[-1] for line in module.tables().splitlines() if line.startswith("| bracket")]
+    return store, lambda: [line.strip("| ").split(" | ")[-1] for line in module.tables().split("## Final")[1].splitlines() if line.startswith("| bracket")]
 
 
 def test_the_table_leaves_out_the_numbers_of_any_other_verifier(side_by_side):
@@ -137,6 +137,34 @@ def test_the_table_stops_when_a_tilt_was_calculated_for_another_part(side_by_sid
     store("second", {PART: (650, True)}, tilt=5.0, mass=311.0)
     with pytest.raises(SystemExit, match="not the same part"):
         verdicts()
+
+
+def test_less_than_one_percent_to_spare_is_marginal_and_no_change_is_hidden(side_by_side, script):
+    """A stress of 699.5 of 706 MPa was called a pass. And a verdict that gets better has to stand out as much as one that gets worse."""
+    store, verdicts = side_by_side
+    for old, new, says in (((690, True), (700, True), "passes -> marginal"), ((700, True), (690, True), "marginal -> passes"), ((700, True), (707, False), "marginal -> misses"),
+                           ((710, False), (690, True), "misses -> passes"), ((700, True), (701, True), "same"), ((698, True), (698.9, True), "same")):
+        store("first", {PART: old})
+        store("second", {PART: new})
+        (row,) = verdicts()
+        assert says in row and ("look closer" in row) == (new[0] < old[0])
+    module = script("old_and_new")
+    assert module.state((698.9, True, None), 706.0) == "passes" and module.state((699.0, True, None), 706.0) == "marginal" and module.state((500, False, 480), 706.0) == "misses"
+
+
+def test_a_limit_on_the_stiffness_can_change_the_verdict_too(side_by_side, script):
+    store, verdicts = side_by_side
+    stiff = "max_compliance torsion (N mm)"
+    store("first", {PART: (600, True), stiff: (650, True)})
+    store("second", {PART: (600, True), stiff: (705, True)})
+    assert verdicts() == ["same", "**passes -> marginal**"]
+
+
+def test_the_new_density_is_not_another_part(side_by_side):
+    store, verdicts = side_by_side
+    store("first", {PART: (690, True)}, mass=98.1417)
+    store("second", {PART: (690, True)}, mass=98.1417*2.796/2.81)
+    assert verdicts() == ["same"]
 
 
 def test_the_table_says_where_the_new_verifier_sees_less(side_by_side):

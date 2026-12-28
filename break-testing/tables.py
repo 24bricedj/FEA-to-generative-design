@@ -1,6 +1,6 @@
 """Prints the tables of the reports.   python break-testing/tables.py robustness|simjeb
 
-robustness: from what this verifier has found, in results/verifier-2/break. simjeb: from results/break, still judged by the first one."""
+robustness: from what this verifier has found, in results/verifier-3/break. simjeb: from results/break, still judged by the first one."""
 import json
 import sys
 

@@ -17,7 +17,7 @@ allowed: a scan over all angles says where a limit is reached, corrected by what
 down to 0.1 degrees, is verified. This is repeated until an angle passes and one at most 0.3 degrees above it does not.
 
 Only the two stress limits count here. The limits on the stiffness belong to the four loads as they were planned.
-It needs the results of the runs, which follow GE's and SimJEB's shapes and are not in the repository. Its own go to results/verifier-2/tilt.
+It needs the results of the runs, which follow GE's and SimJEB's shapes and are not in the repository. Its own go to results/verifier-3/tilt.
 """
 import dataclasses
 import json

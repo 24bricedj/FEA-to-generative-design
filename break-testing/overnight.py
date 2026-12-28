@@ -1,6 +1,6 @@
 """
-All final numbers and the tilt study with the second frozen verifier, one job after the other, without Claude. At the end the first piston, if it is ready.
-The piston comes from another branch and is judged by the first verifier. It has one load case, and there both say the same.
+All final numbers, the first piston and the tilt study with the third frozen verifier, one job after the other, without Claude.
+The piston has a folder of its own: its branch with this verifier merged in.
 
     .venv/Scripts/python break-testing/overnight.py             run everything that is not done yet
     .venv/Scripts/python break-testing/overnight.py --list      only show the list and what is done
@@ -8,7 +8,7 @@ The piston comes from another branch and is judged by the first verifier. It has
 Run it in its own window. It keeps the computer awake (not with the lid closed). Stop it with Ctrl+C. Started again, it goes on
 where it was: finished jobs are skipped, and a design run continues from its last stored step. Tables and the chart are made again every time.
 
-Writes results/verifier-2/overnight/summary.txt (read this first) and one log per job. results/verifier-2/old_and_new.md has the old and the new numbers side by
+Writes results/verifier-3/overnight/summary.txt (read this first) and one log per job. results/verifier-3/old_and_new.md has the old and the new numbers side by
 side. It stops if the code changes in between, so that all numbers come from the same code. Build new code in another git worktree, not in this folder.
 """
 import ctypes
@@ -25,26 +25,23 @@ from folders import NUMBERS, RESULTS, ROOT
 
 OUT = NUMBERS/"overnight"
 NUMBER, STUDY, TABLE = "break-testing/final_numbers.py", "break-testing/tilt_study.py", ["break-testing/old_and_new.py"]
-PISTON = RESULTS/"worktrees"/"piston-0"                     # branch piston-0. Its two jobs are skipped if the folder is not there when their turn comes
+PISTON = RESULTS/"worktrees"/"piston-1"                     # branch piston-1. Its two jobs are skipped if the folder is not there when their turn comes
 
 JOBS = [                                                    # name, folder, arguments, exit codes that count as finished, jobs it needs
-    ("ge_tilt5", ROOT, [NUMBER, "ge_tilt5"], (0,), []),     # first the two brackets that the old verifier had judged in two ways
-    ("tilt_0_ge_tilt5", ROOT, [STUDY, "ge_tilt5", "0"], (0,), []),
-    ("ge_side5", ROOT, [NUMBER, "ge_side5"], (0,), []),
-    ("tilt_0_ge_side5", ROOT, [STUDY, "ge_side5", "0"], (0,), []),
-    ("look_ge_side5", ROOT, ["break-testing/second_look.py", "ge_side5", "diagonal left", "-82.1", "-51.8", "24.7", "--meshes", "5", "--radius", "2.5"], (0,), []),   # the place that rises
-    *[(name, ROOT, [NUMBER, name], (0,), []) for name in ("ge_bracket", "ge_bracket_walls", "engine_mount", "engine_mount_overhang", "upright", "bell_crank", "ge_254g", "ge_254g_walls", "ge_winner")],
+    ("ge_tilt5", ROOT, [NUMBER, "ge_tilt5"], (0,), []),     # first what the new rules may change
+    ("piston", PISTON, ["-m", "caldera", "run", "examples/piston_pressure.yaml", "--out", str(RESULTS/"piston")], (0, 1), []),      # 1: a part came out but misses a limit
+    ("piston_heat", PISTON, ["break-testing/piston_study.py", "finished"], (0,), ["piston"]),
+    *[(name, ROOT, [NUMBER, name], (0,), []) for name in ("ge_bracket_walls", "ge_winner", "ge_bracket", "engine_mount", "engine_mount_overhang", "upright", "bell_crank", "ge_254g", "ge_254g_walls")],
     ("table", ROOT, TABLE, (0,), []),
-    ("tilt_ge_tilt5", ROOT, [STUDY, "ge_tilt5", "5", "10", "allowed"], (0,), []),
-    ("tilt_ge_side5", ROOT, [STUDY, "ge_side5", "5", "10", "allowed"], (0,), []),
+    ("tilt_ge_tilt5", ROOT, [STUDY, "ge_tilt5", "0", "5", "10", "allowed"], (0,), []),
     ("tilt_ge_bracket", ROOT, [STUDY, "ge_bracket", "5", "10", "allowed"], (0,), ["ge_bracket"]),
     ("tilt_ge_winner", ROOT, [STUDY, "ge_winner", "0", "5", "10"], (0,), []),
     ("pin_ge_tilt5", ROOT, [STUDY, "ge_tilt5", "pin", "allowed"], (0,), []),
+    ("ge_side5", ROOT, [NUMBER, "ge_side5"], (0,), []),     # last: it has less than 1% to spare, so it is marginal at best
+    ("tilt_ge_side5", ROOT, [STUDY, "ge_side5", "0", "5", "10", "allowed"], (0,), []),
     ("pin_ge_side5", ROOT, [STUDY, "ge_side5", "pin", "allowed"], (0,), []),
     ("chart", ROOT, ["break-testing/tilt_chart.py", str(NUMBERS/"ge_tilt.png")], (0,), ["tilt_ge_side5"]),
     ("table_at_the_end", ROOT, TABLE, (0,), []),
-    ("piston", PISTON, ["-m", "caldera", "run", "examples/piston_pressure.yaml", "--out", str(RESULTS/"piston")], (0, 1), []),      # 1: a part came out but misses a limit
-    ("piston_heat", PISTON, ["break-testing/piston_study.py", "finished"], (0,), ["piston"]),
 ]
 
 PROOF = {"piston": RESULTS/"piston"/"summary.json"}         # a crash ends with exit 1 too, so this job only counts if it has written this file

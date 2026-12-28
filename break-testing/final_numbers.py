@@ -5,7 +5,7 @@ The final numbers: every finished part, judged once more by the frozen verifier.
     python break-testing/final_numbers.py upright ge_bracket    only these
 
 Nothing is designed or changed. A part is taken as the run that made it stored it. Its new report, summary and log are in
-results/verifier-2/final/<name>, those of the verifier before it still in results/final/<name>. What is there already is not done again,
+results/verifier-3/final/<name>, those of the two verifiers before it still in results/verifier-2/final and results/final. What is there already is not done again,
 unless caldera/ has changed since: every number carries the fingerprints of the verifier and of all the code that found it (folders.py).
 
 ge_bracket_walls, ge_254g_walls: the same parts, held at the walls of the bolt holes only, as GE's winner is.
@@ -70,6 +70,7 @@ def the_part(name, say=print):
     problem = load_problem(source)
     model = build_model(problem, load_geometry(problem.geometry, problem.regions))
     file, part = stored(RESULTS/file)
+    part = dataclasses.replace(part, mass=part.checks["volume"]*problem.material.density)            # the density may be another one now than when it was made
     if name.endswith("_walls"):
         regions, info = walls_only(part)
         part = dataclasses.replace(part, regions=regions)
