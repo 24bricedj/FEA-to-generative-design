@@ -463,3 +463,21 @@ of a finished part are easy ones. In the engine mount they rose by 11% at most, 
 **Hint.** For 1: multiply the chances. For 3: a place without a bound, because its stress rises with every mesh, makes a part unsafe. How many meshes does it take to see that? For 4: the package knows the smallest radius that it gave to the surface itself (`min_gap`), but not that of a part from somewhere else.
 
 **Where.** `caldera/verify.py`: `verify`, `RISE`. Test: `test_a_place_that_the_whole_part_reads_far_too_low_is_found`.
+
+## 26. The edge of a ball, and the slivers behind it
+
+**What it does.** The verifier cuts a ball out of the finished part, reads the highest stress in it on finer and finer meshes, and asks whether it settles. Its cut surface is held at the displacements of the whole part. Two things
+went wrong with that. Where the stress climbs towards a hotter place outside the ball, the highest value lies at the edge of what is read, and it "rose" on every mesh although the stress is finite. And in a thin curved
+wall every reading was up to 1% too low, however fine the ball was.
+
+**Derive.**
+1. Towards the edge of what is read, the stress climbs by g MPa per mm. On mesh k the node next to the edge lies d_k before it, anywhere between 0 and h/2^k with equal chance. What does the ball read on each mesh, and to which
+   value does it settle? How likely is it that the second step is larger than the first, so that "it rises" is said of a finite stress? (Take meshes 0, 1 and 2, so two steps.)
+2. The old repair was a smaller ball around that highest value. Whose stress does its last step belong to? Why may only a ball with its highest value inside answer?
+3. A hollow surface of radius R is cut into flat faces of length h. How thick is the sliver of material between the face and the true surface, at its thickest and on average? A wall of thickness t gets that much
+   thicker. By which share is it too stiff when it is pulled, and when it is bent? The ball has the right thickness, but its cut follows the wall that is too thick. By which share is its stress too low?
+4. Write the answer to 3 as one fraction of two energies that holds for both. Why is it too much in a thick part?
+
+**Hint.** For 1: which condition on d_0, d_1 and d_2 makes the second step the larger one? First keep d_2 fixed. For 3: a given moment bends a wall like 1/t^3, a given curvature gives a stress like t.
+
+**Where.** `caldera/verify.py`: `Ball._read`, `move`, `Ball._facets`. Tests: `tests/test_rising.py`, with the exact solutions in `tests/known_answers.py`.

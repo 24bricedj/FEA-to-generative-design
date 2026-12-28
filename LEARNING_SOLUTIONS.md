@@ -562,3 +562,19 @@ search goes on, sees it rise, finds no bound, and the part fails. Fewer loads, a
 **4.** If the elements do not see the cavity at all, the whole part reads the stress of the bar, S, and the truth is 2 S. The rule looks there as long as `1.4 S` is above the peak, so for every
 peak up to 1.4 S. Between 1.4 S and 2 S it is missed. No factor is safe for a detail that the elements do not see. Its size is: where the surface has a radius smaller than about one element, the reading is not to be
 trusted, whatever it says. In a part of this package no hollow is sharper than half of `min_gap`, unless the geometry file has one.
+
+## 26. The edge of a ball, and the slivers behind it
+
+**1.** Mesh k reads `s_edge - g d_k`. All `d_k` go to 0, so it settles to the stress at the edge, which is finite. The steps are `g (d_0 - d_1)` and `g (d_1 - d_2)`. The second one is larger if `d_0 + d_2 < 2 d_1`. In units of h, `d_0` and
+`u = 2 d_1` lie between 0 and 1, and `d_2` between 0 and 1/4. For a fixed `d_2` the chance of `d_0 + d_2 < u` is `(1 - d_2)^2/2`. The average over `d_2` is `4 (1 - (3/4)^3)/6 = 37/96 = 39%`. So at the edge of a ball the question
+"is the last step the largest?" is hardly better than a coin. (Nested meshes keep their nodes, so there `d_k` never grows, but the order of magnitude stays.) A corner is different: there the reading itself goes to infinity.
+
+**2.** To the hotter place outside. The smaller ball sits on the old edge and reads what comes behind it. If that settles, the first place was cleared by its neighbour. This happened: at a round cavity a place was given "at most 92.7 MPa" where the exact
+stress is 100. A ball with its highest value inside has read everything around it, and every other value in it is lower.
+
+**3.** `h^2/(8R)` in the middle of the face, and two thirds of that on average, call it e. Pulled: `e/t`. Bent: `3e/t`, because the stiffness goes with `t^3`. Pulled, the strain of the cut is too small by `e/t`, and so is the stress. Bent, the curvature is too small by
+`3e/t`. The stress of the ball is `E t/2` times that curvature, with the right t, so it is too low by `3e/t` as well.
+
+**4.** (energy in the sliver) / (energy in the wall). Pulled, both have the same energy density, which gives `e/t`. Bent, the energy density at the surface is three times its average over the thickness, because the average of `y^2` is `t^2/12` and at the surface it is
+`t^2/4`. That gives `3e/t`. All this holds if the wall has to carry a given force or moment. In a thick part the material around the hollow is hardly changed by the sliver and keeps the cut where it is, so less is missing. Measured: bent necks of 2 to 3 elements miss 0.4 to
+1.0% (the fraction says 0.6 to 0.75%, and the error of the stiffness is added anyway), grooves in thick blocks 0 to 0.2% (the fraction says 0.2 to 0.3%).
