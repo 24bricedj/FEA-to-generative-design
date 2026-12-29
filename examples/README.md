@@ -226,11 +226,21 @@ heat:
     - {region: bolts, temperature: 20}                       # held at a temperature by something large
     - {region: pin, flux: 5 W/cm^2}                          # heat that goes in, per area. Negative: it goes out
     - {region: tip, convection: 50 W/(m^2 K), fluid: 25}     # air or a liquid flows past
+load_cases:                              # with a heat block, each one says whether the part is hot or cold in it
+  running: {state: hot, loads: [{region: pin, force: [0, 0, 30 kN]}]}
+  start:   {state: cold, loads: [{region: pin, force: [0, 0, 30 kN]}]}
+  idle:    {state: hot}                  # the heat alone
+constraints: {max_temperature: 150, max_stress: 300}         # °C, anywhere in the part
 ```
 
-**Only `caldera check` uses this block so far.** For the design space, completely solid, it calculates the temperatures once nothing changes any more, the heat
-through each of these surfaces, and the highest von Mises stress of the heat alone and together with each load case. The optimizer and the verifier do not know
-heat. So `run`, `preview` and `verify` refuse a file with this block, instead of making or judging a part without its heat.
+There is one temperature field, the one that the part has once nothing changes any more. A hot load case has it, with the stress that comes from it. A cold one has
+the loads alone. Often the cold one is the worse of the two, so think about both. `max_temperature` holds everywhere and has no load case, because forces do not warm a part.
+
+Every surface of this block gets a solid layer. One that a fluid touches must have it. For the others `keep` can say thickness 0: the optimizer then chooses how much of
+a cooled surface it uses, and under a flux the heat of the empty places still counts, as in the plate of the textbooks that makes heat everywhere. Empty elements conduct a millionth of what the material does (`settings: {void_conductivity: 1e-6}`).
+
+**`run`, `preview` and `verify` refuse a file with this block so far**, because the verifier does not know heat. `caldera check` calculates the temperatures of the
+completely solid design space, the heat through each of these surfaces, and the highest von Mises stress of the heat alone and together with each hot load case.
 
 Temperatures may be in °C, K or °F. Bare numbers are °C, W/(m K), W/(m^2 K), W/m^2 and 1/K, whatever the `units` block says.
 

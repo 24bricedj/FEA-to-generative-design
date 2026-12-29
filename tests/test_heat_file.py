@@ -16,8 +16,13 @@ STEEL = {"name": "test", "E": 70000, "nu": 0.3, "density": 2.7e-3, "yield": 400,
 WARM = {"surfaces": [{"region": "wall", "temperature": 20}, {"region": "tip", "flux": "5 W/cm^2"}]}
 
 
-def with_heat(heat=WARM, material=STEEL, **changes):
-    return load_problem({**copy.deepcopy(BEAM), "material": material, "heat": heat, **changes})
+def hot(cases, state="hot"):
+    """The same load cases, each one saying that the part is hot in it."""
+    return {name: {"state": state, "loads": loads} for name, loads in cases.items()}
+
+
+def with_heat(heat=WARM, material=STEEL, load_cases=None, **changes):
+    return load_problem({**copy.deepcopy(BEAM), "material": material, "heat": heat, "load_cases": hot(load_cases or BEAM["load_cases"]), **changes})
 
 
 # ------------------------------------------------------------------------------ reading it
@@ -34,7 +39,8 @@ def test_the_heat_block_becomes_mm_mW_and_degrees_C():
 @pytest.mark.parametrize("units", [None, {"length": "in", "force": "lbf"}])
 def test_bare_numbers_of_heat_are_always_si(units):
     """W/(m K), W/(m^2 K), W/m^2 and degrees C are what tables and data sheets give, whatever the units block says."""
-    d = {**copy.deepcopy(BEAM), "material": STEEL, "heat": {"surfaces": [{"region": "wall", "convection": 50, "fluid": 25}, {"region": "tip", "flux": 40000}]}}
+    d = {**copy.deepcopy(BEAM), "material": STEEL, "load_cases": hot(BEAM["load_cases"]),
+         "heat": {"surfaces": [{"region": "wall", "convection": 50, "fluid": 25}, {"region": "tip", "flux": 40000}]}}
     p = load_problem({**d, "units": units} if units else d)
     assert np.isclose(p.heat.surfaces[0].convection, 0.05) and np.isclose(p.heat.surfaces[1].flux, 40) and p.material.conductivity == 50
 
@@ -73,6 +79,38 @@ def test_mistakes_in_the_heat_block_are_explained(heat, message):
         with_heat(heat)
 
 
+def test_every_load_case_says_whether_it_is_hot_or_cold():
+    """A part that starts cold carries its loads without the stress of the heat, and that can be the worse case. A default would hide the choice."""
+    loads = BEAM["load_cases"]
+    p = with_heat()
+    assert p.heat.hot == ["down", "side"] and list(p.load_cases) == ["down", "side"] and p.load_cases["down"][0].region == "tip"
+    mixed = {"start": {"state": "cold", "loads": loads["down"]}, "running": {"state": "hot", "loads": loads["down"]}, "idle": {"state": "hot"}}
+    d = {**copy.deepcopy(BEAM), "material": STEEL, "heat": WARM, "load_cases": mixed}
+    p = load_problem(d)
+    assert p.heat.hot == ["running", "idle"] and p.load_cases["idle"] == [] and len(p.load_cases["start"]) == 1
+    for cases, message in ((loads, "load_cases.down.*heat block.*hot or cold.*state: hot"), ({"a": {"state": "warm", "loads": loads["down"]}}, "'warm' is not an option"),
+                           ({"a": {"state": "cold"}}, "load_cases.a is empty"), ({"a": {"loads": loads["down"]}}, "state is missing"),
+                           ({"a": {"state": "hot", "loads": loads["down"], "load": 1}}, "unknown key 'load'")):
+        with pytest.raises(ProblemError, match="(?s)" + message):
+            load_problem({**d, "load_cases": cases})
+    plain = {**copy.deepcopy(BEAM), "load_cases": {"a": {"state": "cold", "loads": loads["down"]}}}
+    assert load_problem(plain).heat is None and len(load_problem(plain).load_cases["a"]) == 1             # without heat every part is cold anyway
+    with pytest.raises(ProblemError, match="load_cases.a.*hot.*no heat block"):
+        load_problem({**plain, "load_cases": {"a": {"state": "hot", "loads": loads["down"]}}})
+
+
+def test_a_limit_on_the_temperature():
+    p = with_heat(constraints={"max_temperature": "176 °F"})
+    assert np.isclose(p.constraints.max_temperature, 80) and p.constraints.max_stress is None                  # it is a limit to work against
+    assert repr(p.constraints) == repr(with_heat(constraints={"max_stress": 5}).constraints).replace("max_stress=5.0", "max_stress=None")
+    with pytest.raises(ProblemError, match="max_temperature needs a heat block"):
+        load_problem({**copy.deepcopy(BEAM), "constraints": {"max_temperature": 80}})
+    with pytest.raises(ProblemError, match="(?s)max_temperature = 20 °C.*nothing.*colder than 20 °C"):
+        with_heat(constraints={"max_temperature": 20})
+    with pytest.raises(ProblemError, match="(?s)compliance.*'idle'.*no load"):
+        load_problem({**copy.deepcopy(BEAM), "material": STEEL, "heat": WARM, "load_cases": {"idle": {"state": "hot"}}, "objective": "compliance", "constraints": {"volume_fraction": 0.5}})
+
+
 def test_a_material_without_the_numbers_for_heat_is_named():
     for key in ("conductivity", "expansion"):
         with pytest.raises(ProblemError, match=f"heat needs material.{key}"):
@@ -98,7 +136,8 @@ def test_heat_and_loads_act_together():
     r = heat_module.heat_solid_part(m)
     assert np.isclose(r.field.T.max(), 20 + 50*40/50, rtol=1e-9) and np.allclose(r.field.flow, [-50*144, 50*144], rtol=1e-9)
     cold = heat_module.heat_solid_part(build_model(with_heat(heat={"surfaces": [{"region": "wall", "temperature": 20}]}), beam_mesh()))
-    loads = check_targets(m).peak
+    loads, together = check_targets(beam(material=STEEL)).peak, check_targets(m).peak
+    assert all(np.isclose(together[c], r.peak[c], rtol=1e-9) for c in m.cases)                        # the optimizer's own solid part (coupled.py) is the same
     assert cold.alone < 1e-9 and all(np.isclose(cold.peak[c], loads[c], rtol=1e-9) for c in m.cases)
     assert all(abs(r.alone - loads[c]) < r.peak[c] < r.alone + loads[c] for c in m.cases)
 
@@ -113,24 +152,28 @@ def test_heat_changes_nothing_in_the_model():
 def test_check_shows_the_heat(tmp_path, capsys):
     """40 mm of the plate between a wall at 20 degrees and an end face of 96 mm^2 that takes up 5 W/cm^2."""
     regions = {"wall": {"plane": {"normal": "x", "offset": 0}}, "end": {"plane": {"normal": "x", "offset": 40}}, "tip": {"box": [[39, -1, 8], [41, 5, 16]]}}
-    changes = dict(regions=regions, material=STEEL, heat={"surfaces": [{"region": "wall", "temperature": 20}, {"region": "end", "flux": "5 W/cm^2"}]})
+    changes = dict(regions=regions, material=STEEL, heat={"surfaces": [{"region": "wall", "temperature": 20}, {"region": "end", "flux": "5 W/cm^2"}]},
+                   load_cases=hot({"down": [{"region": "tip", "force": [0, 0, -100]}]}))
     assert main(["check", str(write_problem(tmp_path, **changes))]) == 0
     out = capsys.readouterr().out
     assert "end: 96 mm^2 around [40, 2, 12]: heat" in out and "wall: 96 mm^2 around [0, 2, 12]: support, heat" in out
     assert "wall: held at 20 °C, 4.8 W flow out" in out and "end: a flux of 5 W/cm^2, 4.8 W flow in" in out
     assert "from 20 to 60 °C" in out and "no thermal stress at 20 °C" in out and re.search(r"heat alone [\d.]+, with the loads: down [\d.]+ MPa", out)
-    assert "note: only `check` knows heat so far" in out
+    assert "  down: hot, force [0, 0, -100] N" in out and re.search(r"peak stress down [\d.]+ \(hot\) MPa", out)
+    assert "note: `run`, `preview` and `verify` refuse a file with a heat block so far" in out
     changes.pop("heat")
+    changes.pop("load_cases")
     assert main(["check", str(write_problem(tmp_path, **changes))]) == 0
     plain = capsys.readouterr().out
     assert "heat" not in plain and "°C" not in plain
-    assert {l for l in plain.splitlines() if l not in out.splitlines()} == {"  wall: 96 mm^2 around [0, 2, 12]: support", "  end: 96 mm^2 around [40, 2, 12]: not used"}
+    assert "hot" not in plain and [l.split(": ")[0].split(";")[0] for l in plain.splitlines() if l not in out.splitlines()] == [
+        "  end", "  wall", "  down", "2880 elements of about 2.2 mm, 1 load cases. Completely solid"]
 
 
 @pytest.mark.parametrize("command", ["run", "preview", "verify"])
 def test_a_part_that_would_ignore_the_heat_is_refused(tmp_path, capsys, command):
     """The optimizer and the verifier do not know heat. To leave it out without a word would be the worst answer."""
-    f = write_problem(tmp_path, material=STEEL, heat=WARM)
+    f = write_problem(tmp_path, material=STEEL, heat=WARM, load_cases=hot({"down": [{"region": "tip", "force": [0, 0, -100]}]}))
     (tmp_path/"part.stl").write_text("")
     assert main([command, *([str(tmp_path/"part.stl")] if command == "verify" else []), str(f), "-o", str(tmp_path/"out")]) == 2
     err = capsys.readouterr().err

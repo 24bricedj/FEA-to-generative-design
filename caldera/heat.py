@@ -66,13 +66,15 @@ def flux_load(nodes, faces, q):
     return q*nodal_areas(nodes, faces)
 
 
-def convection(nodes, faces, h, T_inf):
-    """A fluid of temperature T_inf brings in h (T_inf - T) per area. Returns what that adds to K and to F.
+def film_matrices(nodes, faces, h):
+    """(faces, 3, 3): T is linear on a triangle, so h T goes to its corners as the integral of h N_i N_j, which is h A/12 off the
+    diagonal and h A/6 on it."""
+    return (h*triangle_areas(nodes, faces)/12)[:, None, None]*(np.ones((3, 3)) + np.eye(3))
 
-    T is linear on a triangle, so h T goes to its corners as the integral of h N_i N_j, which is h A/12 off the diagonal and
-    h A/6 on it."""
-    H = (h*triangle_areas(nodes, faces)/12)[:, None, None]*(np.ones((3, 3)) + np.eye(3))
-    return _assemble(faces, H, len(nodes)), flux_load(nodes, faces, h*T_inf)
+
+def convection(nodes, faces, h, T_inf):
+    """A fluid of temperature T_inf brings in h (T_inf - T) per area. Returns what that adds to K and to F."""
+    return _assemble(faces, film_matrices(nodes, faces, h), len(nodes)), flux_load(nodes, faces, h*T_inf)
 
 
 # ------------------------------------------------------------------------ the temperatures
@@ -106,7 +108,7 @@ def steady_heat(nodes, tets, regions, k, surfaces):
 
     Heat in must equal heat out to BALANCE, or SolveError is raised.
     """
-    held = _held_nodes(len(nodes), regions, surfaces)
+    held = held_nodes(len(nodes), regions, surfaces)
     fixed = np.where(held >= 0)[0]
     # Only differences of temperature move heat. Counted from one of the given temperatures, a part without
     # differences has no flow at all, and not the round-off of large numbers that cancel.
@@ -132,7 +134,7 @@ def steady_heat(nodes, tets, regions, k, surfaces):
     return TemperatureField(T + zero, flow)
 
 
-def _held_nodes(n, regions, surfaces):
+def held_nodes(n, regions, surfaces):
     """For every node the number of the surface that holds its temperature, or -1. Refuses heat that has no steady state or no
     clear meaning."""
     if all(s.temperature is None and s.convection is None for s in surfaces):
@@ -183,7 +185,7 @@ def thermal_stress(nodes, tets, u, T, T_ref, E, nu, alpha):
 class HeatedPart:
     field: TemperatureField
     alone: float                  # highest von Mises stress of the heat alone, MPa, where stress is read
-    peak: dict                    # load case -> the same, together with the loads of that case
+    peak: dict                    # hot load case -> the same, together with the loads of that case
 
 
 def heat_solid_part(model):
@@ -193,6 +195,6 @@ def heat_solid_part(model):
     known = field.T, p.heat.reference, m.E, m.nu, m.expansion
     F_th = assemble_thermal_load(model.nodes, model.tets, *known)
     model.solver.factor(np.ones(len(model.V)))
-    U = model.solver.solve(np.column_stack([F_th, F_th[:, None] + model.F]))
+    U = model.solver.solve(np.column_stack([F_th, F_th[:, None] + model.F[:, model.hot]]))
     alone, *peaks = (float((model.weight*mises(thermal_stress(model.nodes, model.tets[model.measured], u, *known))).max()) for u in U.T)
-    return HeatedPart(field, alone, dict(zip(model.cases, peaks)))
+    return HeatedPart(field, alone, dict(zip(p.heat.hot, peaks)))

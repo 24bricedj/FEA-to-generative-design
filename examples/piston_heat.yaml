@@ -42,9 +42,11 @@ supports:
 
 load_cases:
   firing:
-    - {region: crown, pressure: 15}       # 150 bar on the crown and the top land: [1], page 5
-    - {region: land, pressure: 15}
-    - {region: pin, force: [0, 0, 87.1 kN], spread: bearing}             # it pushes back with 15 MPa times the area of the bore. ASSUMPTION: like a round pin in one half of the hole
+    state: hot                            # with the temperatures of the heat block. A cold load case for the start of the engine is still missing
+    loads:
+      - {region: crown, pressure: 15}     # 150 bar on the crown and the top land: [1], page 5
+      - {region: land, pressure: 15}
+      - {region: pin, force: [0, 0, 87.1 kN], spread: bearing}           # it pushes back with 15 MPa times the area of the bore. ASSUMPTION: like a round pin in one half of the hole
 
 # [1], table 10: heat transfer coefficients and temperatures of a car's diesel engine at full load and 4300 rpm, one constant pair for every zone.
 heat:

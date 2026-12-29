@@ -35,6 +35,11 @@ module says which function comes from which phase.
 | 22 | Heat through a surface | it is Phase 3 in 3D, plus the one term that Phase 3 did not have |
 | 23 | Stress from heat | it is short, and it shows what one temperature per tet leaves out |
 | 24 | A temperature that changes inside a tet | it explains stress that is not there, and why quadratic tets do not show it |
+| 25 | Pressure and heat together | |
+| 26 | The edge of a ball, and the slivers behind it | |
+| 27 | Where the stress has no end | |
+| 28 | Heat in the gradient | it is short after your own derivation, and it shows what the hand problem cannot find |
+| 29 | The coolest part | the solid part is the stiffest one, but not always the coolest |
 
 ---
 
@@ -556,3 +561,32 @@ wall every reading was up to 1% too low, however fine the ball was.
 **Hint.** For 1: write down three readings and subtract. For 3: start at p = 0.7 and try. For 4: a chord of a circle.
 
 **Where.** `caldera/verify.py`: `judge`, `sharp`, `turns`, `FOLDED`. Tests: `tests/test_rising.py`, the first part.
+
+## 28. Heat in the gradient
+
+**What it does.** A density changes the temperatures, the temperatures push, and the push changes every response. Dexter derived this gradient by hand before a line of it was built: the three equations are at the top of `caldera/coupled.py`. These are the questions that came up while it was built.
+
+**Derive.**
+1. One element with one displacement and one temperature: p = 3, rho = 0.5, k0 = 4, K0 = 8, A0 = 3, F = Q = 1, and beside it a spring S = 1 that has no density. Find T, u, the stress s = K0 u - A0 T, lam, mu and ds/drho. Which numbers change without the spring? Two of the three terms of the slope
+   are equal here. Which mistakes can this problem therefore not find?
+2. The thermal stress is D (B u - eps_th), so it depends on T directly. Why is dJ/dT of the von Mises stress zero all the same?
+3. The compliance is F.u, and now u also contains what the part grows. What is lam? When is it u? Can F.u become negative?
+4. Some temperatures are given. Then -K_fc T_c stands on the right side, and it depends on the densities too. Why does the gradient need no extra term for it?
+5. Two of the fifteen combinations of a response with force, heat or both have the gradient zero. Which ones?
+
+**Hint.** For 1: K = rho^3 K0 + S. For 2: what do three equal normal stresses do to a von Mises stress? For 4: write K_T T with the whole T, given values included, and take only the rows of the free nodes.
+
+**Where.** `caldera/coupled.py`, `caldera/responses.py`. Tests: `tests/test_coupled.py`, the ones named "gate".
+
+## 29. The coolest part
+
+**What it does.** Before the optimizer starts, `check_targets` refuses limits that no design can meet. For the stiffness that is easy: nothing is stiffer than the solid part. For the highest temperature it is not true, and the code may only refuse what it can prove.
+
+**Derive.**
+1. The part has one given temperature, 0, and heat Q comes in. Show that Q.T can only grow when an element conducts less.
+2. So which temperature of the solid part is a lower bound for the hottest place of every design?
+3. Three nodes and a sink at 0. Node 1 gets the heat 1 and is joined to node 2, node 2 to the sink, node 3 gets the heat 1.5 and is joined to the sink. All conductances are 1. Now add a fourth one between 2 and 3. What happens to the hottest node, and to Q.T?
+
+**Hint.** For 1: Q.T = max over all fields v of (2 Q.v - v.K v).
+
+**Where.** `caldera/model.py`: `_too_hot`. Test: `test_a_part_that_is_too_hot_even_when_it_is_solid_is_refused`.

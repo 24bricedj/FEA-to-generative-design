@@ -100,8 +100,8 @@ class Material:
     nu: float
     density: float               # g/mm^3
     yield_stress: float = None   # MPa
-    # Only heat needs these two. They are not in the text of a material, because saved steps and rounds are found by that text
-    # (optimize.fingerprint). Nothing is saved with heat yet: once it is, the fingerprint has to contain them.
+    # Only heat needs these two. They are not in the text of a material, because saved steps and rounds are found by that text, and
+    # those without heat must still be found. With heat, optimize.fingerprint adds them.
     conductivity: float = field(default=None, repr=False)      # W/(m K) = mW/(mm K)
     expansion: float = field(default=None, repr=False)         # 1/K
 
@@ -171,6 +171,12 @@ class HeatSurface:
 class Heat:
     surfaces: list               # [HeatSurface]; all other surfaces are insulated
     reference: float = 20.0      # degrees C: at this temperature the part has no thermal stress
+    hot: list = field(default_factory=list)        # names of the load cases in which the part has this heat. In the others it is cold
+
+    @property
+    def given(self):
+        """Every temperature that the file gives a surface or a fluid. Without cooling fluxes, nothing gets colder than the lowest one."""
+        return [t for s in self.surfaces for t in (s.temperature, s.fluid) if t is not None]
 
 
 @dataclass
@@ -190,6 +196,7 @@ class Constraints:
     max_compliance: dict = field(default_factory=dict)       # load case -> N mm
     max_displacement: list = field(default_factory=list)     # [DisplacementLimit]
     max_overhang: float = None         # mm^2 of undersides that need support in the build direction (overhang.py)
+    max_temperature: float = field(default=None, repr=False)     # degrees C, anywhere. Out of the text for the same reason as in Material
 
 
 @dataclass
@@ -231,6 +238,7 @@ class Settings:
     p_norm: float = 8.0
     solver: str = "auto"               # auto, direct or multigrid
     part_mesh_size: float = None       # mm, elements of the finished part; None: see part.part_size
+    void_conductivity: float = 1e-6    # what empty elements conduct, as a share of the material. Only with heat
 
 
 @dataclass
@@ -511,7 +519,7 @@ class _Reader:
     def constraints(self, material):
         """The limits. A largest mass becomes a volume here, because with one material they are the same limit."""
         c = _table(self.raw.get("constraints") or {}, "constraints", (),
-                   ("max_stress", "margin", "max_mass", "max_volume", "volume_fraction", "max_compliance", "max_displacement", "max_overhang"))
+                   ("max_stress", "margin", "max_mass", "max_volume", "volume_fraction", "max_compliance", "max_displacement", "max_overhang", "max_temperature"))
         out, w = Constraints(), "constraints."
         if "max_stress" in c:
             out.max_stress = self.pos(c["max_stress"], "stress", w + "max_stress")
@@ -539,6 +547,10 @@ class _Reader:
                 raise ProblemError(f"constraints.volume_fraction must be between 0 and 1, got {out.volume_fraction:g}")
         if "max_overhang" in c:
             out.max_overhang = self.pos(c["max_overhang"], "area", w + "max_overhang")
+        if "max_temperature" in c:
+            out.max_temperature = self.temperature(c["max_temperature"], w + "max_temperature")
+            if "heat" not in self.raw:
+                raise ProblemError("constraints.max_temperature needs a heat block, which says what warms and what cools the part")
         if "max_compliance" in c:
             v = c["max_compliance"]
             v = v if isinstance(v, dict) else {name: v for name in self.cases}
@@ -585,7 +597,34 @@ class _Reader:
                     if isinstance(err, ProblemError):
                         raise
                     raise ProblemError(f"{w}: expected a number, got {v!r}") from err
+        if out.void_conductivity >= 1:
+            raise ProblemError(f"settings.void_conductivity = {out.void_conductivity:g}: it is a share of the conductivity of the material, such as 1e-6")
         return out
+
+    def load_case(self, given, where):
+        """The loads of one load case, and whether the part is hot in it (None: the file does not say).
+
+        A list of loads, or {state: hot, loads: [...]}. A hot load case may have no loads at all."""
+        if not isinstance(given, dict) or not {"state", "loads"} & set(given):
+            return [self.load(l, f"{where}[{i}]") for i, l in enumerate(_list(given, where))], None
+        _table(given, where, ("state",), ("loads",))
+        hot = _choice(given["state"], ("hot", "cold"), where + ".state") == "hot"
+        if hot and "heat" not in self.raw:
+            raise ProblemError(f"{where} is hot, but the file has no heat block that says what warms the part")
+        none = hot and not given.get("loads")
+        return [] if none else [self.load(l, f"{where}[{i}]") for i, l in enumerate(_list(given.get("loads"), where))], hot
+
+    def limits_with_heat(self, heat, c, objective):
+        """Whether the limits make sense together with the heat."""
+        if c.max_temperature is not None and heat.given:                          # without one, heat.held_nodes explains what is missing
+            coldest, hottest = min(heat.given), max((s.temperature for s in heat.surfaces if s.temperature is not None), default=-np.inf)
+            if c.max_temperature <= coldest:
+                raise ProblemError(f"constraints.max_temperature = {c.max_temperature:g} °C: nothing in the heat block is colder than {coldest:g} °C, so no part can be")
+            if c.max_temperature < hottest:
+                raise ProblemError(f"constraints.max_temperature = {c.max_temperature:g} °C, but the heat block holds a surface at {hottest:g} °C")
+        for name, loads in self.cases.items():
+            if objective == "compliance" and not loads:
+                raise ProblemError(f"objective 'compliance': the load case {name!r} has no load, and compliance is the work of the loads")
 
     def read(self):
         """All blocks, in an order where each finds the names it refers to, and whether they make sense together."""
@@ -600,18 +639,25 @@ class _Reader:
         supports = [self.support(s, f"supports[{i}]") for i, s in enumerate(_list(self.raw["supports"], "supports"))]
         if not isinstance(self.raw["load_cases"], dict) or not self.raw["load_cases"]:
             raise ProblemError("load_cases is empty: name at least one, such as vertical: [{region: pin, force: [0, 0, 1000]}]")
+        heat = self.heat(material) if "heat" in self.raw else None
         for name, ls in self.raw["load_cases"].items():
-            w = f"load_cases.{name}"
-            self.cases[name] = [self.load(l, f"{w}[{i}]") for i, l in enumerate(_list(ls, w))]
+            self.cases[name], hot = self.load_case(ls, f"load_cases.{name}")
+            if heat and hot is None:
+                raise ProblemError(f"load_cases.{name}: the file has a heat block, so every load case must say whether the part is hot or cold in it, for example "
+                                   f"{name}: {{state: hot, loads: [...]}}. A part that starts cold carries its loads without thermal stress, and that can be the worse case")
+            if hot:
+                heat.hot.append(name)
         objective = _choice(self.raw["objective"], ("mass", "volume", "compliance"), "objective")
         c = self.constraints(material)
         if objective == "compliance":
             if c.max_volume is None and c.volume_fraction is None:
                 raise ProblemError("objective 'compliance' needs a limit on material: constraints.max_mass, max_volume or "
                                    "volume_fraction. Without one the stiffest part is a solid block")
-        elif c.max_stress is None and not c.max_compliance and not c.max_displacement:
-            raise ProblemError(f"objective {objective!r} needs a limit to work against: constraints.max_stress, max_compliance "
-                               "or max_displacement. Without one the lightest part is no part at all")
+        elif c.max_stress is None and not c.max_compliance and not c.max_displacement and c.max_temperature is None:
+            raise ProblemError(f"objective {objective!r} needs a limit to work against: constraints.max_stress, max_compliance, "
+                               "max_displacement or max_temperature. Without one the lightest part is no part at all")
+        if heat:
+            self.limits_with_heat(heat, c, objective)
         m = _table(self.raw.get("manufacturing") or {}, "manufacturing", (), ("min_wall", "min_gap", "build_direction"))
         manufacturing = Manufacturing(
             self.pos(m["min_wall"], "length", "manufacturing.min_wall") if "min_wall" in m else None,
@@ -629,7 +675,7 @@ class _Reader:
             supports=supports, load_cases=self.cases, objective="compliance" if objective == "compliance" else "mass",
             constraints=c, stress=self.stress(), manufacturing=manufacturing, settings=self.settings(),
             keep=[self.zone(z, f"keep[{i}]") for i, z in enumerate(self.raw.get("keep") or [])],
-            void=void, heat=self.heat(material) if "heat" in self.raw else None)
+            void=void, heat=heat)
 
 
 def is_shape(selector):

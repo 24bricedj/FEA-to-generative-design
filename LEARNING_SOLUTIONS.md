@@ -668,3 +668,26 @@ between 0.5 and 1. 0.71 is `2^-0.5`, the rate p = 0.5, and 0.87 is `2^-0.2`. Wha
 
 **4.** The wall and the axis enclose 59 degrees, so it rises by 31 degrees around the point. A chord of length h in a circle of radius R rises by `asin(h/(2R))` against the tangent. That is 18 degrees at `R = h/(2 sin 18) = 1.6 h`. But every neighbour has to lie that high, so
 the nearest one decides, at about 0.7 h, and that gives `R = 1.1 h`. A cavity with a radius of one element is not resolved by the mesh anyway. A round groove never counts as a pit, because along the groove its surface does not rise at all.
+
+## 28. Heat in the gradient
+
+**1.** `rho^3 = 1/8`. `T = Q/(rho^3 k0) = 2`. `F_th = rho^3 A0 T = 0.75` and `K = rho^3 K0 + S = 2`, so `u = 1.75/2 = 0.875` and `s = 7 - 6 = 1`. `lam = K0/K = 4`. `A^T lam = rho^3 A0 lam = 1.5`, so `mu = (-A0 + 1.5)/(rho^3 k0) = -3`.
+With `p rho^2 = 0.75` the slope is `0.75 (lam A0 T - lam K0 u - mu k0 T) = 0.75 (24 - 28 + 24) = 15`. Without the spring K = 1, and then u = 1.75, s = 8, lam = 8, mu = 0 and the slope is -48. The first and the third term are both 18, so a code that leaves out one of them gives the same wrong -3, whichever it is.
+The check is short: `s(rho) = 14/(8 rho^3 + 1) - 3/(4 rho^3)`, and its derivative at 1/2 is `-21 + 36 = 15`.
+
+**2.** `D eps_th` is the same number in x, y and z, and no shear. The von Mises stress contains only differences of normal stresses, so it does not see it. Heat reaches it through u alone. For the largest principal stress it would be different.
+
+**3.** `K lam = F`, so lam is the displacement under the forces alone. It is u only in a cold case. Yes: a bar that is pushed from both ends and grows more than it is pressed together moves against its forces, and F.u < 0. So the objective is scaled with the compliance of the forces alone, which is never zero.
+
+**4.** The free rows are `(K_T T)_f = Q_f` with the whole T. Their derivative by rho_e is `K_ff dT_f/drho_e + (dK_T/drho_e T)_f = 0`, and the second part contains the given temperatures already. Multiplied by mu, which is zero at the given nodes, it is `k'(rho_e) mu_e.k_e0 T_e`, with all four corners in T_e.
+
+**5.** The highest temperature with the force only, because forces do not warm a part here. And the compliance with heat only, because it is the work of the forces, and there are none.
+
+## 29. The coolest part
+
+**1.** `2 Q.v - v.K v` is largest at `v = T`, where it is `Q.T`. If an element conducts less, `v.K v` gets smaller for every v, or stays. So the expression grows for every v, and so does its maximum.
+
+**2.** `Q.T/sum(Q)`, the average where the heat comes in, each place counted with its heat. For any design it is at least as high as for the solid part, and the hottest place is at least as hot as an average. All Q must be positive for that.
+
+**3.** Before: `T2 = 1`, `T1 = 2`, `T3 = 1.5`. After: `3 T2 - T1 - T3 = 0`, `T1 = T2 + 1` and `2 T3 - T2 = 1.5`, so `T2 = 1.167`, `T3 = 1.333` and `T1 = 2.167`. The hottest node got hotter, although something conducts more: the heat of node 3 now also goes through node 2.
+`Q.T` went from 4.25 to 4.17. So a solid part that is a little too hot is no proof, and there the code only warns.

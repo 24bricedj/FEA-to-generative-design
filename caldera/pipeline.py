@@ -340,7 +340,7 @@ def taught(model, lessons):
                     max_volume=c.max_volume and c.max_volume*lessons.volume, volume_fraction=c.volume_fraction and c.volume_fraction*lessons.volume,
                     max_overhang=c.max_overhang and c.max_overhang*lessons.overhang)
     new = replace(model, problem=replace(model.problem, constraints=tight), kappa=lessons.kappa if c.max_stress else None)
-    new.__dict__.update({k: model.__dict__[k] for k in ("solver", "stress") if k in model.__dict__})        # the mesh is the same
+    new.__dict__.update({k: model.__dict__[k] for k in ("solver", "stress", "warmth") if k in model.__dict__})        # the mesh is the same
     return new
 
 
@@ -500,7 +500,7 @@ def check(source, log=print):
 
 
 def _without_heat(problem):
-    """Refuse a problem with heat. The optimizer and the verifier do not know it, and a part that leaves it out without a word would be wrong."""
+    """Refuse a problem with heat. The verifier does not know it, and a part that leaves it out without a word would be wrong."""
     if problem.heat:
         raise ProblemError("the problem file has a heat block, and so far only `caldera check` can use it. A part that is designed or judged here would "
                            "ignore the heat. Take the block out to go on with the loads alone")
@@ -517,9 +517,9 @@ def _show_heat(model, say):
         say(f"  {s.region}: {what}, {abs(q)/1e3:.4g} W flow {'in' if q > 0 else 'out'}")
     T = r.field.T
     say(f"  temperatures from {T.min():.4g} to {T.max():.4g} °C, hottest near {as_written(np.round(model.nodes[T.argmax()], 1))}")
-    say(f"  peak stress, with no thermal stress at {heat.reference:.4g} °C: heat alone {r.alone:.3g}, with the loads: "
-        + ", ".join(f"{k} {v:.3g}" for k, v in r.peak.items()) + " MPa")
-    say("note: only `check` knows heat so far. The optimizer and the verifier do not, so `run`, `preview` and `verify` refuse a file with a heat block")
+    say(f"  peak stress, with no thermal stress at {heat.reference:.4g} °C: heat alone {r.alone:.3g}"
+        + (", with the loads: " + ", ".join(f"{k} {v:.3g}" for k, v in r.peak.items()) if r.peak else "") + " MPa")
+    say("note: `run`, `preview` and `verify` refuse a file with a heat block so far, because the verifier does not know heat")
 
 
 def _begin(problem, coarsen, say):
@@ -533,13 +533,14 @@ def _begin(problem, coarsen, say):
         where = f"{r.area(X):.4g} mm^2 around {at[0]}" if len(at) == 1 else (
             f"{len(at)} surfaces, {r.area(X):.4g} mm^2 in all, at {', '.join(at[:-1][:7])}{' ...' if len(at) > 8 else ''} and {at[-1]}")
         say(f"  {name}: {where}: " + (", ".join(used) or "not used"))
+    state = {n: "hot, " if is_hot else "cold, " for n, is_hot in zip(model.cases, model.hot)} if problem.heat else {}
     for name, F in zip(model.cases, model.F.T.reshape(len(model.cases), -1, 3)):
         total = lambda f, unit: "[" + ", ".join(f"{round(v/unit, 2) + 0.0:.6g}" for v in f.sum(axis=0)) + "]"
-        say(f"  {name}: force {total(F, 1)} N, moment about the origin {total(np.cross(X, F), 1000)} N m")
+        say(f"  {name}: {state.get(name, '')}force {total(F, 1)} N, moment about the origin {total(np.cross(X, F), 1000)} N m")
     solid = check_targets(model)
     say(f"{len(model.tets)} elements of about {model.mesh.size:.2g} mm, {len(model.cases)} load cases. Completely solid: "
         f"{solid.volume*problem.material.density:.4g} g, of which {100*model.V[model.keep].sum()/solid.volume:.0f}% must stay; peak stress "
-        + ", ".join(f"{k} {v:.3g}" for k, v in solid.peak.items()) + " MPa")
+        + ", ".join(f"{k} {v:.3g}" + (" (hot)" if state.get(k) == "hot, " else "") for k, v in solid.peak.items()) + " MPa")
     notes, thin = [*model.notes, *solid.notes], thin_cad_wall(model)
     if thin:
         notes.append(f"the geometry file has a wall of {thin[0]:.2f} mm near {np.round(thin[1], 1).tolist()}, thinner than min_wall = "

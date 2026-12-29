@@ -72,7 +72,7 @@ Finest mesh (2 mm). In brackets: the meshes of 4, 3 and 2 mm. Stress is the high
 
 ## What the tool is missing for a piston
 
-1. Heat in `caldera run`: neither the optimizer nor the verifier knows it. The coupled gradient is Dexter's to derive.
+1. Heat in the verifier. The optimizer knows it since 29 December, with the gradient that Dexter derived by hand (`caldera/coupled.py`, branch `heat-3`).
 2. Properties that change with temperature. The yield stress falls from 211 to 90 MPa between 20 and 250 °C, the tool has one number for all of it.
 3. Contact: the pin in its bore, the rings in their grooves, the skirt in the cylinder. The heat makes the crown 0.43 mm wider, so the real shape has to be smaller when it is cold. By how much, the tool cannot say.
 4. Inertia and the side force from the connecting rod (both open, see the top), and the other moments of the cycle.
