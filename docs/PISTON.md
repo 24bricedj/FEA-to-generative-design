@@ -70,6 +70,44 @@ Finest mesh (2 mm). In brackets: the meshes of 4, 3 and 2 mm. Stress is the high
 
 **It can grow.** The supports hold six averages, as many as a body has rigid motions, and the loads balance each other to 0.04%. So the supports carry almost nothing and add no stress when the piston gets hot.
 
+## The problem file for a design with heat
+
+It waits for the two open loads, and nothing has been designed with it. It is `examples/piston_heat.yaml` with these blocks in place of its own:
+
+```yaml
+load_cases:
+  firing:                                 # full load, the piston is warm
+    state: hot
+    loads: &loads
+      - {region: crown, pressure: 15}
+      - {region: land, pressure: 15}
+      - {region: pin, force: [0, 0, 87.1 kN], spread: bearing}
+      # OPEN: inertia
+      # OPEN: the side force from the connecting rod
+  cold firing:                            # the same loads before the piston is warm. ASSUMPTION
+    state: cold
+    loads: *loads
+  # OPEN: more load cases, once the two loads above are known
+constraints:
+  max_stress: 96 MPa                      # ASSUMPTION as before: the yield stress at 200 °C divided by 1.5
+  margin: 5%
+  # OPEN: max_temperature
+```
+
+What is missing before it can be used:
+
+| What | Why | Who |
+|---|---|---|
+| Inertia, and the side force from the connecting rod | no number here has them | Dexter, by hand |
+| The load cases that belong to them | one moment of the cycle cannot show which one decides | follows from those two |
+| A limit for the temperature | completely solid, the crown already reaches 240 °C, so a limit near that leaves no room | Dexter's decision, with a source |
+| Heat on the surfaces that the design makes | see below | a new term in the gradient, by hand first |
+| A stress limit that falls with the temperature | 96 MPa belongs to 200 °C. At 240 °C the yield stress is about 100 MPa, and divided by 1.5 that is 67 MPa | also a new term in the gradient |
+| A verifier that knows heat | until then the piston could only be called "checked, not verified" | needs Dexter's yes, `caldera/verify.py` is frozen |
+
+**The fourth row stops a useful design even with both loads.** Convection has no density in the gradient, so every surface that a fluid touches stays solid. On this piston a fluid touches every surface, the inside and the underside too.
+The optimizer could then only make closed cavities between solid walls, and nobody can cast those or empty them.
+
 ## What the tool is missing for a piston
 
 1. Heat in the verifier. The optimizer knows it since 29 December, with the gradient that Dexter derived by hand (`caldera/coupled.py`, branch `heat-3`).

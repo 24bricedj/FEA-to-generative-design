@@ -8,11 +8,13 @@ material and the goal. These are in this folder:
 | `engine_mount.yaml` | an engine mount from a STEP file: the lightest part that stays below 300 MPa in three load cases |
 | `upright.yaml` | a suspension upright from a STEP file: lightest part with a stress limit and a displacement limit |
 | `ge_bracket.yaml` | the GE bracket of Phases 8 to 10. Its geometry is licensed and not in this repository |
+| `heat_bracket.yaml`, `heat_bracket_cold.yaml` | a small bracket with a warm bearing, designed for its force and its heat together, and for the force alone. Every number in it is an assumption |
+| `heated_plate.yaml` | a plate with 25 hot pins and one cold bolt: heat alone, no force |
 | `piston_pressure.yaml`, `piston_heat.yaml` | a first concept of a piston, without and with its heat. Its loads are partly assumptions: [docs/PISTON.md](../docs/PISTON.md) |
 | `ge_bracket_side5.yaml`, `ge_bracket_tilt5.yaml` | the same bracket for pulls that are not quite straight: with a side force of 5% of each pull along the pin, and with each pull tilted by 5°. The bolts hold only the walls of their holes, as on GE's winner |
 
 `ge_winner.py` turns the winner of GE's challenge into a problem for `caldera verify`, from data that is not here either.
-The `make_*.py` scripts draw the design spaces of the first two and of the piston.
+The `make_*.py` scripts draw the design spaces of the first two, of the piston and of the parts with heat.
 
 ```bash
 caldera check   examples/engine_mount.yaml     # is everything there, and possible at all? (seconds)
@@ -204,7 +206,8 @@ manufacturing: {min_wall: 1.5, min_gap: 3}
 ```
 
 Walls and rods below `min_wall` are thickened, holes and gaps below `min_gap` are closed. Without `min_gap` it is twice
-`min_wall`.
+`min_wall`. Thin walls also get a reserve of a quarter of `part_mesh_size`, for what the triangles of the finished part cut off. So make a solid layer of `keep` thicker than `min_wall` by
+that much, or the part gets heavier than its design: the plate with 25 pins did by 25%.
 
 The report says how much of the surface is an underside flatter than 45 degrees, which a printer has to support, and
 which build direction has the least of it. To choose the direction yourself, add `build_direction: z` (or `-x`, or
@@ -239,8 +242,14 @@ the loads alone. Often the cold one is the worse of the two, so think about both
 Every surface of this block gets a solid layer. One that a fluid touches must have it. For the others `keep` can say thickness 0: the optimizer then chooses how much of
 a cooled surface it uses, and under a flux the heat of the empty places still counts, as in the plate of the textbooks that makes heat everywhere. Empty elements conduct a millionth of what the material does (`settings: {void_conductivity: 1e-6}`).
 
-**`run`, `preview` and `verify` refuse a file with this block so far**, because the verifier does not know heat. `caldera check` calculates the temperatures of the
-completely solid design space, the heat through each of these surfaces, and the highest von Mises stress of the heat alone and together with each hot load case.
+**`run` checks a part with heat, but does not verify it.** The verifier does not know heat. So the finished part is solved twice: on its own mesh and on one with elements of
+half the size, with a temperature that changes inside every element. What is compared with a limit is the second reading plus all of its change from the first one. That is enough
+if every finer mesh at least halves the error, and two meshes cannot show that it does. Where the stress keeps rising in a sharp inside corner, there is no bound and the limit counts as
+missed. The log, the report and `summary.json` (`"verified": false`) all say "checked, not verified". The second mesh has 8 times as many elements and needs most of the memory;
+a larger `part_mesh_size` makes both coarser. `verify` refuses a file with this block.
+
+`caldera check` calculates the temperatures of the completely solid design space, the heat through each of these surfaces, and the highest von Mises stress of the heat alone and
+together with each hot load case.
 
 Temperatures may be in °C, K or °F. Bare numbers are °C, W/(m K), W/(m^2 K), W/m^2 and 1/K, whatever the `units` block says.
 

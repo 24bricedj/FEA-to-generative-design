@@ -1,0 +1,40 @@
+# A small bracket with a warm bearing: four bolts on a cool wall, 8 kN and 40 W in the middle. Our own example, and every number in it is an ASSUMPTION. NOT FOR USE.
+#
+#   caldera run examples/heat_bracket.yaml
+#
+# The verifier does not know heat, so the finished part is checked on two meshes and not verified. heat_bracket_cold.yaml is the same bracket, designed for
+# the force alone. break-testing/heat_bracket_study.py puts both parts under the force and the heat of this file.
+
+name: bracket with a warm bearing
+geometry:
+  file: heat_bracket.step                 # drawn by make_heat_parts.py
+  mesh_size: 2
+material: 6061-T6                         # the library knows its conductivity, 167 W/(m K), and its expansion, 23.4 um/(m K)
+
+regions:
+  bolts: {cylinder: {axis: y, radius: 4}}          # all four: only the radius is given
+  seat: {cylinder: {axis: y, radius: 6}}
+supports:
+  - {region: bolts, fix: xyz}
+load_cases:
+  start:                                  # the force is there before the bracket is warm
+    state: cold
+    loads: [{region: seat, force: [0, 0, -8 kN], spread: bearing}]
+  running:
+    state: hot
+    loads: [{region: seat, force: [0, 0, -8 kN], spread: bearing}]
+
+heat:
+  reference: 20                           # no thermal stress at the temperature of assembly
+  surfaces:
+    - {region: bolts, temperature: 20}    # the wall behind it stays cool
+    - {region: seat, flux: 6.63 W/cm^2}   # 40 W of friction, spread evenly over 6.03 cm^2
+
+keep:
+  - {around: bolts, thickness: 3}
+  - {around: seat, thickness: 3}
+objective: mass
+constraints: {max_stress: 140 MPa, max_temperature: 50, margin: 5%}          # 1.7 times below yield. 50 °C is chosen so that both limits matter
+stress: {exclude: 3}
+manufacturing: {min_wall: 2}
+settings: {part_mesh_size: 2}             # the second mesh of the check has 8 times as many elements, half as large

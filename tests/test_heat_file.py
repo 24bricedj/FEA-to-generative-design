@@ -160,7 +160,7 @@ def test_check_shows_the_heat(tmp_path, capsys):
     assert "wall: held at 20 °C, 4.8 W flow out" in out and "end: a flux of 5 W/cm^2, 4.8 W flow in" in out
     assert "from 20 to 60 °C" in out and "no thermal stress at 20 °C" in out and re.search(r"heat alone [\d.]+, with the loads: down [\d.]+ MPa", out)
     assert "  down: hot, force [0, 0, -100] N" in out and re.search(r"peak stress down [\d.]+ \(hot\) MPa", out)
-    assert "note: `run`, `preview` and `verify` refuse a file with a heat block so far" in out
+    assert "note: the verifier does not know heat. `caldera run` checks the finished part on two meshes instead" in out
     changes.pop("heat")
     changes.pop("load_cases")
     assert main(["check", str(write_problem(tmp_path, **changes))]) == 0
@@ -170,14 +170,13 @@ def test_check_shows_the_heat(tmp_path, capsys):
         "  end", "  wall", "  down", "2880 elements of about 2.2 mm, 1 load cases. Completely solid"]
 
 
-@pytest.mark.parametrize("command", ["run", "preview", "verify"])
-def test_a_part_that_would_ignore_the_heat_is_refused(tmp_path, capsys, command):
-    """The optimizer and the verifier do not know heat. To leave it out without a word would be the worst answer."""
+def test_a_part_that_would_ignore_the_heat_is_refused(tmp_path, capsys):
+    """The verifier does not know heat. To leave it out without a word would be the worst answer."""
     f = write_problem(tmp_path, material=STEEL, heat=WARM, load_cases=hot({"down": [{"region": "tip", "force": [0, 0, -100]}]}))
     (tmp_path/"part.stl").write_text("")
-    assert main([command, *([str(tmp_path/"part.stl")] if command == "verify" else []), str(f), "-o", str(tmp_path/"out")]) == 2
+    assert main(["verify", str(tmp_path/"part.stl"), str(f), "-o", str(tmp_path/"out")]) == 2
     err = capsys.readouterr().err
-    assert "heat" in err and "`caldera check`" in err and "Traceback" not in err and not (tmp_path/"out").exists()
+    assert "verifier does not know heat" in err and "Traceback" not in err and not (tmp_path/"out").exists()
 
 
 # ------------------------------------------------------------------------------ without heat

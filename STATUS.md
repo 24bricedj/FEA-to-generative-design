@@ -16,7 +16,8 @@ How each part got there, the comparison with the phase scripts and the findings 
 - **The published `phase8-ge-benchmark/ge_bracket_254g.stl`** has a pinhole and two sharp dents. No peak stress can be stated for that file (finding 1).
 - **One fast test, now and then, on GitHub's Linux computers.** The same code passed, failed (`04629a6`, 25 December) and passed again. In
   `test_a_problem_file_becomes_a_part_that_meets_its_limits` the plate met its limits but weighed 8.32 g, and the test allows 7.78 g. The grams depend on the
-  computer (finding 41). Neither the test nor the optimizer was changed.
+  computer (finding 41). Neither the test nor the optimizer was changed. Since 29 December it also fails here on Windows with 2 threads: 8.25 g, the same to the last digit with the code
+  from before the heat work.
 
 ## Final numbers
 
@@ -50,7 +51,10 @@ The model is linear and static, with perfectly rigid supports or free ball joint
   Windows). [NIGHT_REPORT.md](NIGHT_REPORT.md) has the evidence.
 - **Heat in the optimizer (H3), on the branch `heat-3` only:** the coupled gradient as Dexter derived it (`caldera/coupled.py`). Every load case says whether it is hot or cold, and
   `max_temperature` is a limit. The gates are the ones named "gate" in `tests/test_coupled.py`: the problem solved by hand, finite differences (1e-6 allowed, 1.6e-8 found), every term left out once, and
-  the same results as before without heat, to the last bit. `run`, `preview` and `verify` still refuse heat.
+  the same results as before without heat, to the last bit.
+- **Parts designed for heat (H4), on the branch `heat-4` only:** `caldera run` takes limits on temperature and stress together and checks the finished part on two meshes (`caldera/heat_check.py`).
+  Such a part is **checked, not verified**: the verifier does not know heat, and `verify` still refuses it. A small bracket designed for its 8 kN alone (37.1 g) reaches at most 198.5 MPa and 51.4 °C
+  when its bearing also gives off 40 W. Designed for both it weighs 40.1 g and reaches 135.7 MPa and 48.2 °C (limits 140 MPa and 50 °C). [HEAT_REPORT.md](HEAT_REPORT.md) has the evidence.
 - **Thermal stress on quadratic tets, on the branch `heat-2` only** (`caldera/heat_quadratic.py`): the temperature varies inside each tet. A free block with a linear
   temperature shows no stress (linear tets: 90 MPa). Thick cylinder and hollow sphere converge with order 1.8 to 1.9 (linear tets: 0.8 to 1.0). Calculated, not tested.
   `caldera check` still uses the linear tets.

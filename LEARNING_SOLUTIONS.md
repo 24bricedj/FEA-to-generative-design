@@ -691,3 +691,17 @@ The check is short: `s(rho) = 14/(8 rho^3 + 1) - 3/(4 rho^3)`, and its derivativ
 
 **3.** Before: `T2 = 1`, `T1 = 2`, `T3 = 1.5`. After: `3 T2 - T1 - T3 = 0`, `T1 = T2 + 1` and `2 T3 - T2 = 1.5`, so `T2 = 1.167`, `T3 = 1.333` and `T1 = 2.167`. The hottest node got hotter, although something conducts more: the heat of node 3 now also goes through node 2.
 `Q.T` went from 4.25 to 4.17. So a solid part that is a little too hot is no proof, and there the code only warns.
+
+## 30. Two meshes and a grey edge
+
+**1.** `a = v + c h^p` and `b = v + c h^p/2^p`. So `a - b = c h^p (1 - 1/2^p)`, and `b - v = (a - b)/(2^p - 1)`.
+
+**2.** What is left is `|b - a|/(2^p - 1)`. One more step is enough if `2^p - 1 >= 1`, so for `p >= 1`: every mesh has to halve the error at least.
+For p = 2 a third of the step is left, and the bound is two thirds of a step too high. For p = 1/2 there are 2.41 steps left, and 1.41 of them are missing. At a sharp inside corner p is negative (section 27): every mesh adds more than the one before, and no number of steps is enough. That is why such a place gets no bound.
+
+**3.** None. The errors are -0.6 and +1.3 MPa: they change their sign and grow. The two meshes are not the same shape. The first one has flat triangles between its nodes, the second one has its new nodes on the smooth surface. The bound, 218.1 MPa, lies above the exact value all the same, but two readings cannot show that it always does. So the part is checked and not verified.
+
+**4.** Let the mass be 1 and the conductivity 1.
+(a) Solid area `1 - g`, grey area `g/rho`, which conducts `rho^3 g/rho = rho^2 g`. Together `1 - g (1 - rho^2) = 0.88`, so the bar gets 1/0.88 = 1.14 times as warm.
+(b) The solid piece has the length `1 - g` and the grey one `g/rho`, both with the area 1. Their resistances add up to `1 - g + g/rho^4 = 0.84 + 2.56 = 3.4`. The solid bar has the length `1 - g + g/rho = 1.16` and the area 1/1.16, so it resists 1.16^2 = 1.35. The bar with the slice gets 2.5 times as warm.
+The bracket has 40/29 = 1.38. That is closer to (a): most of its grey elements lie along the sides of its members, but some of its thin places are grey all the way through.

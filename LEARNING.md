@@ -40,6 +40,7 @@ module says which function comes from which phase.
 | 27 | Where the stress has no end | |
 | 28 | Heat in the gradient | it is short after your own derivation, and it shows what the hand problem cannot find |
 | 29 | The coolest part | the solid part is the stiffest one, but not always the coolest |
+| 30 | Two meshes and a grey edge | it says what "checked, not verified" is worth, and why a design is warmer than its part |
 
 ---
 
@@ -590,3 +591,17 @@ wall every reading was up to 1% too low, however fine the ball was.
 **Hint.** For 1: Q.T = max over all fields v of (2 Q.v - v.K v).
 
 **Where.** `caldera/model.py`: `_too_hot`. Test: `test_a_part_that_is_too_hot_even_when_it_is_solid_is_refused`.
+
+## 30. Two meshes and a grey edge
+
+**What it does.** The verifier does not know heat. So a heated part is solved on two meshes, with elements of the size h and h/2, and the value that is compared with a limit is `b + |b - a|`: the second reading plus the whole last step. And a design is warmer than the part that is made of it, because a grey element weighs `rho` but conducts `rho^3`. `caldera run` learns that difference from its last part.
+
+**Derive.**
+1. A reading on elements of the size h is `v + c h^p`, where v is the exact value. How far is b from v, in terms of a, b and p?
+2. For which p is `b + |b - a|` enough? How much too high is it for p = 2, and how much too low for p = 1/2? What happens at a sharp inside corner?
+3. The heated tube of the tests has 214.9 MPa exactly, and its two readings are 214.3 and 216.2 MPa. Which p is that?
+4. A bar carries heat along its length. A share g of its mass is grey, with the density rho. How much warmer does it get than a solid bar with the same mass and the same length, if the grey elements (a) lie along its sides, (b) are a slice that all the heat has to cross? Take g = 0.16 and rho = 0.5. A small bracket got 40 K warmer than its bolts as a design and 29 K as a part. Which of the two is that closer to?
+
+**Hint.** For 1: write down a and b and get rid of c. For 4: conductances add up in (a), resistances in (b).
+
+**Where.** `caldera/heat_check.py`: `check_heat`. `caldera/pipeline.py`: `learn`, `wasted`. Tests: `tests/test_heat_check.py`, `tests/test_heat_run.py`.

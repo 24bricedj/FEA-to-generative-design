@@ -50,6 +50,22 @@ def test_the_examples_can_be_set_up(name):
         assert np.allclose(m.solver.forces, np.linalg.solve(arms, -np.transpose(tyre)), atol=60)
 
 
+@pytest.mark.parametrize("name, cases, watts", [("heat_bracket", 2, 40), ("heat_bracket_cold", 1, 0), ("heated_plate", 1, 15)])
+def test_the_examples_with_heat_can_be_set_up(name, cases, watts):
+    p = load_problem(EXAMPLES/f"{name}.yaml")
+    m = build_model(p, load_geometry(p.geometry, p.regions, 1.5))
+    assert set(m.regions) == set(p.regions) and len(m.cases) == cases and not [n for n in m.notes if "corner" in n or "added" in n]
+    assert np.isclose(sum(s.flux*m.regions[s.region].area(m.nodes)/1000 for s in p.heat.surfaces if s.flux) if p.heat else 0, watts, rtol=0.02)       # W
+
+
+def test_the_two_brackets_differ_only_in_their_heat():
+    """Otherwise a comparison of the two would say nothing about the heat."""
+    warm, cold = (yaml.safe_load((EXAMPLES/f"heat_bracket{n}.yaml").read_text(encoding="utf-8")) for n in ("", "_cold"))
+    same = lambda d: {k: v for k, v in d.items() if k not in ("name", "heat", "load_cases", "constraints")}
+    assert same(warm) == same(cold) and warm["load_cases"]["start"]["loads"] == warm["load_cases"]["running"]["loads"] == cold["load_cases"]["start"]
+    assert {k: v for k, v in warm["constraints"].items() if k != "max_temperature"} == cold["constraints"]
+
+
 def test_the_two_brackets_for_side_loads_have_the_loads_that_they_promise():
     """Their loads are typed as numbers. GE's four loads and all limits are those of ge_bracket.yaml, and every pull comes twice more: with 5% of it
     along the pin, or tilted by 5 degrees, towards both ends. (Read as text, because the licensed geometry is not here.)"""
