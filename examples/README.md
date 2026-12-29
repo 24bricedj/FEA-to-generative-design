@@ -206,8 +206,8 @@ manufacturing: {min_wall: 1.5, min_gap: 3}
 ```
 
 Walls and rods below `min_wall` are thickened, holes and gaps below `min_gap` are closed. Without `min_gap` it is twice
-`min_wall`. Thin walls also get a reserve of a quarter of `part_mesh_size`, for what the triangles of the finished part cut off. So make a solid layer of `keep` thicker than `min_wall` by
-that much, or the part gets heavier than its design: the plate with 25 pins did by 25%.
+`min_wall`. Thin walls also get a reserve of 15% of `part_mesh_size` or a little more, for what the triangles of the finished part cut off. So make a solid layer of `keep` thicker than
+`min_wall` by that much, or the part gets heavier than its design: a plate with rings of exactly `min_wall` around 25 holes did, by 25%.
 
 The report says how much of the surface is an underside flatter than 45 degrees, which a printer has to support, and
 which build direction has the least of it. To choose the direction yourself, add `build_direction: z` (or `-x`, or
