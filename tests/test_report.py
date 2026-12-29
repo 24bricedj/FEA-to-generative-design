@@ -103,6 +103,17 @@ def test_the_report_says_how_far_off_an_unchecked_place_would_have_to_be():
     assert "inf" not in _stress(SimpleNamespace(checked=v, part=SimpleNamespace(tets=np.zeros((1000, 4)))))
 
 
+def test_the_table_of_hot_places_is_not_emptied_by_a_false_peak():
+    """At a slit, "at most 10,828 MPa" means nothing. Only places above half of that were shown, so the real corners were missing."""
+    from caldera.report import _stress
+    from caldera.verify import Check
+    place = lambda upper, growing: Check(x=[0, 0, 0], why="", case="pull", zone="", limit=706.0, levels=[upper]*3, h=0.25, finest=upper, estimate=upper, upper=upper,
+                                         rate=1.0, growing=growing)
+    v = SimpleNamespace(size=1.0, places=3, peak=10828.0, checks=[place(10828.0, True), place(2235.0, True), place(120.0, False)], rise=1.0, needed=np.inf)
+    text = _stress(SimpleNamespace(checked=v, part=SimpleNamespace(tets=np.zeros((1000, 4)))))
+    assert "10,828" in text and "2,235" in text and "120" not in text
+
+
 def test_an_upper_bound_is_never_rounded_down():
     """A bound of 114.5 MPa was shown as "at most 114 MPa"."""
     from caldera.report import num

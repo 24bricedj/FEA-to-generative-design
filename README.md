@@ -65,11 +65,15 @@ caldera run     problem.yaml --design rho.npy    # make a verified part from a d
 
 ![Engine mount: the part inside its design space, and its highest stress in any load case](images/caldera_engine_mount.png)
 
-*The first example, made with the third command. A CAD block of 748 g becomes a mount of **98.1 g** (7075-T6, three load cases of 18 to 30 kN, limit 300 MPa, designed with a margin of 5%). Verified peak stress: at most **271 MPa**. Thinnest wall 1.65 mm (1.5 asked), no gap below 9 mm (3 asked), closed, in one piece, with the 5 holes of the CAD file and no others. Three rounds, 38 minutes on a laptop that did other jobs at the same time. Grey: closer than 4 mm to a bolt or the pin, where stress is not read.*
+*The first example, made with the third command. A CAD block of 748 g becomes a mount of **98.1 g** (7075-T6, three load cases of 18 to 30 kN, limit 300 MPa, designed with a margin of 5%). Verified peak stress: at most **270.5 MPa**. Thinnest wall 1.65 mm (1.5 asked), no gap below 9 mm (3 asked), closed, in one piece, with the 5 holes of the CAD file and no others. Three rounds, 38 minutes on a laptop that did other jobs at the same time. Grey: closer than 4 mm to a bolt or the pin, where stress is not read.*
 
 <img src="images/caldera_upright.png" width="650" alt="Suspension upright: the part inside its design space, and its highest stress in any load case">
 
-*The second example, `examples/upright.yaml`: a suspension upright with placeholder loads (printed AlSi10Mg; cornering, braking and a kerb). It hangs on three ball joints that can turn, as in a car. A block of 2.5 kg becomes a part of **428 g**. Verified peak stress: at most **114 of 120 MPa**. The hub moves 0.08 of 0.15 mm, and the thinnest wall is 3.24 mm (3 asked). Four rounds, 116 minutes, also next to other jobs.*
+*The second example, `examples/upright.yaml`: a suspension upright with placeholder loads (printed AlSi10Mg; cornering, braking and a kerb). It hangs on three ball joints that can turn, as in a car. A block of 2.5 kg becomes a part of **428 g**. The hub moves 0.08 of 0.15 mm, and the thinnest wall is 3.24 mm (3 asked). Four rounds, 116 minutes, also next to other jobs.*
+
+> **This upright does not pass any more.** This page used to say "at most 114 of 120 MPa". On 25 December 2026 the verifier was improved, and it judged every finished part again. At one sharp inside corner of the upright, near (9, −21, −45), the stress in cornering keeps rising with every finer mesh: 67, 73, 79, 99 MPa. A stress that does not settle has no upper bound. So it is not shown that the part stays below 120 MPa, although the highest stress computed anywhere in it is 111 MPa. The part is not repaired: its loads are placeholders, and my own upright design will replace it.
+
+The peak stresses here and in [Two sound parts](#two-sound-parts) are from 25 December 2026, all from the same frozen version of the verifier (commit `2f7c1dd`). They are calculated: nothing has been printed or tested yet.
 
 **What `run` does**
 
@@ -77,7 +81,7 @@ caldera run     problem.yaml --design rho.npy    # make a verified part from a d
 2. **Optimize** the density (SIMP, PDE filter, projection). Every step is checked against the real stress before it is accepted (GCMMA), and one direct factorization serves all load cases.
 3. **Make the part.** The density becomes one closed solid. Its interfaces come from the CAD file, walls and gaps are brought up to their minimum, and both are measured again on the finished triangles.
 4. **Verify** the finished part, not the density: quadratic elements for the whole part, then nested meshes around every place that could hold the peak.
-5. **Learn.** If the part misses a limit, the optimizer is told how much its own numbers were off, and goes on from its last design. When only the stress is a little too high, or after three designs, the best one keeps its layout and gets more material just where it is too hot: a larger radius in a hollow, a thicker wall elsewhere.
+5. **Learn.** If the part misses a limit, the optimizer is told how much its own numbers were off, and goes on from its last design. When only the stress is a little too high, or after three designs, the best one keeps its layout and gets more material just where it is too hot: a larger radius in a hollow, a thicker wall elsewhere. If the stress has no bound at a sharp inside corner of the CAD file, no design can win. Then the run stops and names the edge to round.
 
 **What goes into the file.** Lengths in mm, forces in N and stresses in MPa, or any number with its own unit:
 
@@ -101,7 +105,24 @@ manufacturing: {min_wall: 1.5, min_gap: 3}
 
 **What it does not do yet:** fatigue, buckling, contact, large deformations, heat, and support structures for printing (undersides that need them can be limited, but tips that start in mid-air are only counted). Earlier versions of three parts made with it were checked for buckling once, with a separate script: it starts at 18 times their loads or more.
 
-The math that is new in the package is in [LEARNING.md](LEARNING.md), with exercises. The state of the work and everything that is not proven yet is in [STATUS.md](STATUS.md).
+The math that is new in the package is in [LEARNING.md](LEARNING.md), with exercises. The state of the work and everything that is not proven yet is in [STATUS.md](STATUS.md), and how it got there in [docs/HISTORY.md](docs/HISTORY.md).
+
+### What the verifier does not see
+
+At a sharp inside corner the calculated stress has no end: every finer mesh reads more. A real part has some radius there, and its stress depends on that radius, which a sharp drawing does not give. The verifier looks for such corners and gives no upper bound there. It does not find all of them. Where it misses one, it says "passes" without a reason.
+
+These are the known kinds, for the third and newest version (branch `verifier-3`). The second one misses them too, and five more. The numbers on this page come from the first one, which is older still.
+
+| It misses | What it says, and the stress with a real radius in the corner (all calculated, not tested) |
+|:---|:---|
+| A round shaft that gets thicker through a cone, without a fillet | "at most 201 MPa". With a radius of 0.2 mm it is 251 MPa, with 0.01 mm 521 MPa |
+| A sharp corner in a wall about one element thick | "at most 403 MPa". With 0.2 mm 370 MPa, with 0.01 mm 820 MPa |
+| The point of a flat pit whose sides rise by less than 18° | "at most 188 MPa". With 0.2 mm 197 MPa, with 0.01 mm 388 MPa |
+| An inside edge that folds by less than 15° | The stress there grows slowly: at 10° by 1.6 times from a mesh of 1 mm to one of 0.01 mm |
+| An inside edge that folds by less than 45° in an STL file from elsewhere | Meshing the file again can round it. Then the checked shape has a radius that the real one does not have |
+| A sharp corner with less than 60% of the highest stress, or of the limit | It is left out on purpose |
+
+**So the rule is: round every inside corner in the drawing.** Also the flat ones, and also where the load seems small. Take a radius of at least 1.5 times the `mesh_size` of the problem file. `caldera check` does not replace that look at the drawing: it warns only of inside edges that fold by 35° or more.
 
 ---
 
@@ -944,9 +965,11 @@ python rescore_smooth.py 1.0 ../phase9-mma/ge_stress_result.vtu   # smooth STL, 
 
 Phase 9's bracket was 387 g with a 481 MPa peak, but much of it was gray material: intermediate densities that can't be printed, cost mass in proportion to their density, and carry little load (stiffness goes as ρ³). This phase makes the design crisp (Heaviside projection), protects the bolted joints, and then asks a harder question than any earlier phase: **is the reported peak stress actually converged?** Answering it took a new check: a nested mesh-convergence study at every hot spot, run on the part's true smooth surface. That check turned out to have a blind spot of its own.
 
-**Headline:** the optimizer's design weighs **254 g, 26% less than the winning entry (345 g)**. The STL made from it here is **not shown to stay below the 706 MPa design limit**: the best check computes up to 696 MPa, with an upper bound of 760 MPa. The `caldera` package has since made a part that passes every check, from the problem file alone: **284.5 g, 17% less than the winner, with a verified peak stress of at most 645 MPa**. The 254 g design passes too, once its surface is drawn anew and repaired: 268.4 g, at most 656 MPa. See [Two sound parts](#two-sound-parts). The same check gives the winner 1,229 MPa: see [The winner under the same check](#the-winner-under-the-same-check).
+**Headline:** the optimizer's design weighs **254 g, 26% less than the winning entry (345 g)**. The STL made from it here is **not shown to stay below the 706 MPa design limit**: the best check computes up to 696 MPa, with an upper bound of 760 MPa. The `caldera` package has since made a part from the problem file alone: **284.5 g, 17% less than the winner, with a verified peak stress of at most 644.6 MPa**. It meets every limit when its bolts are held as in GE's design space, at the walls of the holes and at the flat rings around them. Held at the walls only, like the winner, it misses its limit at one bolt by 4% (626.3 of 600 MPa): see [Two ways to hold the bolts](#two-ways-to-hold-the-bolts). The 254 g design passes too, once its surface is drawn anew and repaired: 268.4 g, at most 655.2 MPa. But it needs the rings more: held at the walls only, it misses the limit near the bolts by 14% (682.2 of 600 MPa). See [Two sound parts](#two-sound-parts). The same check gives the winner 1,229 MPa: see [The winner under the same check](#the-winner-under-the-same-check).
 
 > **Correction, 23 December 2026.** This page used to claim a verified peak stress of at most 682 MPa. That claim is withdrawn. The check behind it reads too low in thin walls: see [Why the 682 MPa claim is withdrawn](#why-the-682-mpa-claim-is-withdrawn).
+
+> **Correction, 25 December 2026.** This page used to say that the winner was checked with the same supports as my own parts. It was not. My parts are held at the walls of their bolt holes **and** at the flat rings around them, the winner at the walls only. The comparisons with the winner in Phases 8 and 9 have the same difference.
 
 ![Phase 10 GE bracket, peak von Mises over the four load cases](images/ge_phase10_stress.png)
 
@@ -1083,12 +1106,12 @@ These values never settle, because the STL has a sharp inside edge at each of th
 
 The `caldera/` package made two parts for the same problem. The first starts from the stored density of the 254 g design, without optimizing again. The second starts from the problem file alone. Both are designed with a margin of 5%: the optimizer and the repairs aim at 670 MPa, and at 570 near the bolts. The finished parts are judged by the full limits. The verifier chose the hot places itself.
 
-| | Mass | Verified peak stress (limit 706 MPa) | Near the bolts (limit 600 MPa) | Thinnest wall (1.27 mm needed) | Openings |
-|:---|:---:|:---:|:---:|:---:|:---:|
-| 254 g design, new surface, repaired in two rounds | 268.4 g | at most 656 MPa | at most 551 MPa | 1.39 mm | 6 + 1 |
-| **New design** | **284.5 g** | **at most 645 MPa** | **at most 523 MPa** | **1.40 mm** | 6 + 3 |
+| | Mass | Verified peak stress (limit 706 MPa) | Near the bolts (limit 600 MPa) | Near the bolts, held at the hole walls only | Thinnest wall (1.27 mm needed) | Openings |
+|:---|:---:|:---:|:---:|:---:|:---:|:---:|
+| 254 g design, new surface, repaired in two rounds | 268.4 g | at most 655.2 MPa | at most 536.2 MPa | **at most 682.2 MPa: misses by 14%** | 1.39 mm | 6 + 1 |
+| **New design** | **284.5 g** | **at most 644.6 MPa** | **at most 520.3 MPa** | **at most 626.3 MPa: misses by 4%** | **1.40 mm** | 6 + 3 |
 
-Six openings belong to the design space, the others are the optimizer's. Both parts meet every limit. The 254 g design is the lighter one. It went through this phase's long chain of optimizations, and here it only got more material where it was too hot. The new design comes from one command. It is stiffer and has more room near the bolts. Its first finished part (281.1 g) missed its limits by 12%, at a bolt. The optimizer was told the measured stress and went on for 56 steps, and the second part passes.
+Six openings belong to the design space, the others are the optimizer's. Held as in GE's design space, both parts meet every limit. Held at the hole walls only, both miss the limit near the bolts. The 254 g design is the lighter one. It went through this phase's long chain of optimizations, and here it only got more material where it was too hot. The new design comes from one command. It is stiffer and has more room near the bolts. Its first finished part (281.1 g) missed its limits by 12%, at a bolt. The optimizer was told the measured stress and went on for 56 steps, and the second part passes.
 
 Why the margin? An earlier new design without one had 265.3 g and ended right at its limit. The check first gave it at most 676 MPa and, after four corrections of the surface and the check, 712 of 706.
 
@@ -1099,34 +1122,50 @@ caldera run examples/ge_bracket.yaml                                            
 caldera run examples/ge_bracket.yaml --design phase10-printability/ge_jk3_rho.npy         # the 254 g design: an hour and a half
 ```
 
+### Two ways to hold the bolts
+
+In GE's design space the bolt faces are the walls of the four holes **and the flat rings around them**, up to 8 mm from the axis. On the winner, SimJEB marks the walls only. So my parts are held on 488 mm² per bolt and the winner on 255 mm². Stress is not read closer than 3 mm to a support, so on my parts this unread zone also reaches 3 mm farther out. The same new part, checked both ways:
+
+| New design, 284.5 g | Held at the walls and the rings | Held at the walls only, like the winner |
+|:---|:---:|:---:|
+| Highest stress (limit 706 MPa) | at most 644.6 MPa | at most 668.4 MPa |
+| Near the bolts (limit 600 MPa) | at most 520.3 MPa | **at most 626.3 MPa: misses by 4%** |
+
+Which column is right depends on the washers. One that is stiff, 16 mm wide and pressed on hard holds the ring as well, a loose one does not. So "meets every limit" is true for the first column only.
+
+**Withdrawn on 27 December:** the next paragraph says that this part meets every limit. The verifier that said so was wrong. The repaired one says that the part misses: at one place the stress still rises on the fourth mesh (640, 643, 646, 650 MPa), so there is no upper bound that could be held against the limit of 706 MPa. At a fixed point there the stress settles at 656 MPa, so this may be a weakness of the check and not of the part. It counts until that is decided ([STATUS.md](STATUS.md)).
+
+**A third part does not need the rings.** `examples/ge_bracket_side5.yaml` starts from the problem file alone too, but with the bolts held at the hole walls only, and with a side force of 5% of each pull along the pin added. It has 296.9 g and meets every limit: at most 699.5 of 706 MPa, near the bolts at most 549.6 of 600 MPa. Its thinnest wall is 1.41 mm. It took three rounds.
+
 ### The winner under the same check
 
-Phases 8 and 9 took the winner's peak from a mesh of 0.9 mm with linear elements. The next check gives the winner the same study as my own parts: the same loads, supports, rule for the bolts and verifier. Highest stress in MPa, more than 3 mm from bolts and pin:
+Phases 8 and 9 took the winner's peak from a mesh of 0.9 mm with linear elements. The next check gives the winner the same study as my own parts: the same loads, the same rule for the bolts and the same verifier. Its supports are the walls of its bolt holes, without the rings (see above). Highest stress in MPa, more than 3 mm from bolts and pin:
 
 | Load case | Linear elements (OptiStruct, SimJEB's mesh) | Quadratic elements, the same mesh | Nested meshes |
 |:---|:---:|:---:|:---:|
-| Vertical | 680 | 803 | 953 |
+| Vertical | 680 | 803 | 936 |
 | Horizontal | 686 | 858 | 998 |
 | 42° | 510 | 641 | 634 |
 | Torsion | 865 | 1,077 | **1,229** |
 
 The published 865 MPa is too low, for the same reason as my own 682 MPa. The wall at that spot is 2.4 mm thick, less than three elements, and so few linear elements cannot follow it when it bends. Quadratic elements can: they read 1,077 MPa there on the very same mesh, and the nested meshes 1,172 MPa. The highest value, 1,229 MPa, sits at another spot in the same load case. The published stress there is 719 MPa.
 
-The last column leaves out 3 spots where SimJEB's triangles form a sharp inside corner (45°). The calculated stress there grows by up to 22% with every refinement and does not settle. Leaving them out favors the winner. The 641 MPa of the 42° case is next to one of them.
+The last column leaves out 12 spots where SimJEB's triangles form a sharp inside corner. The calculated stress there grows by up to 26% with every refinement and does not settle. Leaving them out favors the winner. It also means that its 1,229 MPa is the highest stress computed at the other spots and not an upper bound. The 641 MPa of the 42° case is next to one of the 12. (Before the verifier was improved on 25 December, it named only 3 of them.)
 
 | | Mass | Peak stress | Compliance vs winner (ver / hor / dia / tor) |
 |:---|:---:|:---:|:---:|
-| Winner, SimJEB's model | 345 g | 1,229 MPa computed | 1 |
-| 254 g design, new surface, repaired in two rounds | 268.4 g | at most 656 MPa | 0.62 / 0.88 / 0.74 / 0.92 |
-| **New design** | **284.5 g** | **at most 645 MPa** | 0.58 / 0.79 / 0.70 / 0.82 |
+| Winner, SimJEB's model | 343.3 g | 1,229 MPa computed, no upper bound | 1 |
+| 254 g design, new surface, repaired in two rounds | 268.4 g | at most 655.2 MPa | 0.62 / 0.88 / 0.74 / 0.92 |
+| **New design** | **284.5 g** | **at most 644.6 MPa** | 0.58 / 0.79 / 0.70 / 0.82 |
+| **New design, held at the hole walls only, like the winner** | **284.5 g** | **at most 668.4 MPa** | 0.62 / 0.87 / 0.74 / 0.87 |
 
-So under the same check, the new design has 17% less mass than the winner and about half its peak stress, and it is stiffer in all four load cases.
+The last row is the fair comparison. Held in the same way, the new design has 17% less mass than the winner and a little over half its peak stress, and it is stiffer in all four load cases. Near the bolts, both miss my limit of 600 MPa: the new design with at most 626.3 MPa, the winner with at most 731.6.
 
 Three things this does **not** say:
 
 - **That the winner would break.** 1,229 MPa is above the yield strength of 903 MPa, but only in a linear model. In a real part the metal yields at such a spot and hands the load to its surroundings. GE printed ten finalists and loaded them with 8,000 to 9,500 lbf: [one of them failed, the others went on to the torsion test](https://www.ge.com/news/reports/jet-engine-bracket-from-indonesia-wins-3d-printing). Mine have not been printed or tested.
 - **That GE's judges would agree.** They chose by stiffness, weight and tests, not by this check.
-- **That the winner weighs 345 g.** That is SimJEB's cleaned model at 4.47 g/cm³. GE's article gives 327 g, and the new design is 13% lighter than that.
+- **That the winner weighs 345 g.** That is SimJEB's cleaned model at 4.47 g/cm³ (343.3 g as the verifier meshes its surface). GE's article gives 327 g, and the new design is 13% lighter than that.
 
 ```bash
 python examples/ge_winner.py                 # makes the three files below from SimJEB's design 566, which is not in this repository

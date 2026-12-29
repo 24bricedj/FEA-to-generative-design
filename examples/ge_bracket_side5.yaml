@@ -1,0 +1,47 @@
+# The GE bracket for pulls that are not quite straight, version 1: a side force of 5% of each pull.
+#
+# GE's four loads and stiffness limits stay as they are in ge_bracket.yaml. Added: every pull once more with a side force of 5% of
+# its size along the pin (x), in both directions. That tilts it by 2.9 degrees. Torsion is no pull, so it gets none.
+# The bolts hold only the walls of their holes, as on GE's winner (ge_winner.py), not the flat rings around them.
+#
+# The geometry is not in this repository, see ge_bracket.yaml.
+name: GE bracket, 5% side force
+units: {length: mm, force: N, stress: MPa}
+geometry: {file: ../phase8-ge-benchmark/ge_envelope_ref1.msh}
+material: {name: Ti-6Al-4V, E: 113.8 GPa, nu: 0.342, density: 4.47 g/cm^3, yield: 903}
+
+regions:
+  bolts:                                  # of the bolt faces only the walls of the four holes: 256 mm^2 per bolt
+    all_of:
+      - {group: bolt}
+      - - {cylinder: {axis: z, radius: 5.156, centers: [[-148.06, 18.46], [0, -38.11], [0, 0]]}}
+        - {cylinder: {axis: z, radius: 5.334, centers: [[-148.06, -33.61]]}}
+  pin: {group: pin}
+keep:
+  - {group: keep}                         # the rings and lugs that were meshed as their own volume
+  - {around: bolts, thickness: 3}         # the zone where stress is not measured stays solid
+  - {around: pin, thickness: 3}
+
+supports: [{region: bolts, fix: xyz}]
+load_cases:                               # equal: every pin node takes the same share, as OptiStruct's RBE3 does
+  vertical: [{region: pin, force: [0, 0, 8000 lbf], spread: equal}]
+  horizontal: [{region: pin, force: [0, -8500 lbf, 0], spread: equal}]
+  diagonal: [{region: pin, force: {size: 9500 lbf, direction: [0, -0.6691306, 0.7431448]}, spread: equal}]
+  torsion: [{region: pin, moment: [0, 0, 5000 lbf*in], spread: equal}]
+  vertical left: [{region: pin, force: [-400 lbf, 0, 8000 lbf], spread: equal}]
+  vertical right: [{region: pin, force: [400 lbf, 0, 8000 lbf], spread: equal}]
+  horizontal left: [{region: pin, force: [-425 lbf, -8500 lbf, 0], spread: equal}]
+  horizontal right: [{region: pin, force: [425 lbf, -8500 lbf, 0], spread: equal}]
+  diagonal left: [{region: pin, force: [-475 lbf, -6356.741 lbf, 7059.876 lbf], spread: equal}]
+  diagonal right: [{region: pin, force: [475 lbf, -6356.741 lbf, 7059.876 lbf], spread: equal}]
+
+objective: mass
+constraints:
+  max_stress: 706
+  margin: 5%                              # the design aims at 670 MPa, and at 570 near the bolts. The finished part is judged by 706 and 600
+  max_compliance: {vertical: 40400, horizontal: 23200, diagonal: 20100, torsion: 9950}       # N mm: what the winner has (ge_winner.py), rounded down
+stress:
+  exclude: 3
+  joints: [{region: bolts, within: 10, max_stress: 600}]
+manufacturing: {min_wall: 1.27}                                # GE's own limit, 0.05 in
+settings: {filter_radius: 7.5}

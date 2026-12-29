@@ -48,3 +48,22 @@ def test_the_examples_can_be_set_up(name):
         tyre = [np.r_[f, about_axle(x, f) + b] for x, f, b in ([[-15, 30, -230], [0, -2600, 1600], 0], [[0, 30, -230], [-2200, 0, 1500], brake],
                                                               [[0, 30, 0], [-1500, 0, 4000], 0])]
         assert np.allclose(m.solver.forces, np.linalg.solve(arms, -np.transpose(tyre)), atol=60)
+
+
+def test_the_two_brackets_for_side_loads_have_the_loads_that_they_promise():
+    """Their loads are typed as numbers. GE's four loads and all limits are those of ge_bracket.yaml, and every pull comes twice more: with 5% of it
+    along the pin, or tilted by 5 degrees, towards both ends. (Read as text, because the licensed geometry is not here.)"""
+    plain, side, tilt = (load_problem(yaml.safe_load((EXAMPLES/f"ge_bracket{n}.yaml").read_text(encoding="utf-8"))) for n in ("", "_side5", "_tilt5"))
+    pulls, a = ("vertical", "horizontal", "diagonal"), np.radians(5)
+    for p in (side, tilt):
+        assert list(p.load_cases) == list(plain.load_cases) + [f"{n} {way}" for n in pulls for way in ("left", "right")]
+        assert p.constraints == plain.constraints and p.stress == plain.stress and p.manufacturing == plain.manufacturing and p.settings == plain.settings
+        for name, (load,) in plain.load_cases.items():
+            assert np.array_equal(p.load_cases[name][0].force, load.force) and np.array_equal(p.load_cases[name][0].moment, load.moment)
+        assert all(load.spread == "equal" and load.region == "pin" for (load,) in p.load_cases.values())
+    for name in pulls:
+        pull = plain.load_cases[name][0].force
+        for way, end in (("left", [-1, 0, 0]), ("right", [1, 0, 0])):
+            along = np.linalg.norm(pull)*np.array(end)
+            assert np.allclose(side.load_cases[f"{name} {way}"][0].force, pull + 0.05*along, atol=0.5)
+            assert np.allclose(tilt.load_cases[f"{name} {way}"][0].force, np.cos(a)*pull + np.sin(a)*along, atol=0.5)

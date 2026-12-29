@@ -1,6 +1,7 @@
 """The verifier against exact solutions, and against Phase 10's own judgement."""
 import copy
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -220,6 +221,82 @@ def test_a_place_gets_more_meshes_until_the_answer_is_clear(monkeypatch, series,
     assert v.bounded == bounded and v.limits[0][3] == met
 
 
+def bar_with_two_slots():
+    """A bar with a slot in each side, at z = 14 and at z = 28. The four edges at the bottom of the slots are sharp inside corners."""
+    X, T = box_mesh((10, 3, 20), (20, 6, 40))
+    x, _, z = X[T].mean(axis=1).T
+    T = T[~((x > 14) & (abs(z - 14) < 2) | (x < 6) & (abs(z - 28) < 2))]
+    used, inv = np.unique(T, return_inverse=True)
+    return X[used], inv.reshape(-1, 4)
+
+
+def readings(series):
+    """In place of a ball: series(place) gives the readings on finer and finer meshes there, so a test can use ones that were measured on a real part."""
+    class Readings:
+        verdicts = Ball.verdicts
+
+        def __init__(self, part, P, radius):
+            self.part, self.peaks, self.where, self.levels = part, [], np.zeros((1, 1, 3)) + P, series(P)
+            self.refine()
+
+        def refine(self):
+            self.peaks.append(np.array([[self.levels[len(self.peaks)]]]))
+    return Readings
+
+
+SLIT = [792.0, 7725.0, 7261.0, 8134.0, 9100.0]                  # SimJEB's design 454, at a slit of 0.1 mm in its surface (the last one is made up)
+CORNER = [719.0, 1100.0, 1330.0, 1608.0, 1960.0]                # the same design, at a real sharp corner
+CALM = [500.0, 520.0, 527.0, 530.0, 531.0]
+at_slit, at_corner = (lambda P: P[0] > 9 and abs(P[2] - 14) < 5), (lambda P: P[0] < 11 and abs(P[2] - 28) < 5)          # one at each slot
+
+
+def test_a_slit_is_not_called_settled(monkeypatch):
+    """The first step there is the largest of all, so the last one looked harmless: "at most 10,828 MPa", settled, without a remark.
+    But the steps do not shrink, and the surface has a sharp inside fold there, where the exact stress is infinite."""
+    monkeypatch.setattr("caldera.verify.Ball", readings(lambda P: SLIT if at_slit(P) else CALM))
+    lines = []
+    m = build_model(load_problem({**copy.deepcopy(BAR), "constraints": {"max_stress": 706}}), Mesh(*bar_with_two_slots()))
+    v = verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, log=lines.append)
+    assert any("8134 and not settled after 4 meshes" in s for s in lines) and not any("at most 8" in s or "at most 1" in s for s in lines)
+    assert any(at_slit(c.x) for c in v.checks) and not v.bounded
+    assert v.rising == {"max_stress (MPa)": 8134.0} and any("sharp inside corner" in n and "8134" in n for n in v.notes)
+
+
+def test_steps_that_shrink_settle_beside_a_sharp_corner_too(monkeypatch):
+    """A fold alone proves nothing: stress that runs along it does not see it."""
+    monkeypatch.setattr("caldera.verify.Ball", readings(lambda P: CALM))
+    m, v = bar(*bar_with_two_slots(), constraints={"max_stress": 706})
+    assert v.bounded and not v.notes and v.limits[0][3]
+
+
+@pytest.mark.parametrize("limit", [706, 5000])
+def test_a_false_peak_does_not_hide_other_corners(monkeypatch, limit):
+    """Only what rose above 60% of the highest value was reported. The slit's 10,828 MPa hid real corners at 1,608 MPa that were still rising."""
+    monkeypatch.setattr("caldera.verify.Ball", readings(lambda P: SLIT if at_slit(P) else CORNER if at_corner(P) else CALM))
+    m, v = bar(*bar_with_two_slots(), constraints={"max_stress": limit})
+    assert any(at_corner(c.x) for c in v.checks) and any("1608" in n for n in v.notes)
+
+
+@pytest.mark.parametrize("zone, hottest", [("bottom", 116.4), ("top", 191.9)])                      # at z = 20 and at z = 76
+def test_every_limit_gets_a_search_of_its_own(zone, hottest):
+    """A tapered bar: 100 MPa at the thick end, 200 at the thin one. It misses its limit of 135 MPa. Close to one of its ends another limit
+    holds. When one limit was missed, the search was over, and nobody had looked at the other: near the thick end there was no
+    line for it at all, and near the thin end a number that is too low, from a ball that happened to reach into that zone."""
+    X, T = box_mesh((2, 2, 32), (5, 5, 80), jitter=0.0)
+    X[:, :2] = 2.5 + (X[:, :2] - 2.5)*(1 - 0.293*X[:, 2:]/80)
+    m, v = bar(X, T, regions={**BAR["regions"], "top": {"plane": {"normal": "z", "offset": 80}}}, constraints={"max_stress": 135},
+               load_cases={"pull": [{"region": "top", "pressure": -200}]}, stress={"exclude": 4, "joints": [{"region": zone, "within": 20, "max_stress": 2000}]})
+    found = {name: value for name, value, *_ in v.limits}
+    assert hottest <= found.get(f"max_stress near {zone} (MPa)", 0) < 1.1*hottest
+
+
+def test_a_limit_that_nothing_is_read_for_is_named():
+    """All that is close to this joint is also so close to the load that stress is not read there. The limit just did not appear."""
+    m, v = bar(*box_mesh((2, 2, 8), (10, 10, 40)), stress={"exclude": 6, "joints": [{"region": "top", "within": 5, "max_stress": 200}]})
+    assert [name for name, *_ in v.limits] == ["max_stress (MPa)"]
+    assert any("near top" in n and "200" in n and "not checked" in n for n in v.notes)
+
+
 def test_smaller_balls_agree_with_the_larger_one(cavity):
     """The closer the cut comes to the peak, the lower a ball reads, but the step from one mesh to
     the next is the same. So a smaller ball may add its last step to what the larger one has read."""
@@ -232,6 +309,39 @@ def test_smaller_balls_agree_with_the_larger_one(cavity):
     look_closer(part, found, lambda key, v: len(v["levels"]) < 3)
     ball.refine()
     assert len(found[key]["levels"]) == 3 and np.allclose(found[key]["levels"], ball.verdicts()[key]["levels"], rtol=2e-3)
+
+
+def test_load_cases_with_their_peaks_side_by_side_share_one_ball(monkeypatch):
+    """A GE bracket with ten load cases got up to six balls for the fourth mesh of one place, all around nearly the same point, a minute for each place.
+    One around the hottest peak does for all that lie in the inner half of the zone that it reads."""
+    made = []
+
+    class Counted:
+        def __init__(self, part, x, radius):
+            made.append((radius, x.tolist()))
+            self.peaks, self.where = [np.zeros((3, 1))], np.zeros((3, 1, 3))
+
+        def refine(self):
+            self.peaks.append(self.peaks[-1] + 1)
+    monkeypatch.setattr("caldera.verify.Ball", Counted)
+    monkeypatch.setattr("caldera.verify._sharp_inside_corner", lambda part, x: False)
+    place = lambda top, x: dict(judge([top - 9, top - 4, top]), levels=[top - 9.0, top - 4.0, top], x=x, h=0.5)
+    found = {(0, 0): place(90.0, [1.4, 0, 0]), (1, 0): place(100.0, [0, 0, 0]), (2, 0): place(80.0, [6.0, 0, 0])}
+    look_closer(SimpleNamespace(size=2.0), found, lambda key, v: len(v["levels"]) < 4)
+    assert made == [(2.5, [0, 0, 0]), (2.5, [6.0, 0, 0])]                      # 1.4 mm are 0.7 elements, 6 mm are three
+    assert [v["levels"][-1] for v in found.values()] == [91, 101, 81]
+
+
+def test_a_ball_beside_the_peak_reads_the_same_step(cavity):
+    m, v = cavity
+    part = WholePart(m.problem, m.nodes, m.tets, m.regions, m.exclude)
+    x, steps = np.array(max(v.checks, key=lambda c: c.upper).x), []
+    for beside in ([0, 0, 0], [0, 0, 0.75], [0, 0, -0.75]):
+        ball = Ball(part, x + np.array(beside)*part.size, 2.5)
+        ball.refine()
+        ball.refine()
+        steps.append(ball.peaks[-1][0, 0] - ball.peaks[-2][0, 0])
+    assert np.allclose(steps, steps[0], atol=0.003*200)                        # 0.3% of the stress
 
 
 def test_nothing_counts_as_over_its_limit_on_the_word_of_two_meshes():
@@ -266,9 +376,20 @@ def test_a_place_that_the_whole_part_reads_far_too_low_is_found():
     assert v.rise > 2 and v.places == 3                                                              # it misses the limit, so the search ends here
 
 
+def test_a_reading_is_not_trusted_where_the_stress_jumps_from_element_to_element():
+    """The same bar on another mesh. It reads 117 MPa at the tiny cavity. Even 1.4 times that is less than the 188 MPa that the long cavity has at
+    most, so the search was over after one place: "at most 188 MPa". Finer meshes find 269 at the tiny one, and still more after that. The whole
+    part's own solution gives it away: the stress jumps there from one element to the next by more than it is itself."""
+    with np.load(Path(__file__).with_name("data")/"tiny_cavity_missed.npz") as f:
+        X, T = f["nodes"], f["tets"].astype(np.int64)
+    m = build_model(load_problem(copy.deepcopy(BAR)), Mesh(X, T))
+    v = verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, per_case=1, log=lambda *a: None)
+    tiny = [c for c in v.checks if np.linalg.norm(np.array(c.x) - [6, 6, 28]) < 1]
+    assert tiny and tiny[0].levels[2] > 250
+
+
 def test_a_plain_miss_is_not_hidden_behind_a_lower_stress_that_still_rises():
     """A GE bracket had 760 of 706 MPa at one place, and at another 473 MPa that were still rising. The log said "473 and rising"."""
-    from types import SimpleNamespace
     from caldera.verify import Check, _limits
     problem, name = load_problem({**copy.deepcopy(BAR), "constraints": {"max_stress": 706}}), "max_stress (MPa)"
 
