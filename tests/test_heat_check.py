@@ -198,3 +198,53 @@ def test_a_check_can_be_saved_and_read_again(tmp_path):
     store.save(tmp_path/"c.npz", "key", (c, heat_check.RULES))
     d, rules = store.load(tmp_path/"c.npz", "key")
     assert type(d) is HeatCheck and rules == heat_check.RULES and d.limits == c.limits and np.array_equal(d.temperatures, c.temperatures) and d.hottest == c.hottest
+
+
+# ------------------------------------------------------------ where a given temperature ends (found by the review)
+STEEL = {"name": "304", "E": 193000, "nu": 0.29, "density": 8e-3, "yield": 215, "conductivity": 16.2, "expansion": 17.3e-6}
+
+
+def cooled_pad(n, cold=None, **changes):
+    """A quarter of a free plate of 40 x 40 x 8 mm, heated evenly from below. A pad of 16 x 16 mm in the middle of its upper side is held at 20 °C."""
+    return heated(*box_mesh((n, n, 2*n//5), (20.0, 20.0, 8.0)),
+                  {"x0": plane("x", 0), "y0": plane("y", 0), "side": plane("x", 20), "under": plane("z", 0), "pad": {"all_of": [plane("z", 8), {"box": [[0, 0, 7.9], [8, 8, 8.1]]}]}},
+                  [{"region": "x0", "fix": "x"}, {"region": "y0", "fix": "y"}, {"region": "side", "fix": "z", "joint": "ball"}], {"hot": {"state": "hot"}},
+                  [{"region": "pad", **(cold or {"temperature": 20})}, {"region": "under", "flux": "4 W/cm^2"}], {"max_stress": 215, "max_temperature": 500}, STEEL, **{"stress": {"exclude": 1.5}, **changes})
+
+
+def test_where_a_cooled_pad_ends_on_a_flat_face_the_last_step_counts_more():
+    """T goes with the square root of the distance there, so a mesh with half the element size leaves 1/sqrt(2) of the error and not half of it. A graded mesh with elements of 0.025 mm
+    reads 161.8 MPa at the corner of the pad, still rising. "Finest reading + last step" said at most 141 and 150 MPa, and called limits of 143 and 151 MPa met."""
+    coarse, fine = judged(cooled_pad(5)), judged(cooled_pad(10))
+    for c in (coarse, fine):
+        assert np.isclose(c.often, 1/(2**0.5 - 1), rtol=1e-6) and c.peak > 161.8 and any("'pad'" in n and "2.4 times" in n for n in c.notes)
+    assert abs(coarse.peak - fine.peak) < 0.03*fine.peak                                       # with the right power both meshes end at the same place
+    assert np.isclose(coarse.highest, row(coarse, "max_temperature")[1]) and np.isclose(coarse.highest, coarse.hottest[1] + coarse.often*(coarse.hottest[1] - coarse.hottest[0]))
+
+
+def test_where_a_cooled_surface_ends_in_a_hollow_it_counts_even_more():
+    """A boss on a plate, cooled at its sides. The material fills 270 degrees at its foot, so T goes with the third root of the distance. A graded mesh ends at 77.75 °C, and the simple rule
+    says at most 57.7 °C here, 73.2 °C with half and 75.5 °C with a quarter of the element size."""
+    X, T = box_mesh((5, 5, 4), (20.0, 20.0, 16.0))
+    mid = X[T].mean(axis=1)
+    used, T = np.unique(T[(mid[:, 2] < 8) | (mid[:, 0] < 4) & (mid[:, 1] < 4)], return_inverse=True)
+    sides = [{"all_of": [plane(axis, 4), {"box": [[0, 0, 8], [4, 4, 16]]}]} for axis in "xy"]
+    c = judged(heated(X[used], T.reshape(-1, 4), {"x0": plane("x", 0), "y0": plane("y", 0), "end": plane("x", 20), "under": plane("z", 0), "boss": sides},
+                      [{"region": "x0", "fix": "x"}, {"region": "y0", "fix": "y"}, {"region": "end", "fix": "z", "joint": "ball"}], {"hot": {"state": "hot"}},
+                      [{"region": "boss", "temperature": 20}, {"region": "under", "flux": "10 W/cm^2"}], {"max_temperature": 200},
+                      {"name": "6061", "E": 68900, "nu": 0.33, "density": 2.7e-3, "yield": 241, "conductivity": 167, "expansion": 23.4e-6}, stress={"exclude": 1.5}))
+    assert np.isclose(c.often, 1/(2**(1/3) - 1), rtol=1e-6) and c.highest > 77.75
+
+
+def test_at_an_outside_edge_the_last_step_counts_once():
+    """The holes of a bracket end there. And a fluid that cools slowly has no such edge, but one that cools hard has."""
+    c = judged(between_walls())
+    assert c.often == pytest.approx(1) and not any("is given" in n for n in c.notes)
+    assert judged(cooled_pad(5, {"convection": "100 W/(m^2 K)", "fluid": 20})).often == 1
+    assert judged(cooled_pad(5, {"convection": "20000 W/(m^2 K)", "fluid": 20})).often > 2.4
+
+
+def test_a_joint_whose_limit_is_read_nowhere_is_named():
+    """As in the verifier. Its limit of 5 MPa was missing without a word."""
+    c = judged(cooled_pad(5, stress={"exclude": 5, "joints": [{"region": "side", "within": 4, "max_stress": 5}]}))
+    assert any("5 MPa near side is not checked" in n for n in c.notes)

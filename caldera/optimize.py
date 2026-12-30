@@ -139,7 +139,7 @@ def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, lo
 
         met = e.f[worst] <= FEASIBLE
         recent = [h["objective"] for h in history[-10:]]
-        moved = np.ptp(recent)/recent[-1]
+        moved = np.ptp(recent)/max(abs(recent[-1]), 1e-300)          # the work of a force that the heat pushes back is negative
         steady = in_stage >= 10 and moved < 0.1*s.tolerance
         still = lambda limit: change < limit and moved < limit/3     # one step alone proves nothing: GCMMA may have cut it short
         if chain.proj.beta >= s.beta_max:

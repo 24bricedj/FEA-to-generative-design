@@ -2,9 +2,12 @@
 
 A linear tet has one strain for its whole volume. A temperature that changes inside it wants another strain at every point, and what the tet
 cannot follow comes out as stress that is not there. The tests named "gate" were written down, with their limits, before there was any code to pass them."""
+from fractions import Fraction
+
 import numpy as np
 import pytest
 from conftest import box_mesh
+from scipy import sparse
 from test_heat import ALPHA, E, K, LONG, NU, R1, R2, block, ring, steady, thick_cylinder, warmed
 
 from caldera import element as el
@@ -196,3 +199,31 @@ def _on_the_skin(X, T):
     F, (_, _, ends) = boundary_faces(T)[0], el.add_midpoints(X, T)
     nodes = np.unique(split_faces(F, ends, len(X)))
     return (3*nodes[nodes >= len(X)][:, None] + np.arange(3)).ravel()
+
+
+# --------------------------------------------------------------------- more digits (found while the review was repaired)
+def test_what_is_left_over_is_right_where_a_double_has_no_digits_left():
+    """b is K x as a double gives it. So its rounding error is left over, and K times a very small rest. Exact fractions say how much that is."""
+    rng = np.random.default_rng(0)
+    K = sparse.random(60, 60, 0.5, "csr", random_state=1, data_rvs=lambda n: 1e6*rng.normal(size=n))
+    x, rest = (rng.normal(size=(60, 2))*[1.0, 1e-3]*[[q]] for q in (1.0, 1e-12))
+    x = hq.cut(x, np.abs(x).max(axis=0))
+    b = K @ x
+    exact = np.array([[float(Fraction(b[i, c]) - sum(Fraction(K[i, j])*(Fraction(x[j, c]) + Fraction(rest[j, c])) for j in K[i].indices)) for c in range(2)] for i in range(60)])
+    wrong = lambda r: np.abs(r - exact).max(axis=0)/np.abs(exact).max(axis=0)
+    for slabs in ([K[:24], K[24:]], [K[:24].tobsr((3, 3)), K[24:].tobsr((3, 3))]):
+        assert (wrong(hq.left_over(slabs, b, x, rest)) < 1e-9).all()
+    assert (wrong(b - K @ (x + rest)) > 1e-6).all()                                                       # what the solver does
+
+
+def test_the_unit_load_of_a_ball_joint_reaches_the_tolerance():
+    """The part hangs from single points then, so a small load turns all of it, and the forces are differences of large numbers. The solver stopped at 7e-12 and said "did not converge". With the
+    tolerance of the check, 1e-10, that happened above 100,000 elements. The work of either load on the way of the other one has to be the same (Betti)."""
+    X, T = box_mesh((10, 10, 4), (20.0, 20.0, 8.0))
+    X2, T2, ends = el.add_midpoints(X, T)
+    side = np.where(X2[:, 0] == 20)[0]
+    F = np.zeros((3*len(X2), 2))
+    F[:, 0] = hq.thermal_load(X, T, T2, 20 + 3*X[:, 2]**2, 20.0, E, NU, ALPHA)
+    F[3*side + 2, 1] = 1/len(side)
+    U = hq.displacements(X, T, T2, ends, free(X2, len(X)), F, E, NU, tol=1e-12)
+    assert F[:, 0] @ U[:, 1] == pytest.approx(F[:, 1] @ U[:, 0], rel=1e-9) and abs(F[:, 1] @ U[:, 0]) > 1e-3

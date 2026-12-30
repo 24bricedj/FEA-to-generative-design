@@ -157,6 +157,9 @@ class Load:
     spread: str = "area"         # area, equal or bearing
 
 
+ABSOLUTE_ZERO = -273.15          # degrees C
+
+
 @dataclass
 class HeatSurface:
     """What happens to the heat on one region: its temperature is held, or a flux goes in, or a fluid touches it."""
@@ -177,6 +180,17 @@ class Heat:
     def given(self):
         """Every temperature that the file gives a surface or a fluid. Without cooling fluxes, nothing gets colder than the lowest one."""
         return [t for s in self.surfaces for t in (s.temperature, s.fluid) if t is not None]
+
+    @property
+    def held(self):
+        """The temperatures at which surfaces are held. No part stays below the warmest of them. A fluid is no such floor: it may be a hot gas."""
+        return [s.temperature for s in self.surfaces if s.temperature is not None]
+
+    @property
+    def zero(self):
+        """Where a temperature is counted from when it is compared with a limit, in degrees C, because 0 °C is no zero: the coldest one that is given. A cooling flux can make a part
+        colder than that, and then it is absolute zero."""
+        return ABSOLUTE_ZERO if not self.given or any((s.flux or 0) < 0 for s in self.surfaces) else min(self.given)
 
 
 @dataclass
@@ -617,7 +631,7 @@ class _Reader:
     def limits_with_heat(self, heat, c, objective):
         """Whether the limits make sense together with the heat."""
         if c.max_temperature is not None and heat.given:                          # without one, heat.held_nodes explains what is missing
-            coldest, hottest = min(heat.given), max((s.temperature for s in heat.surfaces if s.temperature is not None), default=-np.inf)
+            coldest, hottest = heat.zero, max(heat.held, default=-np.inf)
             if c.max_temperature <= coldest:
                 raise ProblemError(f"constraints.max_temperature = {c.max_temperature:g} °C: nothing in the heat block is colder than {coldest:g} °C, so no part can be")
             if c.max_temperature < hottest:

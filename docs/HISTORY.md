@@ -469,3 +469,31 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
 42. **One test compared the wrong number.** The full test run at the end had one failure. A part that is read back from its STL has to give the same stress within 1%. The tests run with two threads, and there the small plate comes out as
    another part than with four (finding 41). On it the first, coarse mesh of one place read 13.02 MPa, and the finer ones end at 12.85. The test took the highest reading of any mesh and compared 13.02 with 12.79. The two checks themselves
    agree: 12.85 and 12.79 MPa on the finest meshes, at most 12.91 and 12.87. The test compares the finest meshes now, with the same tolerance of 1%. The verifier was not changed.
+
+## The review of the heat work, 29 December 2026
+
+A subagent that had not seen the work tried to break the coupled gradient (H3) and the parts with heat (H4). The gradient, its gates, the results without heat, saved steps and the closed forms held. It found 13 points in H4. All were
+repaired on the same day on the branch `heat-4`. The tests are in `tests/test_heat_run.py`, `test_heat_check.py` and `test_heat_quadratic.py`. Each repair of a result was taken back once by itself, and its test failed every time.
+
+1. **A gas hotter than the temperature limit switched that limit off.** The optimizer may not aim below the warmest surface that is held, and fluids were counted there too. With a gas of 600 °C and a limit of 80 °C, four rounds ended at 117 to 140 °C.
+   Now two rounds give 5.20 g, 79.7 °C and 58.7 of 60 MPa.
+2. **"At most" was too low where a surface with a given temperature ends on a flat face or in a hollow.** T goes with the square root or the third root of the distance there, so a finer mesh takes away less than half of the error. A cooled pad on a steel plate:
+   at most 141 and 150 MPa, but a graded mesh reads 162 MPa and rises. A cooled boss: at most 73 °C, but it gets 78 °C. Now the last step counts `1/(2^a - 1)` times with a = 90/angle, so 2.4 or 3.8 times, and three meshes agree: 178, 177 and 178 MPa.
+   An edge of 90 degrees, like the end of a bolt hole, still counts once. LEARNING.md, section 30.
+3. **One number as `max_compliance` and a hot load case without a load:** 0/0 after the first round.
+4. **A force that the heat pushes back** does negative work. So "the objective hardly moves" was always true, the optimizer stopped at the first chance, and the report broke off because its chart could not show negative numbers.
+5. **`keep` with thickness 0 on a surface of the heat block.** If it is cooled, no part could pass, because the surface counted as an incomplete support. If heat goes in there, the part was judged with 2.6 W where the file said 3.2 W. `run` refuses that now.
+6. **A lighter part that cannot be printed** could replace one that can.
+7. **Limits at or below 0 °C** were divided by. A temperature counts from the coldest one that is given now.
+8. **Cooling fluxes:** a possible part was refused, and one at -610 °C was accepted.
+9. **A joint limit that is read nowhere** was not named. The verifier names it.
+10. **Exit code 0** sounds like "verified". The guide says what it means with heat.
+11. **A load case with a new name** made a run with saved rounds break off, also without heat.
+12. **A heat block that changes nothing** is named now.
+13. **Words and digits:** "the lightest part", an extrapolated stress that two meshes cannot give, 80.8 °C that was 80.7, and 49 °C that was 50.
+
+Two more were found during the repairs:
+
+14. **A ball joint on more than 100,000 elements stopped the check**, "did not converge". The part hangs from single points under the unit load of the joint and turns as a whole, and the forces are lost in the last digits of a double: 2.3e-10 of the load was left, 1e-10 is
+    allowed. Now the solver goes twice, and what is left over is calculated with 26 more binary digits: 6e-12. The tolerance was not changed. LEARNING.md, section 31.
+15. **Two tests of the heated plate failed with 2 threads**, the normal number of the suite. They had only been run with 4, and with 3 rounds instead of the 5 that the tool takes. With 5 the plate meets its limits with 1, 2 and 4 threads (finding 41 again).

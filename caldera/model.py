@@ -16,11 +16,13 @@ from .element import iso_D_3d, precompute_3d_fast, tet_B, von_mises
 from .curved import inside_corners
 from .loads import bearing_load, free_motions, nodal_areas, pressure_load, spread_load
 from .mesh import Mesh, MeshError, boundary_faces, check_mesh, typical_size
-from .problem import ProblemError, Zone
+from .problem import ABSOLUTE_ZERO, ProblemError, Zone
 from .regions import Patch, direction, select
 from .solver import OnJoints, make_solver
 
 E_MIN = 1e-9          # stiffness of empty space, relative to solid (Phase 9's 2D solver used this too)
+
+EMPTY = "leaves empty elements under a heat flux"          # a remark of build_model. A finished part cannot have that
 
 
 # --------------------------------------------------------------------- zones of elements
@@ -274,7 +276,7 @@ def build_model(problem, mesh):
                     raise ProblemError(f"keep around {name!r}: a fluid touches this surface, so the elements behind it cannot be empty. The optimizer would go on being "
                                        f"cooled or heated by a surface that is not there. Make its solid layer thicker than one element (about {h:.2g} mm)")
                 if warm[name] == "a heat flux":
-                    notes.append(f"keep around {name!r} leaves empty elements under a heat flux. Their heat still counts, as if a thin skin caught it. That is the plate "
+                    notes.append(f"keep around {name!r} {EMPTY}. Their heat still counts, as if a thin skin caught it. That is the plate "
                                  "of the textbooks, which makes heat everywhere, and not a part with a heated surface")
             elif name in loaded:
                 raise ProblemError(f"keep around {name!r}: its solid layer is thinner than one element (about {h:.2g} mm), "
@@ -444,6 +446,9 @@ def _too_hot(model, T, notes):
     proof: a design can lead the heat of one place around another."""
     w, limit = model.warmth, model.problem.constraints.max_temperature
     top = float(w.zero + T.max())
+    if w.zero + T.min() < ABSOLUTE_ZERO:
+        raise ProblemError(f"the completely solid part gets {w.zero + T.min():.4g} °C cold near {np.round(model.nodes[T.argmin()], 1).tolist()}, which is below absolute zero. The heat block "
+                           "takes out more heat than can come in")
     if limit is not None and top > limit:
         text = (f"max_temperature is {limit:g} °C, but the completely solid part reaches {top:.4g} °C near "
                 f"{np.round(model.nodes[T.argmax()], 1).tolist()}")

@@ -594,14 +594,30 @@ wall every reading was up to 1% too low, however fine the ball was.
 
 ## 30. Two meshes and a grey edge
 
-**What it does.** The verifier does not know heat. So a heated part is solved on two meshes, with elements of the size h and h/2, and the value that is compared with a limit is `b + |b - a|`: the second reading plus the whole last step. And a design is warmer than the part that is made of it, because a grey element weighs `rho` but conducts `rho^3`. `caldera run` learns that difference from its last part.
+**What it does.** The verifier does not know heat. So a heated part is solved on two meshes, with elements of the size h and h/2, and the value that is compared with a limit is `b + |b - a|`: the second reading plus the whole last step. Where a cooled surface ends on a flat face or in a hollow, the last step counts 2.4 or 3.8 times. And a design is warmer than the part that is made of it, because a grey element weighs `rho` but conducts `rho^3`. `caldera run` learns that difference from its last part.
 
 **Derive.**
 1. A reading on elements of the size h is `v + c h^p`, where v is the exact value. How far is b from v, in terms of a, b and p?
 2. For which p is `b + |b - a|` enough? How much too high is it for p = 2, and how much too low for p = 1/2? What happens at a sharp inside corner?
 3. The heated tube of the tests has 214.9 MPa exactly, and its two readings are 214.3 and 216.2 MPa. Which p is that?
-4. A bar carries heat along its length. A share g of its mass is grey, with the density rho. How much warmer does it get than a solid bar with the same mass and the same length, if the grey elements (a) lie along its sides, (b) are a slice that all the heat has to cross? Take g = 0.16 and rho = 0.5. A small bracket got 40 K warmer than its bolts as a design and 29 K as a part. Which of the two is that closer to?
+4. A bar carries heat along its length. A share g of its mass is grey, with the density rho. How much warmer does it get than a solid bar with the same mass and the same length, if the grey elements (a) lie along its sides, (b) are a slice that all the heat has to cross? Take g = 0.16 and rho = 0.5. A small bracket got 40 K warmer than its bolts as a design and 30 K as a part. Which of the two is that closer to?
+5. Look at an edge where a surface with a given temperature (T = 0) ends and an insulated one begins. The material fills the angle w between them. Which powers `T = r^a sin(a angle)` solve the heat equation and both conditions? What is the smallest a for w = 90, 180 and 270 degrees? Where is the heat flux infinite? The first element at the edge sees the function r^a between 0 and h, so its error goes with h^a. How many last steps are left in each of the three cases?
 
-**Hint.** For 1: write down a and b and get rid of c. For 4: conductances add up in (a), resistances in (b).
+**Hint.** For 1: write down a and b and get rid of c. For 4: conductances add up in (a), resistances in (b). For 5: the angle runs from the cooled surface (0) to the insulated one (w), and no heat crosses that one.
 
-**Where.** `caldera/heat_check.py`: `check_heat`. `caldera/pipeline.py`: `learn`, `wasted`. Tests: `tests/test_heat_check.py`, `tests/test_heat_run.py`.
+**Where.** `caldera/heat_check.py`: `check_heat`, `slowest`. `caldera/pipeline.py`: `learn`, `wasted`. Tests: `tests/test_heat_check.py`, `tests/test_heat_run.py`.
+
+## 31. More digits than a double has
+
+**What it does.** The solver finds displacements x with K x = b and stops when b - K x is small, here 1e-10 of b. For the unit load of a ball joint it did not get there on a fine mesh. The part hangs from single points then and turns as a whole, so the forces K x are small differences of large numbers. Now what is left over, b - K x, is calculated with 26 more binary digits, and the solver goes once more for that.
+
+**Derive.**
+1. A double keeps 53 binary digits, so one rounding costs up to 1.1e-16 of a number. On a mesh with 86,000 rows, the largest products K_ij x_j are 39 N, and the length of the load vector b is 0.045 N. How accurate can K x be, compared with b, if every row is wrong by about one rounding of 39 N and the errors of the rows are independent? The solver got stuck at 4e-11.
+2. Half as large elements: 8 times as many rows, products about as large, and a load vector half as long. By which factor does the error grow? When does it pass 1e-10?
+3. Write K and x as a head with 26 binary digits plus a tail. Why has the product of two heads no rounding error in a double?
+4. A row adds up to 600 of these products. Why has the sum no rounding error either, if the digits of K are counted from the largest sum of |K_ij| over a row and not from the largest K_ij?
+5. How large are the rounding errors that are left?
+
+**Hint.** For 1: independent errors add up like the sides of a right angle. For 3 and 4: count in steps of 2^-26 of the largest number. Then everything is a whole number, and a double holds every whole number up to 2^53.
+
+**Where.** `caldera/heat_quadratic.py`: `cut`, `left_over`, `displacements`. Tests: `tests/test_heat_quadratic.py`.

@@ -240,11 +240,13 @@ There is one temperature field, the one that the part has once nothing changes a
 the loads alone. Often the cold one is the worse of the two, so think about both. `max_temperature` holds everywhere and has no load case, because forces do not warm a part.
 
 Every surface of this block gets a solid layer. One that a fluid touches must have it. For the others `keep` can say thickness 0: the optimizer then chooses how much of
-a cooled surface it uses, and under a flux the heat of the empty places still counts, as in the plate of the textbooks that makes heat everywhere. Empty elements conduct a millionth of what the material does (`settings: {void_conductivity: 1e-6}`).
+a cooled surface it uses. Under a flux only `preview` accepts that. The heat of the empty places still counts there, as in the plate of the textbooks that makes heat everywhere, but a finished part
+takes up heat only where it has a surface. Empty elements conduct a millionth of what the material does (`settings: {void_conductivity: 1e-6}`).
 
 **`run` checks a part with heat, but does not verify it.** The verifier does not know heat. So the finished part is solved twice: on its own mesh and on one with elements of
 half the size, with a temperature that changes inside every element. What is compared with a limit is the second reading plus all of its change from the first one. That is enough
-if every finer mesh at least halves the error, and two meshes cannot show that it does. Where the stress keeps rising in a sharp inside corner, there is no bound and the limit counts as
+if every finer mesh at least halves the error, and two meshes cannot show that it does. Where a surface with a given temperature ends on a flat face or in a hollow, it is known that they do not:
+there the change counts 2.4 or 3.8 times, and a note says so. An edge of 90 degrees, like the end of a bolt hole, costs nothing. Where the stress keeps rising in a sharp inside corner, there is no bound and the limit counts as
 missed. The log, the report and `summary.json` (`"verified": false`) all say "checked, not verified". The second mesh has 8 times as many elements and needs most of the memory;
 a larger `part_mesh_size` makes both coarser. `verify` refuses a file with this block.
 
@@ -283,4 +285,4 @@ Rarely needed.
 | `work/` | saved steps, so that an interrupted run can go on. May be deleted |
 
 The command ends with exit code 0 if every limit and printing check is met, 1 if not, and 2 if the problem could not
-be solved, together with the reason.
+be solved, together with the reason. For a part with heat, 0 means checked on two meshes and not verified.

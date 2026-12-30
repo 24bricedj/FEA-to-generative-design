@@ -1,61 +1,60 @@
 # Heat report, 29 December 2026
 
-The optimizer can now design a part for force and heat together. Everything here is calculated, nothing is tested. Pull requests: #12 (gradient, H3) and #13 (parts, H4), both open.
+The optimizer can design a part for force and heat together. Every number is calculated, none is tested. Pull requests, both open: #12 (gradient, H3) and #13 (parts, H4).
 
 ## What does not work, or is not proven
 
-1. **No part with heat is verified.** The verifier does not know heat and stays frozen. A heated part is solved on two meshes instead and called "checked, not verified" in the log, the report and `summary.json`. What is compared
-   with a limit is the finer reading plus all of its change from the coarser one. That is enough if every mesh at least halves the error, and two meshes cannot show that.
-2. **Task 0 is not done.** The queue was still running (29 December, 14:45, `tilt_study.py ge_tilt5 pin allowed`), so its folders were left alone, and steps 2 and 3 of "Left, in this order" are open.
-3. **A design is warmer than its part**, because grey elements conduct less than they weigh: 60 °C as a design, 49 °C as a part. `caldera run` learns that from round to round. Without it the part would be heavier than it has to be.
-4. **Stress is not judged within 3 mm of a surface that is held or loaded**, as in the verifier. The readings there are above the limit of 140 MPa: 185 MPa for the bracket for force and heat, 211 MPa for the one for the force alone. The supports are
-   rigid and the bearing pressure is an assumption, so neither number says much about a real bolt or bearing.
-5. **One known test fails here with 2 threads:** `test_a_problem_file_becomes_a_part_that_meets_its_limits`, 8.25 g instead of 7.78 g. The code from before the heat work gives the same 8.247590292608594 g.
-6. **The hand problem cannot tell which heat term is missing.** Both are 18 there. The finite differences can. I read its S = 1 as a spring of 1 beside the element, please confirm.
+1. **No part with heat is verified.** The verifier does not know heat and stays frozen. A heated part is solved on two meshes and called "checked, not verified". What is compared with a limit is the finer reading plus all of its
+   change from the coarser one. Two meshes cannot show that this is enough.
+2. **Task 0 is not done.** The queue still runs (`tilt_study.py ge_tilt5 pin allowed`), so its folders were left alone. Steps 2 and 3 of "Left, in this order" are open.
+3. **Stress within 3 mm of a held or loaded surface is not judged**, as in the verifier. Readings there pass the limit of 140 MPa: 186 MPa in the bracket for force and heat, 211 MPa in the one for the force alone.
+4. **One known test fails with 2 threads:** `test_a_problem_file_becomes_a_part_that_meets_its_limits`, 8.25 g instead of 7.78 g. The code from before the heat work gives the same 8.247590292608594 g. The other fast tests pass (665 so far, file by file beside the queue). `test_pipeline` and `test_end_to_end` were still running when this version was written.
+5. **My mistakes.** The first version of #13 had two tests that fail with the suite's normal 2 threads. I had only run them with 4. They pass now with 1, 2 and 4, with the same limits and the tool's normal number of rounds.
+   And at 15:01 a test of mine took 10.8 GB beside the queue for four minutes. The queue survived it.
+6. **Please confirm:** I read S = 1 in your hand problem as a spring of 1 beside the element.
 
 ## Task 1: the gradient (H3)
 
 | Gate | Asked | Found |
 |---|---|---|
 | Your hand problem | T 2, u 0.875, s 1, lam 4, mu −3, slope 15, and −3 without the heat term | all of them |
-| Finite differences: 5 responses, each with force, heat and both | 1e-6 | 1.6e-8 at worst. Two cells are zero by definition and exactly zero |
+| Finite differences: 5 responses, each with force, heat and both | 1e-6 | 1.6e-8 at worst |
 | Each of 8 terms left out | a test fails | each time, the gradient is 20% to 15,000% off |
-| Without heat, against commit `2a16fb1` | the same to the last digit | the same bits: values, slopes, a whole preview, 6 steps on three parts |
+| Without heat, against commit `2a16fb1` | the same to the last digit | the same bits, up to a whole run with the frozen verifier |
 | Hot and cold load cases, heat in the fingerprint of saved steps, `verify.py` | yes, yes, frozen | yes, yes, 0 lines changed |
 
-**Conductivity of empty elements** (default 1e-6 of the material, plate with a limit of 80 °C). Too large a value makes the part look cooler than it is:
-
-| Empty elements | 0.1 | 0.01 | 0.001 | 1e-4 | 1e-6 | 1e-9 |
-|---|---|---|---|---|---|---|
-| Mass | 5.10 g | 5.55 g | 5.59 g | 5.60 g | 5.60 g | 5.60 g |
-| Real highest temperature | **89.8 °C** | 80.8 °C | 80.1 °C | 80.0 °C | 80.0 °C | 80.0 °C |
+**Empty elements** conduct a millionth of the material. From 1e-4 downwards that choice changes nothing (5.60 g, 80.0 °C). With 0.01 the part really gets 80.7 °C instead of 80, and with 0.1 it gets 89.8 °C.
 
 ## Task 2: parts (H4)
 
-**One small bracket, designed twice**, 6061-T6, four bolts at 20 °C. Both parts under the same 8 kN and 40 W, on meshes of about 60,000 and 480,000 quadratic tets. All values contain the last step from mesh to mesh:
+**One small bracket, designed twice**, both under the same 8 kN and 40 W, bolts at 20 °C, on about 60,000 and 480,000 quadratic tets. In brackets: the two readings.
 
 | Designed for | Mass | Highest temperature (limit 50 °C) | Highest stress, warm (limit 140 MPa) | Highest stress, cold |
 |---|---|---|---|---|
-| the force alone | 37.1 g | **51.4 °C** (50.9, 51.1) | **198.5 MPa** (172, 185) | **141.0 MPa** (119, 130) |
-| force and heat | 40.1 g | 48.2 °C (47.6, 47.9) | 135.7 MPa (134, 135) | 131.7 MPa (115, 123) |
+| the force alone | 37.1 g | **51.4 °C** (50.9, 51.1) | **198.8 MPa** (172, 185) | **141.3 MPa** (119, 130) |
+| force and heat | 39.9 g | 48.2 °C (47.7, 47.9) | 136.2 MPa (134, 135) | 119.7 MPa (110, 115) |
 
-3 g more for a third less stress. The temperature differs by only 3 °C: what the heat changes here is the stress. The limits are our own and were chosen so that both matter. For the cold case of the first part the verifier says 133.1 MPa,
-so the simpler check is on the safe side there, by 6%.
+2.8 g more for almost a third less stress. The temperature differs by only 3 °C. The limits are our own, chosen so that both matter. The verifier says 133.1 MPa where the check says 141.3 MPa, so the check is stricter by 6%.
 
 ![Both brackets under the same force and heat](images/heat_bracket.png)
 
-**The heated plate with one cold spot.** The algorithm of [Liu and Tovar 2014](https://link.springer.com/article/10.1007/s00158-014-1107-x), section 6.3, and CALDERA on the same plate both give a trunk that branches out. At the same highest
-temperature CALDERA needs 23% of the plate and theirs has 30%, but theirs minimizes the average temperature, so this is no contest. [Yan, Wang and Sigmund 2018](https://orbit.dtu.dk/en/publications/on-the-non-optimality-of-tree-structures-for-heat-conduction/)
-show that such trees are not the best possible layout (only their abstract was read). As a part, with 25 hot pins and one cold bolt: 20.2 g, at most 77.2 °C
-(limit 80) and 8 MPa.
+**The heated plate with one cold spot.** The algorithm of [Liu and Tovar 2014](https://link.springer.com/article/10.1007/s00158-014-1107-x), section 6.3, and CALDERA both give a trunk that branches out. At the same highest temperature CALDERA
+needs 23% of the plate and theirs 30%, but theirs minimizes the average temperature, so this is no contest. Such trees are not the best possible layout
+([Yan, Wang and Sigmund 2018](https://orbit.dtu.dk/en/publications/on-the-non-optimality-of-tree-structures-for-heat-conduction/), only the abstract was read). As a part with 25 hot pins: 20.2 g, at most 77.2 °C (limit 80) and 8 MPa.
 
 ![Published layout, ours, and the finished plate](images/heated_plate.png)
 
 ## Task 3: the review
 
-The review was still running when this version was written.
+The subagent could not break the gradient, its gates, the results without heat or the closed forms. In task 2 it found 13 points, all repaired ([the list](docs/HISTORY.md#the-review-of-the-heat-work-29-december-2026)). The worst:
+
+| Found | Before | Now |
+|---|---|---|
+| A gas hotter than the temperature limit switched that limit off | 117 to 140 °C, limit 80 °C | 79.7 °C |
+| The check was too low where a cooled surface ends on a flat face or in a hollow. The heat flux is infinite there | "at most" 150 MPa and 73 °C. Finer meshes reach 162 MPa, still rising, and 78 °C | at most 177 MPa and 88 °C: the change counts 2.4 or 3.8 times |
+| A ball joint on more than 100,000 elements | the check broke off at 2.3e-10, needed is 1e-10 | 6e-12, needed is still 1e-10 |
 
 ## The piston
 
-Not designed. [docs/PISTON.md](docs/PISTON.md) has the problem file that it will need. Missing are the inertia and the side force (yours), their load cases, a limit for the temperature, a stress limit that falls with the temperature, and
-heat on the surfaces that the design itself makes. Without the last one no useful piston can come out: convection has no density in the gradient, so every surface that a fluid touches stays solid, and on this piston that is every surface.
+Not designed. [docs/PISTON.md](docs/PISTON.md) has the problem file that it will need and what is missing: the inertia and the side force (yours), their load cases, a temperature limit, a stress limit that falls with the temperature, and cooling on surfaces
+that the design itself makes. Without that last one, every surface that a fluid touches stays solid, and on this piston that is every surface.

@@ -127,7 +127,7 @@ def line_chart(x, y, unit, x_name, limit=None, breaks=(), from_zero=True, width=
     limit : (value, name) of a reference line. breaks : [(x, text)] thin upright lines."""
     x, y = np.asarray(x, float), np.asarray(y, float)
     left, right, top, bottom = 56, 120, 14, 30
-    marks = ticks(0 if from_zero else min(y.min(), limit[0] if limit else np.inf), max(y.max(), limit[0] if limit else -np.inf))
+    marks = ticks(min(0, y.min()) if from_zero else min(y.min(), limit[0] if limit else np.inf), max(y.max(), limit[0] if limit else -np.inf, 0 if from_zero else -np.inf))
     lo, hi = marks[0], marks[-1]
     px = lambda v: left + (width - left - right)*(v - x[0])/max(x[-1] - x[0], 1e-12)
     py = lambda v: height - bottom - (height - top - bottom)*(v - lo)/(hi - lo)
@@ -287,10 +287,10 @@ def write_report(r, path):
 
 def _failed(r):
     from .part import wanted_gap
-    from .pipeline import printable
+    from .pipeline import may_go, printable
     man = r.problem.manufacturing
     out = [n for n, _, _, met in r.checked.limits if not met] if r.checked else []
-    return out + [n for n, _, ok in printable(r.part.checks, man.min_wall, wanted_gap(r.problem)) if not ok]
+    return out + [n for n, _, ok in printable(r.part.checks, man.min_wall, wanted_gap(r.problem), may_go(r.problem)) if not ok]
 
 
 def _head(r):
@@ -331,7 +331,7 @@ def _tiles(r):
 
 def _hottest(v):
     """The highest temperature with the last step in it, as it is compared with a limit (heat_check)."""
-    return v.hottest[1] + abs(v.hottest[1] - v.hottest[0])
+    return v.highest
 
 
 def _looks(r):
@@ -355,14 +355,15 @@ def _looks(r):
 
 
 def _limits(r):
+    from .pipeline import used
     if not r.checked:
         return ""
     up = r.checked.rising
     rows = [(f"<span>{mark('good' if met else 'bad')}{esc(n)}</span>", num(limit, 4), f"{num(up[n], 4)} and rising" if n in up else num(value, 4),
-             "not bounded" if n in up else f"{100*value/limit:.1f}%") for n, value, limit, met in r.checked.limits]
+             "not bounded" if n in up else f"{100*used(_heat(r), n, value, limit):.1f}%") for n, value, limit, met in r.checked.limits]
     if not rows:
         return ""
-    what = ("Every value is the finest of two readings plus all of its change from one mesh to the next." if _heat(r) else
+    what = (f"Every value is the finest of two readings plus {_often(r.checked)} its change from one mesh to the next. The used share of a temperature counts from {_heat(r).zero:g} °C." if _heat(r) else
             f"Stress is an upper estimate; compliance and displacement include the estimated error of the mesh ({100*r.checked.stiffness_error:.1f}%).")
     return (f"<section><h2>Limits</h2><p class=dim>Values of the finished part. {what}</p>" + table(["Limit", "Allowed", "Found", "Used"], rows, (1, 2, 3)) + "</section>")
 
@@ -396,9 +397,9 @@ def _support(r):
 
 def _printing(r):
     from .part import wanted_gap
-    from .pipeline import printable
+    from .pipeline import may_go, printable
     man, c = r.problem.manufacturing, r.part.checks
-    rows = [(f"<span>{mark('good' if ok else 'bad')}{esc(a)}</span>", b) for a, b, ok in printable(c, man.min_wall, wanted_gap(r.problem))]
+    rows = [(f"<span>{mark('good' if ok else 'bad')}{esc(a)}</span>", b) for a, b, ok in printable(c, man.min_wall, wanted_gap(r.problem), may_go(r.problem))]
     if c["holes"] is not None:
         made = c["holes"] - c["cad_holes"]
         rows.append((f"{c['holes']} openings go all the way through", f"the design space has {c['cad_holes']}"
@@ -421,13 +422,15 @@ def _stress(r):
     head = ["Place (mm)", "Load case", "MPa on finer and finer meshes", "Extrapolated", "At most", "Limit", "Trend"]
     far = (f" At the hottest place left out, the stress would have to be at least {np.floor(100*v.needed)/100:.2f} times what the whole part reads there. "
            f"Among the places checked, the largest such factor was {np.ceil(100*v.rise)/100:.2f}.") if np.isfinite(v.needed) else ""
-    more = f"<details><summary>All {len(v.checks)} readings</summary>{table(head, map(row, v.checks), (3, 4, 5))}</details>" if len(v.checks) > 12 else ""
+    columns = [i for i in range(len(head)) if i != 3 or not _heat(r)]                       # two meshes are not enough to extrapolate
+    show = lambda checks: table([head[i] for i in columns], ([q[i] for i in columns] for q in map(row, checks)), range(3, len(columns) - 1))
+    more = f"<details><summary>All {len(v.checks)} readings</summary>{show(v.checks)}</details>" if len(v.checks) > 12 else ""
     if _heat(r):
         return (f"<section><h2>How sure are stress and temperature?</h2><p>Less sure than without heat. The verifier does not know heat, so this part was only solved twice: with {len(r.part.tets):,} "
-                f"quadratic elements of about {num(v.size, 2)} mm, and with 8 times as many of half that size. “At most” is the finest reading plus all of its change from the first mesh to the second. That is "
-                "enough if every finer mesh at least halves the error. Two meshes cannot show that it does, so it is an assumption, and this is a check and not a verification.</p><p>"
+                f"quadratic elements of about {num(v.size, 2)} mm, and with 8 times as many of half that size. “At most” is the finest reading plus {_often(v)} its change from the first mesh to the second. That is "
+                f"enough if every finer mesh {'takes away what is expected at such an edge (see the notes)' if v.often >= 1.05 else 'at least halves the error'}. Two meshes cannot show that it does, so it is an assumption, and this is a check and not a verification.</p><p>"
                 f"Highest temperature: {num(v.hottest[0], 4)} °C on the first mesh, {num(v.hottest[1], 4)} °C on the second, at {', '.join(f'{q:.1f}' for q in v.where)} mm.</p>"
-                f"{table(head, map(row, shown[:12]), (3, 4, 5))}{more}</section>")
+                f"{show(shown[:12])}{more}</section>")
     return (f"<section><h2>How sure is the stress?</h2><p>One mesh reads peaks too low. So the whole part was solved with {len(r.part.tets):,} quadratic elements of about "
             f"{num(v.size, 2)} mm, and {v.places} hot places were cut out and solved again with elements half and a quarter that size, and finer still where that left a doubt. “At most” is the finest reading "
             "plus 1.25 times the change still expected (grid convergence index). It is an estimate with a safety factor, not a proof. Places were added until no "
@@ -469,6 +472,11 @@ def _heat(r):
     return getattr(getattr(r, "problem", None), "heat", None)
 
 
+def _often(v):
+    """How much of the last step from mesh to mesh is added to a reading, in words (heat_check.slowest)."""
+    return "all of" if v.often < 1.05 else f"{v.often:.1f} times"
+
+
 def _rounds(r):
     if len(r.rounds) < 2:
         return ""
@@ -476,7 +484,7 @@ def _rounds(r):
              f"<span>{mark('good' if k['ok'] else 'bad')}{k['verdict']}</span>") for k in r.rounds]
     did = [f"When the {'checked' if _heat(r) else 'verified'} part missed a limit, the optimizer was told where its own numbers were off and by how much, and went on from its last design."
            ] if any(not now["kept"] and not before["ok"] for before, now in zip(r.rounds, r.rounds[1:])) else []
-    did += ["A part that met every limit but was cooler than it had to be was optimized once more, and the lightest part that meets every limit is the result."
+    did += ["A part that met every limit but was cooler than it had to be was optimized once more, and the best part that meets every limit is the result."
             ] if _heat(r) and any(k["ok"] for k in r.rounds[:-1]) else []
     did += [f"Round {k['round']} kept the best layout so far, with {k['kept']}." for k in r.rounds if k["kept"]]
     return ("<h3>Rounds</h3><p class=dim>" + " ".join(did) + "</p>"
@@ -519,7 +527,7 @@ def _inputs(r):
     rows.append(("design mesh", f"{len(r.model.tets):,} linear tets of about {num(r.model.mesh.size, 2)} mm"))
     if r.checked:
         rows.append(("mesh of the finished part", f"{len(r.part.tets):,} quadratic tets of about {num(r.checked.size, 2)} mm"))
-    rows.append(("computing time", f"{r.seconds/60:.1f} minutes"))
+    rows.append(("computing time" + (" since the last start" if _heat(r) else ""), f"{r.seconds/60:.1f} minutes"))
     rows.append(("software", f"caldera {__version__}, Python {platform.python_version()}, " + ", ".join(f"{n} {_version(n)}" for n in ("numpy", "scipy", "gmsh", "tetgen", "mmgpy", "manifold3d"))))
     text = p.source.read_text(encoding="utf-8") if p.source and p.source.exists() else None
     return ("<section><h2>Inputs</h2>" + table(["", ""], rows) + (f"<details><summary>The problem file</summary><pre>{esc(text)}</pre></details>" if text else "") + "</section>")

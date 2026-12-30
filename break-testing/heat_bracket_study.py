@@ -32,7 +32,7 @@ def numbers(part, c):
     """What the check says about one part, for every load case: the highest stress on both meshes and with the last step in it. Next to a surface that is held or loaded the stress is
     not judged (stress.exclude, 3 mm here), just as in the verifier: a rigid support and a pressure that is only assumed make peaks of their own. What is read there is said too."""
     worst = {case: max((k for k in c.checks if k.case == case), key=lambda k: k.upper) for case in c.stress}
-    return dict(mass_g=part.mass, highest_temperature=dict(readings=c.hottest, value=c.hottest[1] + abs(c.hottest[1] - c.hottest[0]), where=c.where),
+    return dict(mass_g=part.mass, highest_temperature=dict(readings=c.hottest, value=c.highest, where=c.where),
                 highest_stress={case: dict(readings=k.levels, value=k.upper, where=k.x, bounded=not k.growing) for case, k in worst.items()},
                 not_judged={case: float(c.stress[case][np.isnan(c.allowed[:, i])].max()) for i, case in enumerate(c.stress)},
                 limits=[dict(name=n, value=v, limit=l, met=m) for n, v, l, m in c.limits], elements=[len(part.tets), 8*len(part.tets)], element_size=[c.size, c.size/2])
@@ -46,7 +46,7 @@ def study(out=ROOT/"results"/"heat_bracket_study", log=print):
     for name, what in NAMES.items():
         r = run(ROOT/"examples"/f"{name}.yaml", ROOT/"results"/name, log=lambda *a: None)
         c = check_heat(warm, r.part.nodes, r.part.tets, r.part.regions, exclude, log=log)
-        result[what] = {**numbers(r.part, c), "its own limits are met": bool(r.ok), "rounds": len(r.rounds), "minutes": r.seconds/60}
+        result[what] = {**numbers(r.part, c), "its own limits are met": bool(r.ok), "rounds": len(r.rounds)}
         fields.update({f"{name} {k}": v for k, v in dict(X=r.part.nodes, T=r.part.tets, temperature=c.temperatures, **{f"stress {s}": np.where(np.isnan(c.allowed[:, i]), np.nan, q) for i, (s, q) in enumerate(c.stress.items())}).items()})
         t = result[what]["highest_temperature"]
         log(f"{what}: {r.part.mass:.2f} g, {t['value']:.1f} °C ({t['readings'][0]:.2f}, {t['readings'][1]:.2f}), "

@@ -22,6 +22,7 @@ import re
 import time
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -34,7 +35,7 @@ from .geometry import load_geometry
 from .heat import heat_solid_part
 from .heat_check import MORE, HeatCheck, check_heat
 from .mesh import MeshError, boundary_faces
-from .model import build_model, check_targets
+from .model import EMPTY, build_model, check_targets
 from .optimize import fingerprint, given, optimize
 from .overhang import STEEP, hanging, islands, least_support
 from .part import LOOK, PartError, adopt, hollows, make_part, part_size, read_stl, straight_through, thin_cad_wall, wanted_gap, write_stl
@@ -183,7 +184,10 @@ def learn(model, design, checks, old, compliance=None, displacement=None, volume
             ratios[i].append(r)
         new.usual = np.array([max(np.median(r), 1.0) if r else u for r, u in zip(ratios, old.usual)])
     for case in c.max_compliance if compliance else ():
-        f = min(1.0, design.info["compliance"][case]/compliance[case])*spare
+        own, true = design.info["compliance"][case], compliance[case]
+        if own <= 0 or true <= 0:                                     # a warm part may have no load, or be pushed back against it
+            continue
+        f = min(1.0, own/true)*spare
         new.compliance[case] = min(f, old.compliance.get(case, 1.0))
     for j, moved in enumerate(displacement or []):
         f = min(1.0, min(design.info["displacement"][j][case]/u for case, u in moved.items() if u > 0))*spare
@@ -193,7 +197,7 @@ def learn(model, design, checks, old, compliance=None, displacement=None, volume
     if overhang and c.max_overhang:
         new.overhang = min(old.overhang, design.info["overhang"]/overhang*spare)
     if temperature is not None and c.max_temperature is not None:
-        zero = min(model.problem.heat.given)
+        zero = model.problem.heat.zero
         ratio = (design.info["temperature"] - zero)/max(temperature - zero, 1e-9)
         new.temperature = float(np.clip(ratio*SPARE, 0.5, 2.0)) if ease else min(old.temperature, float(np.clip(ratio*spare, 0.5, 2.0)))
     return new
@@ -207,6 +211,7 @@ class Try:
     checked: object
     lessons: Lessons
     row: dict
+    printable: bool = True
 
 
 def correct(model, tries, left):
@@ -241,7 +246,7 @@ def wasted(model, last):
     found = next((value for name, value, _, _ in last.checked.limits if name.startswith("max_temperature")), None)
     if found is None:
         return False
-    zero = min(model.problem.heat.given)
+    zero = model.problem.heat.zero
     allowed = model.problem.constraints.max_temperature - zero
     return found - zero < 0.95*allowed and last.design.info["temperature"] - zero > 0.97*allowed*last.lessons.temperature
 
@@ -365,23 +370,32 @@ def taught(model, lessons):
                     max_volume=c.max_volume and c.max_volume*lessons.volume, volume_fraction=c.volume_fraction and c.volume_fraction*lessons.volume,
                     max_overhang=c.max_overhang and c.max_overhang*lessons.overhang)
     if c.max_temperature is not None:
-        given = model.problem.heat.given                                           # no design can be colder than the warmest surface that is held
-        tight.max_temperature = max(min(given) + (c.max_temperature - min(given))*lessons.temperature, *given)
+        heat = model.problem.heat                                                  # no design can be colder than the warmest surface that is held
+        tight.max_temperature = max([heat.zero + (c.max_temperature - heat.zero)*lessons.temperature, *heat.held])
     new = replace(model, problem=replace(model.problem, constraints=tight), kappa=lessons.kappa if c.max_stress else None)
     new.__dict__.update({k: model.__dict__[k] for k in ("solver", "stress", "warmth") if k in model.__dict__})        # the mesh is the same
     return new
 
 
 # ------------------------------------------------------------------------- judging a part
-def printable(checks, min_wall=None, min_gap=None):
-    """[(question, answer, passed)] for everything that has to be true of a part before it is printed."""
+def may_go(problem):
+    """The surfaces that a finished part need not have in full: they are only cooled, and `keep` says thickness 0, so the optimizer chose how much of them it uses."""
+    if not problem.heat:
+        return set()
+    needed = {l.region for loads in problem.load_cases.values() for l in loads} | {q.region for q in (*problem.supports, *problem.constraints.max_displacement)}
+    needed |= {s.region for s in problem.heat.surfaces if s.temperature is None}
+    return {z.region for z in problem.keep if z.region and z.thickness == 0} & {s.region for s in problem.heat.surfaces} - needed
+
+
+def printable(checks, min_wall=None, min_gap=None, free=()):
+    """[(question, answer, passed)] for everything that has to be true of a part before it is printed. free: surfaces that may be incomplete, see may_go."""
     c, mm = checks, lambda v, what: f"{v:.2f} mm" if v is not None else f"no {what} found"
     rows = [("closed surface", "yes" if c["watertight"] else "no: it has open edges", bool(c["watertight"])),
             ("one piece", "yes" if c["bodies"] == 1 else f"no: {c['bodies']} separate bodies", c["bodies"] == 1),
             ("no closed cavities", f"{c['cavities']} found", c["cavities"] == 0),
             ("no triangles without area", f"{c['degenerate']} found", c["degenerate"] == 0),
             ("support and load surfaces complete", ", ".join(f"{k} {100*v:.1f}%" for k, v in c["regions"].items()),
-             all(v > 0.98 for v in c["regions"].values()))]
+             all(v > 0.98 for k, v in c["regions"].items() if k not in free))]
     if min_wall:
         rows.append((f"walls at least {min_wall:g} mm", "thinnest " + mm(c["thinnest_wall"], "wall") if c["thinnest_wall"] is not None
                      else f"none below {LOOK*min_wall:g} mm", c["thinnest_wall"] is None or c["thinnest_wall"] >= min_wall))
@@ -402,7 +416,10 @@ def better(old, new):
 def best_of(tries):
     best = tries[0]
     for t in tries:
-        best = t if better(best.row, t.row) else best
+        if best.row["ok"] and t.row["ok"] and best.printable != t.printable:        # with heat the loop can go on after a part that meets every limit
+            best = t if t.printable else best
+        else:
+            best = t if better(best.row, t.row) else best
     return best
 
 
@@ -461,20 +478,28 @@ def round_them(model, corners):
             + (f". The drawing has {rest:.0f} mm more of such corners. They did not decide this time" if rest > 0.5 else "") + ". Then run it again")
 
 
-def verdict(value, limit, met, rising=False):
+def used(heat, name, value, limit):
+    """Which share of a limit is used. A temperature counts from the coldest one that is given (Heat.zero)."""
+    zero = heat.zero if heat and name.startswith("max_temperature") else 0.0
+    return (value - zero)/(limit - zero)
+
+
+def verdict(value, limit, met, rising=False, name=""):
     """In words, whether a limit is met. rising: the stress does not settle on finer meshes. Then nobody knows where
     it ends, and by how much it misses its limit cannot be said."""
-    return "met" if met else "not bounded" if rising or value <= limit else f"missed by {100*(value/limit - 1):.1f}%"
+    missed = lambda: f"missed by {value - limit:.3g} °C" if name.startswith("max_temperature") else f"missed by {100*(value/limit - 1):.1f}%"
+    return "met" if met else "not bounded" if rising or value <= limit else missed()
 
 
 def _row(number, model, design, part, checked, kept=""):
     """One line for the table of rounds. kept: if this is the layout of an earlier round, what was added to it."""
-    over, says = max([(max(value/limit - 1, 0.001), verdict(value, limit, met, name in checked.rising)) for name, value, limit, met in checked.limits if not met],
+    share = partial(used, model.problem.heat)
+    over, says = max([(max(share(name, value, limit) - 1, 0.001), verdict(value, limit, met, name in checked.rising, name)) for name, value, limit, met in checked.limits if not met],
                      default=(0.0, "met"))
     mass = model.problem.objective == "mass"
     return dict(round=number, kept=kept, iterations=len(design.history), design_mass=design.info["mass"], mass=part.mass, peak=checked.peak, rising=max(checked.rising.values(), default=None),
                 ok=not over, over=over, verdict=says, objective=part.mass if mass else float(np.mean(list(checked.compliance.values()))),
-                worst=max(((n, v, l) for n, v, l, _ in checked.limits), key=lambda q: q[1]/q[2], default=None))
+                worst=max(((n, v, l) for n, v, l, _ in checked.limits), key=lambda q: share(*q), default=None))
 
 
 # --------------------------------------------------------------------------- everything
@@ -574,6 +599,8 @@ def _begin(problem, coarsen, say):
         notes.append(f"the geometry file has a wall of {thin[0]:.2f} mm near {np.round(thin[1], 1).tolist()}, thinner than min_wall = "
                      f"{problem.manufacturing.min_wall:g} mm. The optimizer cannot thicken it, only a change of that file can")
     c = problem.constraints
+    if problem.heat and not any(model.hot) and c.max_temperature is None:
+        notes.append("no load case is hot and nothing limits the temperature, so the heat block changes nothing. It only keeps the part from being verified: take it out")
     if c.margin:
         limits = [(c.max_stress, "")] + [(j.max_stress, f" near {j.region}") for j in problem.stress.joints]
         notes.append(f"margin of {100*c.margin:g}%: the design aims at " + " and ".join(f"{top*(1 - c.margin):.4g} of {top:.4g} MPa{where}" for top, where in limits)
@@ -608,6 +635,9 @@ def too_large_to_check(model):
 
 def _run(problem, out, preview, rounds, say, density=None):
     model, notes = _begin(problem, COARSER if preview else 1.0, say)
+    if not preview and any(EMPTY in n for n in model.notes):
+        raise ProblemError("a heat flux acts on a surface whose solid layer may be empty, see the note above. A finished part only takes up heat where it has a surface, so it would be judged with "
+                           "less heat than the file says. Give this surface a solid layer. `caldera preview` shows the layout without one")
     lessons, tries, histories, start, more, corners = Lessons.none(model), [], [], None, None, []
     if density:
         more = given(model, np.load(density)), ""
@@ -636,9 +666,9 @@ def _run(problem, out, preview, rounds, say, density=None):
         histories.append(design.history)
         if preview:
             break
-        tries.append(Try(design, part, checked, lessons, _row(k + 1, model, design, part, checked, kept=more[1] if more else "")))
+        tries.append(Try(design, part, checked, lessons, _row(k + 1, model, design, part, checked, kept=more[1] if more else ""), _printable(problem, part)))
         say(f"round {k + 1}: {part.mass:.4g} g, " + "; ".join(
-            f"{n} {checked.rising[n]:.4g} and rising, limit {l:.4g}" if n in checked.rising else f"{n} {v:.4g} of {l:.4g}{'' if ok else ', ' + verdict(v, l, ok)}"
+            f"{n} {checked.rising[n]:.4g} and rising, limit {l:.4g}" if n in checked.rising else f"{n} {v:.4g} of {l:.4g}{'' if ok else ', ' + verdict(v, l, ok, name=n)}"
             for n, v, l, ok in checked.limits))
         if tries[-1].row["ok"]:
             if k == rounds or density or not wasted(model, tries[-1]):
@@ -676,6 +706,9 @@ def _round(k, model, m, start, more, preview, file, key, say):
     problem = model.problem
     judge, today = (check_heat, heat_check.RULES) if problem.heat else (verify, RULES)
     design, part, checked, *rules = store.load(file, key) or (None, None, None)
+    known = design.info.get("compliance") if design is not None else None
+    if known is not None and set(known) != set(model.cases):                  # the load cases have other names now, and a saved round knows only the old ones
+        design = part = checked = None
     if checked and rules != [today]:
         say(f"round {k + 1} was judged by an older {'check' if problem.heat else 'verifier'}, so its part is judged again")
         checked = None
@@ -726,7 +759,7 @@ def verify_stl(source, stl, out=None, log=print):
 
 
 def _printable(problem, part):
-    return all(fine for *_, fine in printable(part.checks, problem.manufacturing.min_wall, wanted_gap(problem)))
+    return all(fine for *_, fine in printable(part.checks, problem.manufacturing.min_wall, wanted_gap(problem), may_go(problem)))
 
 
 def _key(model):
@@ -779,21 +812,21 @@ def summary(r):
     out = dict(name=p.name, caldera=__version__, created=datetime.now().isoformat(timespec="seconds"), problem_file=p.source.name, ok=r.ok,
                preview=r.preview, verified=v is not None and not p.heat, mass_g=r.part.mass, volume_mm3=r.part.checks["volume"],
                design_space_g=float(r.model.V.sum()*p.material.density), seconds=round(r.seconds, 1),
-               printing=[dict(check=a, found=b, ok=bool(c)) for a, b, c in printable(r.part.checks, man.min_wall, wanted_gap(p))],
+               printing=[dict(check=a, found=b, ok=bool(c)) for a, b, c in printable(r.part.checks, man.min_wall, wanted_gap(p), may_go(p))],
                support=support, part=r.part.checks, rounds=r.rounds, notes=r.notes)
     if v:
-        out.update(peak_stress=dict(at_most=v.peak, computed=v.finest, extrapolated=v.estimate, whole_part=v.whole, bounded=v.bounded,
+        out.update(peak_stress=dict(at_most=v.peak, computed=v.finest, extrapolated=None if p.heat else v.estimate, whole_part=v.whole, bounded=v.bounded,
                                     places=v.places, rise=v.rise, needed=v.needed if np.isfinite(v.needed) else None, checks=[asdict(c) for c in v.checks]),
                    limits=[dict(name=n, value=a, limit=b, met=c) for n, a, b, c in v.limits], compliance=v.compliance,
-                   displacement=v.displacement, stiffness_error=v.stiffness_error, joint_forces=v.forces)
+                   displacement=v.displacement, stiffness_error=None if p.heat else v.stiffness_error, joint_forces=v.forces)
     else:
         out["coarse_estimate"] = dict(peak_stress=r.design.info["peak"], compliance=r.design.info["compliance"],
                                       displacement=r.design.info["displacement"])
         if p.heat:
             out["coarse_estimate"]["highest_temperature"] = r.design.info["temperature"]
     if v and p.heat:
-        out["heat"] = dict(meshes=2, note="checked on two meshes, not verified: the verifier does not know heat", watts_in={k: q/1e3 for k, q in v.flow.items()},
-                           highest_temperature=dict(at_most=v.hottest[1] + abs(v.hottest[1] - v.hottest[0]), readings=v.hottest, where=v.where))
+        out["heat"] = dict(meshes=2, note="checked on two meshes, not verified: the verifier does not know heat", last_step_counts=v.often, watts_in={k: q/1e3 for k, q in v.flow.items()},
+                           highest_temperature=dict(at_most=v.highest, readings=v.hottest, where=v.where))
     return _plain(out)
 
 

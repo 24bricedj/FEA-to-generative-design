@@ -704,4 +704,21 @@ For p = 2 a third of the step is left, and the bound is two thirds of a step too
 **4.** Let the mass be 1 and the conductivity 1.
 (a) Solid area `1 - g`, grey area `g/rho`, which conducts `rho^3 g/rho = rho^2 g`. Together `1 - g (1 - rho^2) = 0.88`, so the bar gets 1/0.88 = 1.14 times as warm.
 (b) The solid piece has the length `1 - g` and the grey one `g/rho`, both with the area 1. Their resistances add up to `1 - g + g/rho^4 = 0.84 + 2.56 = 3.4`. The solid bar has the length `1 - g + g/rho = 1.16` and the area 1/1.16, so it resists 1.16^2 = 1.35. The bar with the slice gets 2.5 times as warm.
-The bracket has 40/29 = 1.38. That is closer to (a): most of its grey elements lie along the sides of its members, but some of its thin places are grey all the way through.
+The bracket has 40/30 = 1.33. That is closer to (a): most of its grey elements lie along the sides of its members, but some of its thin places are grey all the way through.
+
+**5.** In polar coordinates the heat equation is `T'' + T'/r + (d^2T/d angle^2)/r^2 = 0`. For `r^a sin(a angle)` the three terms are `a(a - 1)`, `a` and `-a^2` times `r^(a-2) sin(a angle)`, and they add up to 0 for every a. T is 0 at the angle 0. No heat crosses the surface at w if `cos(a w) = 0`, so `a w` is 90 degrees, or 270, 450 and so on. The smallest is `a = 90/w`: 1, 1/2 and 1/3.
+The flux goes with `r^(a-1)`. It is infinite at the edge for a < 1, so everywhere but at an outside edge of 90 degrees or less.
+With p = a in question 2, `1/(2^a - 1)` steps are left: 1, 2.41 and 3.85. A graded mesh shows why that matters. A cooled pad on a flat steel plate has more than 162 MPa at its corner, and `b + |b - a|` said at most 150 MPa. With 2.41 steps it says 177 MPa.
+Farther away from the edge the error goes with h^(2a), if the mesh is fine enough. Real meshes lie between the two: the boss of the tests (a = 1/3) has p = 0.47, 0.61 and 0.69 with elements of 4, 2 and 1 mm. Counting with a is on the safe side, and it has to be: with 2a the bound on the mesh of 2 mm would be 76.7 °C, and finer meshes reach 77.75 °C.
+
+## 31. More digits than a double has
+
+**1.** One rounding of 39 N is `39 x 1.1e-16 = 4.3e-15 N`. 86,000 independent ones have the length `4.3e-15 x sqrt(86,000) = 1.3e-12 N`. That is `1.3e-12/0.045 = 2.8e-11` of the load. The solver got stuck at 4.1e-11.
+
+**2.** `sqrt(8) x 1/(1/2) = 5.7`. The next mesh has 1.6e-10, so it already misses 1e-10. The solver got stuck at 2.3e-10 there.
+
+**3.** Both heads are whole numbers of steps, with at most 26 digits each. Their product is a whole number with at most 52 digits, and a double holds 53.
+
+**4.** Count K in steps of `2^-26` of the largest row sum R, and x in steps of `2^-26` of its largest number X. Then the numbers |K_ij| of one row add up to at most 2^26 steps (rounding adds at most half a step for each of them), and every |x_j| is at most 2^26 steps. So every sum on the way, in any order, is a whole number below about 2^52. If the digits were counted from the largest K_ij alone, a row with many large numbers could pass 2^53.
+
+**5.** What is rounded is the tail of K times x, about `2^-26` of K x, and K times the small rest of x. The errors are smaller by about 2^26, or 7e7. Then the limit is no longer the digits but how often the solver goes: after two goes 6e-12 is left on the mesh that was stuck at 2.3e-10.
