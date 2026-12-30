@@ -259,13 +259,19 @@ def test_a_bound_from_two_meshes_teaches_nothing(designed):
 
 def test_hot_spots_are_the_hottest_node_of_every_cube():
     X = np.array([[0.1, 0.1, 0.1], [0.9, 0.9, 0.9], [5.5, 0, 0], [5.6, 0, 0], [9.5, 0, 0], [20.5, 0, 0]])
-    v = SimpleNamespace(stress={"a": np.array([90, 95, 80, 70, 200, 30.0]), "b": np.zeros(6)}, allowed=np.array([100, 100, 100, 50, np.nan, 100]))
+    v = SimpleNamespace(stress={"a": np.array([90, 95, 80, 70, 200, 30.0]), "b": np.zeros(6)}, allowed=np.array([[100, 100, 100, 50, np.nan, 100]]*2).T)
     spots = hot_spots(X, v, spacing=1.0)
     assert sorted((x.tolist(), case, share) for x, case, share in spots) == [([0.9, 0.9, 0.9], "a", 0.95), ([5.6, 0, 0], "a", 1.4)]
 
 
+def test_a_place_next_to_a_load_is_no_hot_spot_of_that_load_case():
+    """Another load case does not use that surface, so its stress is read there. Both have 90 of 100 MPa, but only one of them means it."""
+    v = SimpleNamespace(stress={"braking": np.array([90.0]), "cornering": np.array([90.0])}, allowed=np.array([[np.nan, 100.0]]))
+    assert [case for _, case, _ in hot_spots(np.zeros((1, 3)), v, spacing=1.0)] == ["cornering"]
+
+
 def tried(design, peak, lessons=None, limit=14.0):
-    v = SimpleNamespace(checks=[], limits=[("max_stress (MPa)", peak, limit, False)], compliance={}, displacement=[], stress={}, allowed=None)
+    v = SimpleNamespace(checks=[], limits=[("max_stress (MPa)", peak, limit, False)], compliance={}, displacement=[], stress={}, allowed=np.empty((0, 0)))
     return Try(design, SimpleNamespace(nodes=np.zeros((0, 3)), checks={"volume": 1.0}), v, lessons, dict(ok=False, over=max(peak/limit - 1, 0.001)))
 
 
@@ -301,7 +307,7 @@ COARSE = coarse()
 def verified(part, checks, stress=0.0, limit=14.0, met=False):
     top = max([k.upper for k in checks], default=1.0)
     return SimpleNamespace(peak=top, checks=checks, limits=[("max_stress (MPa)", top, limit, met)], compliance={}, displacement=[],
-                           stress={"down": np.full(len(part.nodes), stress)}, allowed=np.full(len(part.nodes), limit))
+                           stress={"down": np.full(len(part.nodes), stress)}, allowed=np.full((len(part.nodes), 1), limit))
 
 
 def test_a_hot_hollow_gets_rounder_and_a_hot_wall_thicker():

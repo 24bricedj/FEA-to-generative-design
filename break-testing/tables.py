@@ -1,8 +1,10 @@
-"""Prints the tables of the reports from the results in results/break.   python break-testing/tables.py robustness|simjeb"""
+"""Prints the tables of the reports.   python break-testing/tables.py robustness|simjeb
+
+robustness: from what this verifier has found, in results/verifier-3/break. simjeb: from results/break, still judged by the first one."""
 import json
 import sys
 
-from robustness import OUT
+from robustness import NEW, OUT
 
 LONG = {"as_made": "as planned", "tilt5": "each load tilted 5°, worst side", "tilt10": "each load tilted 10°, worst side", "load10": "all loads +10%", "thin": "all walls 0.1 mm thinner"}
 CASES = ("vertical", "horizontal", "diagonal", "torsion")
@@ -20,12 +22,12 @@ def robustness():
         for zone, limit in (("part", 706), ("bolts", 600)):
             print(f"\n{name}, {zone}, limit {limit}: at most (computed)\n| Change | " + " | ".join(CASES) + " | Verdict |")
             for s, text in LONG.items():
-                d = json.loads((OUT/f"{name}_{s}.json").read_text())
+                d = json.loads((NEW/f"{name}_{s}.json").read_text())
                 h = [highest(d, c, zone) for c in CASES]
                 top = max(q[0] for q in h)
                 print(f"| {text} | " + " | ".join(f"{a:.0f} ({b:.0f}){' ^%.0f' % r if n and r > b else ''}" for a, b, n, r in h) + f" | {'meets' if top <= limit else 'MISSES'} |")
         for s in LONG:
-            d = json.loads((OUT/f"{name}_{s}.json").read_text())
+            d = json.loads((NEW/f"{name}_{s}.json").read_text())
             print(name, s, "stiffness", {n.split()[1]: f"{a/b:.2f}" for n, a, b, k in d["limits"] if "compliance" in n}, "C", {c: round(v) for c, v in d["compliance"].items()}, "bounded", d["bounded"], "needed", d["needed"])
 
 

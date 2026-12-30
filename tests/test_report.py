@@ -132,6 +132,25 @@ def test_the_pictures_show_the_part_upright():
     assert way() == [0, 0, 1] and way(np.array([1.0, 0, 0])) == [1, 0, 0]
 
 
+def test_the_picture_shows_the_stress_that_decided():
+    """No stress is read next to a load, but only in the load case that has it. The picture left out the places next to every load for all load cases. Here the
+    pull makes 192 MPa where another load case touches the bar, which misses the limit of 175. That place was grey, and the highest colour said 160 MPa."""
+    from test_verify import PULL, tapered
+
+    from caldera.geometry import Mesh
+    from caldera.model import build_model
+    from caldera.problem import load_problem
+    from caldera.report import highest_stress
+    from caldera.verify import verify
+    d, X, T = tapered(constraints={"max_stress": 175}, stress={"exclude": 4}, load_cases={"pull": PULL, "touch": [{"region": "tip", "pressure": 0.01}]})
+    m = build_model(load_problem(d), Mesh(X, T))
+    v = verify(m.problem, m.nodes, m.tets, m.regions, exclude=m.exclude, log=lambda *a: None)
+    r = SimpleNamespace(problem=m.problem, part=SimpleNamespace(nodes=m.nodes, regions=m.regions), model=m, checked=v)
+    shown = highest_stress(r, np.arange(len(m.nodes)))
+    assert np.nanmax(shown) == pytest.approx(v.whole) and v.whole > 175
+    assert np.isnan(shown[m.regions["top"].nodes]).all()                        # next to both loads nothing is read, as before
+
+
 @pytest.mark.parametrize("size", [(3, 3, 3), (12, 2, 1), (1, 2, 12)])
 def test_the_pictures_show_all_of_the_design_space(size):
     """The zoom was a fixed number. A cube lost its corners at the edge of the picture, and a flat part filled half of it."""

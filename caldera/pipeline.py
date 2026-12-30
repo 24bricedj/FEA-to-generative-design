@@ -116,8 +116,8 @@ def hot_spots(X, checked, spacing, least=0.5):
     """Where the whole-part solution comes near a limit: [(place, load case, share of the limit)],
     the hottest node in every cube of size `spacing`."""
     out = []
-    for case, stress in checked.stress.items():
-        share = stress/checked.allowed
+    for (case, stress), allowed in zip(checked.stress.items(), np.transpose(checked.allowed)):
+        share = stress/allowed
         j = np.where(share > least)[0]
         j = j[np.argsort(-share[j])]
         _, first = np.unique(np.floor(X[j]/spacing).astype(int), axis=0, return_index=True)
