@@ -39,7 +39,14 @@ jobs:
       - name: Fast tests
         env:
           PYTHONUTF8: "1"
-        run: python -m pytest -n 2 -q --durations=15 --junitxml=results.xml --ignore=tests/test_end_to_end.py
+        run: python -m pytest -n 2 -q --durations=15 --junitxml=results.xml --ignore=tests/test_end_to_end.py --ignore=tests/test_pipeline.py
+      # One at a time: with the third verifier a single test in here took 10.4 GB, and GitHub's computers have 16. With two at once the Linux computer was shut
+      # down in the middle of the run, three times out of three, with no word about memory: "The runner has received a shutdown signal"
+      - name: Whole runs of the tool, one at a time
+        if: success() || failure()
+        env:
+          PYTHONUTF8: "1"
+        run: python -m pytest -q --durations=5 --junitxml=results_pipeline.xml tests/test_pipeline.py
       # The same arithmetic on every computer. GitHub hands out different processors, their sums differ in the last digit, and the small
       # plate in these tests then became another part (8.3 g instead of 5.9 g). See finding 44 in docs/HISTORY.md. Only for these tests:
       # with OPENBLAS_CORETYPE, numpy.linalg.solve killed the process in others, on most Linux computers (finding 47)
@@ -56,7 +63,7 @@ jobs:
         shell: python
         run: |
           import os, xml.etree.ElementTree as E
-          for results in filter(os.path.exists, ("results.xml", "results_end.xml")):
+          for results in filter(os.path.exists, ("results.xml", "results_pipeline.xml", "results_end.xml")):
               for case in E.parse(results).iter("testcase"):
                   for bad in [*case.findall("failure"), *case.findall("error")]:
                       text = (bad.get("message") or "")[:1500] + "\n...\n" + (bad.text or "")[-1500:]
