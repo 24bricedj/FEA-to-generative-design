@@ -255,9 +255,43 @@ The exact stress is infinite in all three. The reviewer found them, I repeated t
 fold is a single mesh edge, and the search wants it to go on. The point of a pit counts from a rise of 18° on, and this one rises by 17°.
 
 *Do our own parts have such corners?* In the STEP drawings of the engine mount, the upright, the bell crank and the piston no inside edge between two faces folds by 8 to 35°, and no face is a cone. A separate search that finds the fold of the shaft on three meshes finds no such line in nine finished
-parts, only single mesh edges of 15 to 16° (one of them on the engine mount with the overhang limit, where the whole part reads 251 of 300 MPa) and on the upright pieces of up to 4 edges below 19°. This search does not see the other two kinds. A sheet of one element does not occur, because the
-thinnest walls of these parts are 2.4 to 4.6 mesh edges thick. A flat dent in an optimized surface would slip through, so this is no proof. `check` does warn of sharp corners in a drawing, but it looks at the triangles too, and only from 35° on. (Scripts of both attacks and of this search:
+parts, only single mesh edges of 15 to 16° (one of them on the engine mount with the overhang limit, where the whole part reads 251 of 300 MPa) and on the upright pieces of up to 4 edges below 19°. This search does not see the other two kinds. For those there is a second
+one, see below. `check` does warn of sharp corners in a drawing, but it looks at the triangles too, and only from 35° on. (Scripts of both attacks and of this search:
 `results/verifier-3/review/`, on my computer only.)
+
+*Flat pits and thin walls: five flat pits in the two newest parts* (28 December, `pits_and_walls.py`, geometry only). `ge_tilt5` has three, the designed piston two. The verifier has looked at none of them closely. "Reading" is the highest stress of the whole part within one element of the place,
+over all load cases. It is not the stress at the point, because that one has no end. So the last two columns estimate what a real radius there would give.
+
+| Part | Place (mm) | Its sides rise by, on average / on the flattest side | Reading | Below the limit | Radius of 0.2 mm | Radius of 0.05 mm |
+|---|---|---|---|---|---|---|
+| `ge_tilt5` | (−91.8, −46.7, 59.8) | 11.5° / 2.7° | 306 of 706 MPa | 57% | about 550 MPa | about 710 MPa |
+| `ge_tilt5` | (−130.8, −29.1, 0.3) | 15.0° / 4.9° | 289 of 706 MPa | 59% | about 580 MPa | about 780 MPa |
+| `ge_tilt5` | (−19.1, −23.6, 0.6) | 5.3° / 2.5° | 208 of 706 MPa | 71% | about 300 MPa | about 350 MPa |
+| piston, pressure only | (15.4, 16.9, −13.8) | 11.0° / 3.3° | 47 of 96 MPa | 51% | about 90 MPa | about 115 MPa |
+| piston, pressure only | (−15.3, 17.0, −14.8) | 12.4° / 3.9° | 40 of 96 MPa | 58% | about 78 MPa | about 100 MPa |
+
+With a radius of 0.2 mm all five stay below their limits, the first one of the piston by only 7%. With 0.05 mm four of the five reach the limit or pass it. How round such a point comes out of a printer I do not know. The estimate is the reading times a ratio. The ratio comes from a cube with a round pit that
+is pulled from all sides: 1.8 and 2.3 times at 11°, 2.0 and 2.7 at 15°, 1.5 and 1.7 at 5.3°, and 7% more for the piston, because its elements are larger. The real pits are flatter on one side, so the estimate is probably too high.
+
+*Thin walls: no sharp corner.* No mesh edge in either part leads straight from one side of a wall to the other. But the verifier looks for folds along the triangles of the surface, and on flat walls these are larger than the elements inside. On `ge_tilt5` eight places are thinner than 1.5 edges of their own
+triangles. No inside edge there folds by more than 9°, so there is no corner that it could have missed. The piston has no such place, its thinnest is 1.7 edges. Neither part has a single fold of 15 to 35°, the kind that the verifier drops because it does not go on.
+
+| Place on `ge_tilt5` (mm) | Thickness | In triangle edges | Sharpest inside fold | Reading | Below the limit |
+|---|---|---|---|---|---|
+| (−92.1, −30.9, 44.5) | 1.89 mm | 1.18 | 3° | 300 of 706 MPa | 58% |
+| (−92.1, −30.3, 46) | 1.88 mm | 1.31 | 0° | 293 of 706 MPa | 59% |
+| (−55.9, −41.8, 43.1) | 1.60 mm | 0.91 | 0° | 287 of 706 MPa | 59% |
+| (−92.1, −31.8, 45.7) | 1.66 mm | 1.13 | 3° | 287 of 706 MPa | 59% |
+| (−90.5, −35.6, 48.4) | 1.64 mm | 0.96 | 5° | 276 of 706 MPa | 61% |
+| (−92.1, −42.4, 51.3) | 1.96 mm | 1.29 | 0° | 265 of 706 MPa | 62% |
+| (−92.1, −37.6, 45) | 1.92 mm | 1.22 | 0° | 240 of 706 MPa | 66% |
+| (−111.1, −17.9, 40.5) | 1.57 mm | 1.48 | 9° | 234 of 706 MPa | 67% |
+
+*How sure is that?* The search finds the pit and the sheet of the reviewer, and nothing on round cavities and fillets (`tests/test_pits_and_walls.py`). Of 200 pits of 10° that I pressed into the surface of `ge_tilt5` at random places it found 183, of 175 in the piston 162. Every one that it missed sat where the
+surface already turned by 18° or more. So a pit right at an outside edge can be overlooked. The borders are conventions as well: a pit counts from 5° on, a wall up to 1.5 edges.
+
+*The other finished parts,* same search: the 284.5 g bracket has 2 flat pits (at most 341 of 706 MPa read there), the bell crank 16 (102 of 280 MPa), the upright 2 (21 of 120 MPa), both engine mounts and the repaired 254 g design none. GE's winner has 164, with up to 803 MPa, and misses its limits anyway.
+Single folds of 15 to 35° are on none of them. *Corrected:* a sentence here said that the thinnest walls of our parts are 2.4 to 4.6 mesh edges thick. I cannot repeat that number. Measured against the median edge of each mesh they are 1.6 to 3.3 edges thick.
 
 *What now?* Each kind can be repaired by itself, as flaws 10 to 14 were. But the second attack found new ones right beside the borders that the first repairs had drawn. The drawing knows its edges and their angles exactly, the facets do not. Taking the folds from the drawing would find the first two
 kinds on every mesh. That is an idea, not tried, and it does not help with STL files from elsewhere.
