@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import yaml
 
 from caldera.problem import load_problem
 
@@ -203,7 +204,7 @@ def test_the_chart_only_takes_numbers_of_this_verifier_and_of_one_part(script, m
 def test_the_second_look_takes_the_load_as_the_tilt_study_tilted_it(script, monkeypatch, tmp_path):
     look = script("second_look")
     monkeypatch.setattr(look, "NUMBERS", tmp_path)
-    problem = load_problem(SCRIPTS.parent/"examples/ge_bracket_tilt5.yaml")
+    problem = load_problem(yaml.safe_load((SCRIPTS.parent/"examples/ge_bracket_tilt5.yaml").read_text(encoding="utf-8")))       # as text: the mesh of the envelope is GE's and not in git
     way, turned = [0.6, 0.0, 0.8], [0.0, 0.6, 0.8]
     saved = dict(verifier=look.JUDGE, scan={"diagonal": {"direction": [0, 0, 1], "direction (bolts)": way}, "torsion": {"direction": turned}})
     (tmp_path/"tilt").mkdir()
