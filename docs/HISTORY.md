@@ -518,3 +518,57 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    disturbances of 0.1% the parts weigh 5.8 to 7.9 g, and Windows and Linux make 6.6 and 8.7 g from the same first part, because they mesh it differently. The heaviest is 1.17 times the lightest on Windows and 1.50 times on Linux, with the old program 1.32 times. The repairs do that: one with a larger radius
    costs 0.2 to 2.0 g, and 5 of 22 made the miss larger. Thicker walls alone cost 0.01 to 0.04 g and never did. On a part like the engine mount rounding would probably not even make two computers agree. Before the cure the plate had failed in 3 of 5 runs on GitHub, with 8.25 g on Windows and 8.68 g on Linux,
    although the settings of finding 47 were on. `verifier-2` got these settings only on 28 December, and without them it had 8.32 g there on Linux.
+
+## The review of the heat work, 29 December 2026
+
+A subagent that had not seen the work tried to break the coupled gradient (H3) and the parts with heat (H4). The gradient, its gates, the results without heat, saved steps and the closed forms held. It found 13 points in H4 (R1 to R13). All were
+repaired on the same day on the branch `heat-4`. The tests are in `tests/test_heat_run.py`, `test_heat_check.py` and `test_heat_quadratic.py`. Each repair of a result was taken back once by itself, and its test failed every time.
+
+- **R1.** **A gas hotter than the temperature limit switched that limit off.** The optimizer may not aim below the warmest surface that is held, and fluids were counted there too. With a gas of 600 °C and a limit of 80 °C, four rounds ended at 117 to 140 °C.
+  Now two rounds give 5.20 g, 79.7 °C and 58.7 of 60 MPa.
+- **R2.** **"At most" was too low where a surface with a given temperature ends on a flat face or in a hollow.** T goes with the square root or the third root of the distance there, so a finer mesh takes away less than half of the error. A cooled pad on a steel plate:
+  at most 141 and 150 MPa, but a graded mesh reads 162 MPa and rises. A cooled boss: at most 73 °C, but it gets 78 °C. Now the last step counts `1/(2^a - 1)` times with a = 90/angle, so 2.4 or 3.8 times (but see point R17).
+  An edge of 90 degrees, like the end of a bolt hole, still counts once. LEARNING.md, section 30.
+- **R3.** **One number as `max_compliance` and a hot load case without a load:** 0/0 after the first round.
+- **R4.** **A force that the heat pushes back** does negative work. So "the objective hardly moves" was always true, the optimizer stopped at the first chance, and the report broke off because its chart could not show negative numbers.
+- **R5.** **`keep` with thickness 0 on a surface of the heat block.** If it is cooled, no part could pass, because the surface counted as an incomplete support. If heat goes in there, the part was judged with 2.6 W where the file said 3.2 W. `run` refuses that now.
+- **R6.** **A lighter part that cannot be printed** could replace one that can.
+- **R7.** **Limits at or below 0 °C** were divided by. A temperature counts from the coldest one that is given now.
+- **R8.** **Cooling fluxes:** a possible part was refused, and one at -610 °C was accepted.
+- **R9.** **A joint limit that is read nowhere** was not named. The verifier names it.
+- **R10.** **Exit code 0** sounds like "verified". The guide says what it means with heat.
+- **R11.** **A load case with a new name** made a run with saved rounds break off, also without heat.
+- **R12.** **A heat block that changes nothing** is named now.
+- **R13.** **Words and digits:** "the lightest part", an extrapolated stress that two meshes cannot give, 80.8 °C that was 80.7, and 49 °C that was 50.
+
+Four more were found during the repairs:
+
+- **R14.** **A ball joint on more than 100,000 elements stopped the check**, "did not converge". The part hangs from single points under the unit load of the joint and turns as a whole, and the forces are lost in the last digits of a double: 2.3e-10 of the load was left, 1e-10 is
+  allowed. Now the solver goes twice, and what is left over is calculated with 26 more binary digits: 6e-12. The tolerance was not changed. LEARNING.md, section 31.
+- **R15.** **Two tests of the heated plate failed with 2 threads**, the normal number of the suite. They had only been run with 4, and with 3 rounds instead of the 5 that the tool takes. With 5 the plate meets its limits with 1, 2 and 4 threads (finding 41 again).
+- **R16.** **Two given temperatures that meet.** Beside a pad held at 20 °C, a fluid of 300 °C that heats hard makes the temperature jump within less than an element. Every mesh reads more stress there than the one before: 689, 766 and 847 MPa. The first repair of
+  point R2 skipped this edge and said "at most 777 MPa". Now such a place has no bound, like a sharp inside corner, and a note names both surfaces.
+  Surfaces may also lie on top of each other. Then the order in the file decided whether that edge was seen. Now a held temperature comes first, and everything else on a face acts together.
+- **R17.** **The corner of a cooled pad.** With the repair of point R2 three meshes agreed on at most 178, 177 and 178 MPa for the steel plate, and that looked right. But the 162 MPa of the graded mesh were not the end. Every step was 0.80 times the one before, and the end is about 186 MPa.
+  At a corner T goes with r^0.297 and not with the square root. A short rule for that power (angle of the cold faces divided by the solid angle of the material) was right for flat pads and wrong at the foot of a square boss, 0.40 instead of 0.24, so it was not used. Now the power
+  is calculated at every bend, as an eigenvalue on the unit sphere. It gives 0.2964, and the literature has 0.29658 (Morrison and Lewis 1976). Near such a corner the stress counts 4.4 times or more: at most 230 and 216 MPa. LEARNING.md, section 30.
+
+None of this changes the bracket or the plate of HEAT_REPORT.md: their cooled surfaces are bolt holes, which end with 90 degrees.
+
+**GitHub's Linux computer was shut down in the middle of the fast tests**, on four branches with the third verifier. A test in `test_pipeline` takes up to 10.4 GB, those computers have 16, and two tests ran at once. That file has a step of its own now, one test at a time.
+
+## Steps that are done or replaced
+
+Taken out of STATUS.md on 30 December 2026, when the branches came together in `release-1`. This is how it stood on the heat branches since 26 December:
+
+1. **The queue** `break-testing/overnight.py`, started on 26 December at 21:11 in its own window: design the bracket for pulls tilted by 5°, judge it, find the
+   tilt that every GE bracket allows, draw `images/ge_tilt.png`. `results/overnight/summary.txt` says how far it is. After an interruption the same command goes
+   on where it stopped. While it runs, nothing may change under `caldera/`, `break-testing/*.py` or `examples/ge_*.yaml`, and this folder stays on `side-loads`.
+2. **The writing:** the tilt results in the README, here and in `break-testing/ROBUSTNESS.md`, and the one page report `SIDE_LOADS_REPORT.md`. Drafts are in
+   `results/_work/side_loads/`, on this computer only.
+3. **The pull request of `side-loads`**, in PowerShell. The tests only have to run again if code changes.
+   ```
+   & "C:\Program Files\GitHub CLI\gh.exe" pr create --base main --head side-loads --title "Side loads: frozen verifier, two new GE brackets, allowed tilt" --body-file SIDE_LOADS_REPORT.md
+   ```
+4. **Heat in 3D**, branch `heat-1`: steady conduction (H1), thermal load and thermal stress (H2) are built. Read its pull request against `side-loads`, and
+   answer questions 22 and 23 in `LEARNING.md` by hand.

@@ -57,6 +57,11 @@ def fingerprint(model):
     h = hashlib.sha256(text.encode())
     for a in (model.nodes, model.tets, model.F, model.fixed, model.means, model.keep, model.weight, model.measured, model.kappa):
         h.update(b"" if a is None else np.ascontiguousarray(a).tobytes())
+    if p.heat:                                             # without heat the code stays the one that older steps were saved with
+        m = p.material
+        h.update(repr((p.heat, m.conductivity, m.expansion, p.constraints.max_temperature, s.void_conductivity)).encode())
+        for q in p.heat.surfaces:
+            h.update(np.ascontiguousarray(model.regions[q.region].faces).tobytes())
     return h.hexdigest()[:16]
 
 
@@ -103,6 +108,7 @@ def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, lo
             rho, history, in_stage = state["rho"], json.loads(str(state["history"])), int(state["in_stage"])
             chain.proj.beta = float(state["beta"])
             responses.correction = state["correction"] if state["correction"].size else None
+            responses.hottest = float(state["hottest"]) if "hottest" in state else None
             mma = new_mma()
             for k in MEMORY:
                 if k in state and state[k].size:
@@ -133,7 +139,7 @@ def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, lo
 
         met = e.f[worst] <= FEASIBLE
         recent = [h["objective"] for h in history[-10:]]
-        moved = np.ptp(recent)/recent[-1]
+        moved = np.ptp(recent)/max(abs(recent[-1]), 1e-300)          # the work of a force that the heat pushes back is negative
         steady = in_stage >= 10 and moved < 0.1*s.tolerance
         still = lambda limit: change < limit and moved < limit/3     # one step alone proves nothing: GCMMA may have cut it short
         if chain.proj.beta >= s.beta_max:
@@ -183,6 +189,7 @@ def given(model, rho):
 
 def _line(h):
     peak = "  peak " + " ".join(f"{k} {v:.0f}" for k, v in h["peak"].items()) if h["peak"] else ""
+    peak += f"  {h['temperature']:.0f} °C" if "temperature" in h else ""
     return (f"it {h['iteration']:3d}  beta {h['beta']:g}  mass {h['mass']:8.4g} g  gray {h['gray']:.2f}  "
             f"{h['worst']} {100*h['violation']:+.1f}%{peak}  change {h['change']:.3f}  tries {h['tries']}  ({h['seconds']:.0f}s)")
 
@@ -191,7 +198,8 @@ def _save(path, key, rho, history, in_stage, chain, responses, mma):
     """Write to a temporary file, then swap it in, so a crash cannot leave half a file."""
     none, tmp = np.zeros(0), Path(str(path) + ".tmp.npz")
     c = responses.correction
+    warm = {} if responses.hottest is None else {"hottest": responses.hottest}
     np.savez(tmp, key=key, rho=rho, history=json.dumps(history), in_stage=in_stage, beta=chain.proj.beta,
-             correction=none if c is None else c,
+             correction=none if c is None else c, **warm,
              **{k: none if getattr(mma, k, None) is None else getattr(mma, k) for k in MEMORY})
     os.replace(tmp, path)

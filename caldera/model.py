@@ -16,11 +16,13 @@ from .element import iso_D_3d, precompute_3d_fast, tet_B, von_mises
 from .curved import inside_corners
 from .loads import bearing_load, free_motions, nodal_areas, pressure_load, spread_load
 from .mesh import Mesh, MeshError, boundary_faces, check_mesh, typical_size
-from .problem import ProblemError, Zone
+from .problem import ABSOLUTE_ZERO, ProblemError, Zone
 from .regions import Patch, direction, select
 from .solver import OnJoints, make_solver
 
 E_MIN = 1e-9          # stiffness of empty space, relative to solid (Phase 9's 2D solver used this too)
+
+EMPTY = "leaves empty elements under a heat flux"          # a remark of build_model. A finished part cannot have that
 
 
 # --------------------------------------------------------------------- zones of elements
@@ -186,6 +188,17 @@ class Model:
         return OnJoints(make, self.nodes, self.fixed, self.means) if len(self.means) else make(self.fixed)
 
     @cached_property
+    def warmth(self):
+        """The heat of the problem file for any density (coupled.Warmth), or None."""
+        from .coupled import of_model
+        return of_model(self) if self.problem.heat else None
+
+    @property
+    def hot(self):
+        """Mask of the load cases in which the part has its heat."""
+        return np.array([bool(self.problem.heat) and n in self.problem.heat.hot for n in self.cases])
+
+    @cached_property
     def stress(self):
         from .stress import StressMeasure
         s, m, S = self.problem.settings, self.problem.material, self.measured
@@ -247,22 +260,38 @@ def build_model(problem, mesh):
     # the optimizer would empty that zone (a plate was left 8% solid at its clamp, hiding 39 MPa against a limit of 14).
     loaded = {s.region: "the force of a ball joint" for s in problem.supports if s.joint == "ball"}
     loaded |= {l.region: "a load" for loads in problem.load_cases.values() for l in loads}
+    # Heat that comes through a surface has no density in it (coupled.py). Behind an empty surface it would still warm or cool the part.
+    # A given temperature has no such trouble, but the finished part must still have the surface that it is cooled by.
+    warm = {}
+    for s in problem.heat.surfaces if problem.heat else []:
+        what = "a given temperature" if s.temperature is not None else "a heat flux" if s.flux is not None else "a fluid"
+        warm[s.region] = "a fluid" if "a fluid" in (what, warm.get(s.region)) else what                    # a region may be listed twice
     owner = _elements_behind(tets, regions)
-    for name in dict.fromkeys([*loaded, *(s.region for s in problem.supports if limit)]):
+    for name in dict.fromkeys([*loaded, *(s.region for s in problem.supports if limit), *warm]):
         if keep[owner[name]].all():
             continue
         if name in chosen:
-            if name in loaded:
+            if name in warm and name not in loaded:
+                if warm[name] == "a fluid":
+                    raise ProblemError(f"keep around {name!r}: a fluid touches this surface, so the elements behind it cannot be empty. The optimizer would go on being "
+                                       f"cooled or heated by a surface that is not there. Make its solid layer thicker than one element (about {h:.2g} mm)")
+                if warm[name] == "a heat flux":
+                    notes.append(f"keep around {name!r} {EMPTY}. Their heat still counts, as if a thin skin caught it. That is the plate "
+                                 "of the textbooks, which makes heat everywhere, and not a part with a heated surface")
+            elif name in loaded:
                 raise ProblemError(f"keep around {name!r}: its solid layer is thinner than one element (about {h:.2g} mm), "
                                    f"but {loaded[name]} needs material to act on. Make it thicker")
             continue
-        keep |= near(regions[name], centre, layer)
-        zones.append(Zone(name, layer))
-        why = (f"{loaded[name]} needs a surface to act on" if name in loaded else
+        only_warm = name in warm and name not in loaded
+        thick = max(problem.manufacturing.min_wall or 0.0, 2*h) if only_warm else layer                  # stress is read right up to a warm surface
+        keep |= near(regions[name], centre, thick)
+        zones.append(Zone(name, thick))
+        why = (f"{warm[name] if only_warm else loaded[name]} needs a surface to act on" if only_warm or name in loaded else
                "stress is not measured that close to a support, and the optimizer would hide high stress there")
-        notes.append(f"added a solid layer of {layer:.2g} mm behind {name!r}, because {why}. To choose the thickness, add it "
+        notes.append(f"added a solid layer of {thick:.2g} mm behind {name!r}, because {why}. To choose the thickness, add it "
                      f"to keep: {{around: {name}, thickness: ...}}"
-                     + ("" if name in loaded else "; 0 leaves it out, and stress is then measured right up to the support"))
+                     + ("" if name in loaded or only_warm and warm[name] != "a given temperature" else "; 0 leaves it out" if only_warm else
+                        "; 0 leaves it out, and stress is then measured right up to the support"))
     if keep.all():
         raise ProblemError("the solid zones fill the whole design space, so there is nothing left to optimize")
 
@@ -328,6 +357,7 @@ class Solid:
     displacement: list            # one per constraint: {case: mm}
     volume: float                 # mm^3
     notes: list = field(default_factory=list)
+    temperature: float = None     # degrees C, the highest one; None without heat
 
 
 def displacement_load(X, region, axis):
@@ -344,7 +374,11 @@ def average_displacement(X, region, U):
 
 
 def check_targets(model):
-    """Analyse the solid part and refuse limits that no design can meet."""
+    """Analyse the solid part and refuse limits that no design can meet.
+
+    In a hot load case the solid part proves less: with less material a part can be cooler and softer, and so less stressed by its own heat. What it misses there
+    is only a warning."""
+    from .coupled import fields
     p, c, notes = model.problem, model.problem.constraints, []
     total, kept = model.V.sum(), model.V[model.keep].sum()
     rho = p.material.density
@@ -355,11 +389,24 @@ def check_targets(model):
     if np.isfinite(budget) and budget > total:
         notes.append(f"the material limit ({budget*rho:.3g} g) is more than the whole design space ({total*rho:.3g} g), so it does nothing")
 
-    model.solver.factor(np.ones(len(model.V)))
-    U = model.solver.solve(model.F)
+    U, _, T = fields(model, np.ones(len(model.V)))
+    hot = dict(zip(model.cases, model.hot))
+
+    def missed(text, case, why="", refuse=True):
+        """A limit that the solid part does not meet."""
+        if hot[case]:
+            notes.append(text + ". The part is hot in this case, and less material can be cooler and softer, so this is only a warning")
+        elif refuse:
+            raise ProblemError(text + why)
+        else:
+            notes.append(text + ". A rounder shape there may still meet it, so this is only a warning")
+
     if len(model.means):
-        load = np.linalg.norm(model.F.reshape(-1, 3, len(model.cases)), axis=1).sum(axis=0)
-        carried, owner = np.abs(model.solver.forces/load).max(axis=1), [s.region for s in p.supports if s.joint == "ball" for _ in s.axes]
+        load, push = np.linalg.norm(model.F.reshape(-1, 3, len(model.cases)), axis=1).sum(axis=0), model.solver.forces
+        if T is not None:                                                          # the last column belongs to the heat alone
+            push = push[:, :-1] + model.hot*push[:, -1:]
+            load = np.where(load > 0, load, np.maximum(np.abs(push).max(axis=0), 1e-300))
+        carried, owner = np.abs(push/load).max(axis=1), [s.region for s in p.supports if s.joint == "ball" for _ in s.axes]
         for name in dict.fromkeys(owner):
             if max(q for q, n in zip(carried, owner) if n == name) < 0.01:
                 notes.append(f"the ball joint {name!r} carries almost nothing in any load case, so nothing will connect it to the rest of the "
@@ -367,17 +414,17 @@ def check_targets(model):
     compliance = {n: float(model.F[:, i] @ U[:, i]) for i, n in enumerate(model.cases)}
     for case, limit in c.max_compliance.items():
         if compliance[case] > limit:
-            raise ProblemError(f"max_compliance for {case!r} is {limit:g} N mm, but even the completely solid part has "
-                               f"{compliance[case]:.4g}. Nothing that fits in this space can be stiffer")
+            missed(f"max_compliance for {case!r} is {limit:g} N mm, but even the completely solid part has "
+                   f"{compliance[case]:.4g}", case, ". Nothing that fits in this space can be stiffer")
     moved = []
     for d in c.max_displacement:
         u = average_displacement(model.nodes, model.regions[d.region], U)
         size = np.abs(d.direction @ u) if d.direction is not None else np.linalg.norm(u, axis=0)
         moved.append({n: float(size[i]) for i, n in enumerate(model.cases) if d.case in (None, n)})
-        worst = max(moved[-1], key=moved[-1].get)
-        if moved[-1][worst] > d.limit:
-            raise ProblemError(f"max_displacement of {d.region!r} is {d.limit:g} mm, but even the completely solid part moves "
-                               f"{moved[-1][worst]:.4g} mm in case {worst!r}")
+        for worst in sorted(moved[-1], key=moved[-1].get, reverse=True):
+            if moved[-1][worst] > d.limit:
+                missed(f"max_displacement of {d.region!r} is {d.limit:g} mm, but even the completely solid part moves "
+                       f"{moved[-1][worst]:.4g} mm in case {worst!r}", worst)
     peak = {}
     for i, n in enumerate(model.cases):
         s = model.weight*von_mises(model.nodes, model.tets[model.measured], U[:, i], p.material.E, p.material.nu)
@@ -387,7 +434,26 @@ def check_targets(model):
             at = np.round(model.mesh.centroids[model.measured[s.argmax()]], 1).tolist()
             text = (f"max_stress is {c.max_stress:g} MPa, but the completely solid part reaches {peak[n]:.4g} MPa in case {n!r} "
                     f"at {at}, and {100*over:.2g}% of it is above the limit")
-            if over > 0.01:
-                raise ProblemError(text + ". The loads are too high for this space and material")
-            notes.append(text + ". A rounder shape there may still meet it, so this is only a warning")
-    return Solid(U, compliance, peak, moved, float(total), notes)
+            missed(text, n, ". The loads are too high for this space and material", over > 0.01)
+    return Solid(U, compliance, peak, moved, float(total), notes, None if T is None else _too_hot(model, T, notes))
+
+
+def _too_hot(model, T, notes):
+    """The highest temperature of the solid part, in degrees C. Refuses a limit that no design can meet.
+
+    With only one given temperature T_0 there is a proof. Q.(T - T_0), the heat that comes in times how warm it is where it comes in, only grows when any element
+    conducts less. So no design has a lower average there than the solid part, and its hottest place is at least as hot. The hottest place itself has no such
+    proof: a design can lead the heat of one place around another."""
+    w, limit = model.warmth, model.problem.constraints.max_temperature
+    top = float(w.zero + T.max())
+    if w.zero + T.min() < ABSOLUTE_ZERO:
+        raise ProblemError(f"the completely solid part gets {w.zero + T.min():.4g} °C cold near {np.round(model.nodes[T.argmin()], 1).tolist()}, which is below absolute zero. The heat block "
+                           "takes out more heat than can come in")
+    if limit is not None and top > limit:
+        text = (f"max_temperature is {limit:g} °C, but the completely solid part reaches {top:.4g} °C near "
+                f"{np.round(model.nodes[T.argmax()], 1).tolist()}")
+        least = w.zero + w.heat @ T/w.heat.sum() if len(set(model.problem.heat.given)) == 1 and (w.heat >= 0).all() else -np.inf
+        if least > limit:
+            raise ProblemError(text + f", and {least:.4g} °C on average where the heat comes in. No design that fits in this space is cooler there")
+        notes.append(text + ". A design that leads the heat of one place around another may still meet it, so this is only a warning")
+    return top

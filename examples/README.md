@@ -8,10 +8,13 @@ material and the goal. These are in this folder:
 | `engine_mount.yaml` | an engine mount from a STEP file: the lightest part that stays below 300 MPa in three load cases |
 | `upright.yaml` | a suspension upright from a STEP file: lightest part with a stress limit and a displacement limit |
 | `ge_bracket.yaml` | the GE bracket of Phases 8 to 10. Its geometry is licensed and not in this repository |
+| `heat_bracket.yaml`, `heat_bracket_cold.yaml` | a small bracket with a warm bearing, designed for its force and its heat together, and for the force alone. Every number in it is an assumption |
+| `heated_plate.yaml` | a plate with 25 hot pins and one cold bolt: heat alone, no force |
+| `piston_pressure.yaml`, `piston_heat.yaml` | a first concept of a piston, without and with its heat. Its loads are partly assumptions: [docs/PISTON.md](../docs/PISTON.md) |
 | `ge_bracket_side5.yaml`, `ge_bracket_tilt5.yaml` | the same bracket for pulls that are not quite straight: with a side force of 5% of each pull along the pin, and with each pull tilted by 5°. The bolts hold only the walls of their holes, as on GE's winner |
 
 `ge_winner.py` turns the winner of GE's challenge into a problem for `caldera verify`, from data that is not here either.
-The two `make_*.py` scripts draw the design spaces of the first two.
+The `make_*.py` scripts draw the design spaces of the first two, of the piston and of the parts with heat.
 
 ```bash
 caldera check   examples/engine_mount.yaml     # is everything there, and possible at all? (seconds)
@@ -79,11 +82,14 @@ Paths are relative to the problem file.
 
 ### material
 
-`Ti-6Al-4V`, `6061-T6` and `7075-T6` are built in with handbook values. For anything else:
+`Ti-6Al-4V`, `6061-T6` and `7075-T6` are built in. Every value has a source in [materials/](../materials/README.md), and the yield stress is a minimum, not a typical value. For anything else:
 
 ```yaml
 material: {name: AlSi10Mg, E: 70 GPa, nu: 0.33, density: 2.67 g/cm^3, yield: 230 MPa}
 ```
+
+A problem with [heat](#heat) also needs `conductivity` and `expansion`, in the form `conductivity: 120 W/(m K)` and `expansion: 21 um/(m K)`. The built-in
+materials have both.
 
 ### regions
 
@@ -191,7 +197,8 @@ stress:
 ```
 
 Next to a rigid support or a load the computed stress has no limit: the finer the mesh, the higher the number. That zone
-is left out and kept solid. Check those joints by hand.
+is left out and kept solid. Check those joints by hand. In a part with heat the stress is also read on surfaces that carry nothing
+but `pressure`, because a pressure has no such edge. The optimizer does not steer the stress right there, only the check reads it.
 
 ### manufacturing
 
@@ -200,7 +207,8 @@ manufacturing: {min_wall: 1.5, min_gap: 3}
 ```
 
 Walls and rods below `min_wall` are thickened, holes and gaps below `min_gap` are closed. Without `min_gap` it is twice
-`min_wall`.
+`min_wall`. Thin walls also get a reserve of 15% of `part_mesh_size` or a little more, for what the triangles of the finished part cut off. So make a solid layer of `keep` thicker than
+`min_wall` by that much, or the part gets heavier than its design: a plate with rings of exactly `min_wall` around 25 holes did, by 25%.
 
 The report says how much of the surface is an underside flatter than 45 degrees, which a printer has to support, and
 which build direction has the least of it. To choose the direction yourself, add `build_direction: z` (or `-x`, or
@@ -212,6 +220,45 @@ tip that points down is steep enough, but it starts in mid-air and still needs a
 `min_gap` also rounds inside corners: their radius is at least half of it, everywhere. A larger one lowers stress peaks for almost no
 weight. On the engine mount, 6 mm instead of 3 lowered the peak of the first round by 5% and added 0.1 g. On the upright, 8 instead of 5
 lowered it by 7% for 1% more weight. (Where a finished part is still too hot, it gets a larger radius by itself, and only there.)
+
+### heat
+
+```yaml
+heat:
+  reference: 20                          # at this temperature the part has no thermal stress. 20 °C is the default
+  surfaces:                              # every other surface is insulated
+    - {region: bolts, temperature: 20}                       # held at a temperature by something large
+    - {region: pin, flux: 5 W/cm^2}                          # heat that goes in, per area. Negative: it goes out
+    - {region: tip, convection: 50 W/(m^2 K), fluid: 25}     # air or a liquid flows past
+load_cases:                              # with a heat block, each one says whether the part is hot or cold in it
+  running: {state: hot, loads: [{region: pin, force: [0, 0, 30 kN]}]}
+  start:   {state: cold, loads: [{region: pin, force: [0, 0, 30 kN]}]}
+  idle:    {state: hot}                  # the heat alone
+constraints: {max_temperature: 150, max_stress: 300}         # °C, anywhere in the part
+```
+
+There is one temperature field, the one that the part has once nothing changes any more. A hot load case has it, with the stress that comes from it. A cold one has
+the loads alone. Often the cold one is the worse of the two, so think about both. `max_temperature` holds everywhere and has no load case, because forces do not warm a part.
+
+Every surface of this block gets a solid layer. One that a fluid touches must have it. For the others `keep` can say thickness 0: the optimizer then chooses how much of
+a cooled surface it uses. Under a flux only `preview` accepts that. The heat of the empty places still counts there, as in the plate of the textbooks that makes heat everywhere, but a finished part
+takes up heat only where it has a surface. Empty elements conduct a millionth of what the material does (`settings: {void_conductivity: 1e-6}`).
+
+**`run` checks a part with heat, but does not verify it.** The verifier does not know heat. So the finished part is solved twice: on its own mesh and on one with elements of
+half the size, with a temperature that changes inside every element. What is compared with a limit is the second reading plus all of its change from the first one. That is enough
+if every finer mesh at least halves the error, and two meshes cannot show that it does. Where a surface with a given temperature ends on a flat face or in a hollow, it is known that they do not:
+there the change counts 2.4 or 3.8 times, and near a corner, like that of a square pad, the stress counts 4.4 times or more. A note says so. An edge of 90 degrees, like the end of a bolt hole, costs nothing.
+Where two surfaces with different temperatures meet, the temperature jumps, and the stress beside that edge has no bound. Leave a gap between them. Where the stress keeps rising in a sharp inside corner, there is no bound and the limit counts as
+missed. The log, the report and `summary.json` (`"verified": false`) all say "checked, not verified". The second mesh has 8 times as many elements and needs most of the memory;
+a larger `part_mesh_size` makes both coarser. `verify` refuses a file with this block.
+
+`caldera check` calculates the temperatures of the completely solid design space, the heat through each of these surfaces, and the highest von Mises stress of the heat alone and
+together with each hot load case.
+
+Temperatures may be in °C, K or °F. Bare numbers are °C, W/(m K), W/(m^2 K), W/m^2 and 1/K, whatever the `units` block says.
+
+A support holds its surface rigidly, so that surface cannot grow with the heat either. If what the part is bolted to gets warm as well, or gives way, the real
+stress is lower. And a part that is pressed the same from all sides has no von Mises stress at all, however hot it gets.
 
 ### settings
 
@@ -240,4 +287,4 @@ Rarely needed.
 | `work/` | saved steps, so that an interrupted run can go on. May be deleted |
 
 The command ends with exit code 0 if every limit and printing check is met, 1 if not, and 2 if the problem could not
-be solved, together with the reason.
+be solved, together with the reason. For a part with heat, 0 means checked on two meshes and not verified.
