@@ -594,7 +594,7 @@ wall every reading was up to 1% too low, however fine the ball was.
 
 ## 30. Two meshes and a grey edge
 
-**What it does.** The verifier does not know heat. So a heated part is solved on two meshes, with elements of the size h and h/2, and the value that is compared with a limit is `b + |b - a|`: the second reading plus the whole last step. Where a cooled surface ends on a flat face or in a hollow, the last step counts 2.4 or 3.8 times. And a design is warmer than the part that is made of it, because a grey element weighs `rho` but conducts `rho^3`. `caldera run` learns that difference from its last part.
+**What it does.** The verifier does not know heat. So a heated part is solved on two meshes, with elements of the size h and h/2, and the value that is compared with a limit is `b + |b - a|`: the second reading plus the whole last step. Where a cooled surface ends on a flat face or in a hollow, the last step counts 2.4 or 3.8 times, and at the corner of a square pad 4.4 times. And a design is warmer than the part that is made of it, because a grey element weighs `rho` but conducts `rho^3`. `caldera run` learns that difference from its last part.
 
 **Derive.**
 1. A reading on elements of the size h is `v + c h^p`, where v is the exact value. How far is b from v, in terms of a, b and p?
@@ -602,10 +602,11 @@ wall every reading was up to 1% too low, however fine the ball was.
 3. The heated tube of the tests has 214.9 MPa exactly, and its two readings are 214.3 and 216.2 MPa. Which p is that?
 4. A bar carries heat along its length. A share g of its mass is grey, with the density rho. How much warmer does it get than a solid bar with the same mass and the same length, if the grey elements (a) lie along its sides, (b) are a slice that all the heat has to cross? Take g = 0.16 and rho = 0.5. A small bracket got 40 K warmer than its bolts as a design and 30 K as a part. Which of the two is that closer to?
 5. Look at an edge where a surface with a given temperature (T = 0) ends and an insulated one begins. The material fills the angle w between them. Which powers `T = r^a sin(a angle)` solve the heat equation and both conditions? What is the smallest a for w = 90, 180 and 270 degrees? Where is the heat flux infinite? The first element at the edge sees the function r^a between 0 and h, so its error goes with h^a. How many last steps are left in each of the three cases? And what is T near the edge if the second surface is not insulated but held too, at another temperature?
+6. At the corner of a square pad the end of the cooled surface has a bend. Write `T = r^a f(direction)`, with r the distance from the corner. Which equation is left for f on the unit sphere, and what is its eigenvalue? Check it at the corner of a block, where T is easy: z with one cold face, x z with two, x y z with three. For the corner of a square pad on a flat face, a computer finds the eigenvalue 0.3845. What is a, and how many last steps are left?
 
-**Hint.** For 1: write down a and b and get rid of c. For 4: conductances add up in (a), resistances in (b). For 5: the angle runs from the cooled surface (0) to the insulated one (w), and no heat crosses that one.
+**Hint.** For 1: write down a and b and get rid of c. For 4: conductances add up in (a), resistances in (b). For 5: the angle runs from the cooled surface (0) to the insulated one (w), and no heat crosses that one. For 6: in spherical coordinates the part of the Laplace operator with r is `T'' + 2 T'/r`.
 
-**Where.** `caldera/heat_check.py`: `check_heat`, `slowest`. `caldera/pipeline.py`: `learn`, `wasted`. Tests: `tests/test_heat_check.py`, `tests/test_heat_run.py`.
+**Where.** `caldera/heat_check.py`: `check_heat`, `slowest`, `power`. `caldera/pipeline.py`: `learn`, `wasted`. Tests: `tests/test_heat_check.py`, `tests/test_heat_run.py`.
 
 ## 31. More digits than a double has
 

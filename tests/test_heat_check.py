@@ -12,7 +12,7 @@ from test_heat_quadratic import free
 
 from caldera import heat_check, store
 from caldera.element import mises, signed_volumes
-from caldera.heat_check import HeatCheck, check_heat, finer
+from caldera.heat_check import HeatCheck, check_heat, finer, power
 from caldera.mesh import Mesh, boundary_faces
 from caldera.problem import ProblemError, load_problem
 from caldera.regions import select
@@ -204,22 +204,52 @@ def test_a_check_can_be_saved_and_read_again(tmp_path):
 STEEL = {"name": "304", "E": 193000, "nu": 0.29, "density": 8e-3, "yield": 215, "conductivity": 16.2, "expansion": 17.3e-6}
 
 
-def cooled_pad(n, cold=None, **changes):
+PAD = {"all_of": [plane("z", 8), {"box": [[0, 0, 7.9], [8, 8, 8.1]]}]}
+
+
+def cooled_pad(n, cold=None, pad=PAD, **changes):
     """A quarter of a free plate of 40 x 40 x 8 mm, heated evenly from below. A pad of 16 x 16 mm in the middle of its upper side is held at 20 °C."""
     return heated(*box_mesh((n, n, 2*n//5), (20.0, 20.0, 8.0)),
-                  {"x0": plane("x", 0), "y0": plane("y", 0), "side": plane("x", 20), "under": plane("z", 0), "pad": {"all_of": [plane("z", 8), {"box": [[0, 0, 7.9], [8, 8, 8.1]]}]}},
+                  {"x0": plane("x", 0), "y0": plane("y", 0), "side": plane("x", 20), "under": plane("z", 0), "pad": pad},
                   [{"region": "x0", "fix": "x"}, {"region": "y0", "fix": "y"}, {"region": "side", "fix": "z", "joint": "ball"}], {"hot": {"state": "hot"}},
                   [{"region": "pad", **(cold or {"temperature": 20})}, {"region": "under", "flux": "4 W/cm^2"}], {"max_stress": 215, "max_temperature": 500}, STEEL, **{"stress": {"exclude": 1.5}, **changes})
 
 
-def test_where_a_cooled_pad_ends_on_a_flat_face_the_last_step_counts_more():
-    """T goes with the square root of the distance there, so a mesh with half the element size leaves 1/sqrt(2) of the error and not half of it. A graded mesh with elements of 0.025 mm
-    reads 161.8 MPa at the corner of the pad, still rising. "Finest reading + last step" said at most 141 and 150 MPa, and called limits of 143 and 151 MPa met."""
-    coarse, fine = judged(cooled_pad(5)), judged(cooled_pad(10))
-    for c in (coarse, fine):
-        assert np.isclose(c.often, 1/(2**0.5 - 1), rtol=1e-6) and c.peak > 161.8 and any("'pad'" in n and "2.4 times" in n for n in c.notes)
-    assert abs(coarse.peak - fine.peak) < 0.03*fine.peak                                       # with the right power both meshes end at the same place
-    assert np.isclose(coarse.highest, row(coarse, "max_temperature")[1]) and np.isclose(coarse.highest, coarse.hottest[1] + coarse.often*(coarse.hottest[1] - coarse.hottest[0]))
+def test_where_a_cooled_strip_ends_on_a_flat_face_the_last_step_counts_more():
+    """The same plate, but the cooled surface goes from side to side, so its end is straight. T goes with the square root of the distance there, and a mesh with half the element size leaves
+    1/sqrt(2) of the error and not half of it. These temperatures are a plane problem, and very fine meshes in the plane end at 71.25 °C. "Finest reading + last step" said at most 70.96 and
+    71.22 °C. The stress at that edge ends near 57 MPa (graded meshes), and it said at most 56.6 with elements of 2 mm."""
+    strip = {"all_of": [plane("z", 8), {"box": [[0, 0, 7.9], [8.1, 20, 8.1]]}]}
+    for n in (5, 10):
+        c = judged(cooled_pad(n, pad=strip))
+        assert np.isclose(c.often, 1/(2**0.5 - 1), rtol=1e-6) and any("'pad'" in q and "2.4 times" in q for q in c.notes) and not any("corner" in q for q in c.notes)
+        assert np.isclose(c.highest, row(c, "max_temperature")[1]) and np.isclose(c.highest, c.hottest[1] + c.often*(c.hottest[1] - c.hottest[0])) and c.highest > 71.25
+    assert c.peak > 58
+
+
+AXES = np.vstack([np.eye(3), -np.eye(3)])                                                      # rays: 0 is x, 1 y, 2 z, 3 -x, 4 -y, 5 -z
+
+
+@pytest.mark.parametrize("material,given,straight,exact", [
+    (lambda x, y, z: z < 0, [[0, 1], [1, 3]], 1/2, 1/2),                                       # a straight end on a flat face
+    (lambda x, y, z: z < 0 or y > 0, [[0, 2], [2, 3]], 1/3, 1/3),                              # a straight end at the foot of a wall
+    (lambda x, y, z: z < 0, [[0, 1]], 1/2, 0.29658),                                           # the corner of a square pad: Morrison and Lewis 1976, "Charge singularity at the corner of a flat plate"
+    (lambda x, y, z: z < 0, [[1, 3], [3, 4], [4, 0]], 1/2, 0.8148),                            # all of a flat face but such a corner
+    (lambda x, y, z: z < 0 and x > 0 and y > 0, [[0, 1]], 1, 1),                               # the corner of a block: one face, T = z
+    (lambda x, y, z: z < 0 and x > 0 and y > 0, [[0, 1], [1, 5]], 1, 2),                       # two faces, T = x z
+    (lambda x, y, z: z < 0 and x > 0 and y > 0, [[0, 1], [1, 5], [5, 0]], 1, 3)])              # three faces, T = x y z
+def test_gate_the_power_of_the_distance_at_a_corner(material, given, straight, exact):
+    pieces = [[0 if x > 0 else 3, 1 if y > 0 else 4, 2 if z > 0 else 5] for x in (1, -1) for y in (1, -1) for z in (1, -1) if material(x, y, z)]
+    assert np.isclose(power(AXES, np.array(pieces), np.array(given), straight), exact, rtol=0.01)
+
+
+def test_at_the_corner_of_a_cooled_pad_it_counts_even_more():
+    """T goes with r^0.297 there. Meshes graded down to 0.0125 mm read 164.4 MPa at that corner, every step 0.80 times the one before, and end at about 186 MPa. With the power of a straight edge
+    the check said at most 178 and 177 MPa. The other two ends of its rim meet an insulated side at a right angle. That is no corner: the plate goes on as in a mirror."""
+    for n in (5, 10):
+        c = judged(cooled_pad(n))
+        assert c.peak > 187 and np.isclose(c.often, 1/(2**0.5 - 1), rtol=1e-6)
+        assert sum("corner" in q for q in c.notes) == 1 and any("'pad'" in q and "[8.0, 8.0, 8.0]" in q and "4.4 times" in q for q in c.notes), c.notes
 
 
 def test_where_a_cooled_surface_ends_in_a_hollow_it_counts_even_more():
@@ -236,13 +266,13 @@ def test_where_a_cooled_surface_ends_in_a_hollow_it_counts_even_more():
     assert np.isclose(c.often, 1/(2**(1/3) - 1), rtol=1e-6) and c.highest > 77.75
 
 
-def beside_a_fluid(n, fluid, convection, limit=5000):
-    """The same pad, but a fluid warms or cools the rest of the upper side, right up to the pad."""
+def beside_a_fluid(n, fluid=None, convection=None, limit=5000, heat=None):
+    """The same pad, but a fluid warms or cools the rest of the upper side, right up to the pad. heat: other surfaces than these two."""
     top = lambda x, X, y, Y: {"all_of": [plane("z", 8), {"box": [[x, y, 7.9], [X, Y, 8.1]]}]}
     return heated(*box_mesh((n, n, 2*n//5), (20.0, 20.0, 8.0)),
-                  {"x0": plane("x", 0), "y0": plane("y", 0), "side": plane("x", 20), "under": plane("z", 0), "pad": top(0, 8, 0, 8), "rest": [top(8, 20, 0, 20), top(0, 8, 8, 20)]},
+                  {"x0": plane("x", 0), "y0": plane("y", 0), "side": plane("x", 20), "under": plane("z", 0), "pad": top(0, 8, 0, 8), "rest": [top(8, 20, 0, 20), top(0, 8, 8, 20)], "top": plane("z", 8)},
                   [{"region": "x0", "fix": "x"}, {"region": "y0", "fix": "y"}, {"region": "side", "fix": "z", "joint": "ball"}], {"hot": {"state": "hot"}},
-                  [{"region": "pad", "temperature": 20}, {"region": "rest", "convection": f"{convection} W/(m^2 K)", "fluid": fluid}, {"region": "under", "flux": "4 W/cm^2"}],
+                  (heat or [{"region": "pad", "temperature": 20}, {"region": "rest", "convection": f"{convection} W/(m^2 K)", "fluid": fluid}]) + [{"region": "under", "flux": "4 W/cm^2"}],
                   {"max_stress": limit, "max_temperature": 900}, {**STEEL, "yield": 9000}, stress={"exclude": 1.5})
 
 
@@ -258,6 +288,32 @@ def test_beside_a_fluid_of_the_same_temperature_it_only_counts_more():
     """Nothing jumps there, but the heat flux still has no limit at the edge."""
     c = judged(beside_a_fluid(5, 20, 5000))
     assert c.bounded and row(c, "max_stress")[3] and np.isclose(c.often, 1/(2**0.5 - 1), rtol=1e-6) and not any("jumps" in n for n in c.notes)
+
+
+HARD = {"convection": "20000 W/(m^2 K)"}
+
+
+def test_the_order_of_the_surfaces_in_the_file_does_not_matter():
+    """The file may give the fluid the whole upper side, because the pad inside it is held anyway. With the pad first in the list, the fluid hid it, and the check said "at most 777 MPa" again."""
+    pad, face = {"region": "pad", "temperature": 20}, {"region": "top", "fluid": 300, **HARD}
+    rest, first, last = (judged(beside_a_fluid(5, heat=q)) for q in ([pad, {**face, "region": "rest"}], [pad, face], [face, pad]))
+    assert not rest.bounded and not first.bounded and not last.bounded and first.often == last.often == rest.often > 2.4
+    assert np.allclose([first.peak, last.peak], rest.peak, rtol=1e-9)
+
+
+@pytest.mark.parametrize("second,degrees", [({"region": "pad", "fluid": 300, **HARD}, 160), ({"region": "pad", "flux": "100 W/cm^2"}, 70)])
+def test_what_acts_on_the_same_face_acts_together(second, degrees):
+    """A fluid of 20 °C over the whole upper side. On the pad there is a second one of 300 °C, which makes 160 °C on average, or a flux that warms it by flux/convection = 50 °C."""
+    face = {"region": "top", "fluid": 20, **HARD}
+    for heat in ([face, second], [second, face]):
+        c = judged(beside_a_fluid(5, heat=heat))
+        assert any("jumps" in n and f"({degrees} °C)" in n and "(20 °C)" in n and "'pad'" in n and "'top'" in n for n in c.notes), c.notes
+
+
+def test_two_regions_under_the_same_fluid_do_not_end_where_they_meet():
+    """Nothing changes there. Only the outside edges of the upper side are left, with 90 degrees."""
+    whole, parts = (judged(beside_a_fluid(5, heat=[{"region": r, "fluid": 20, **HARD} for r in q])) for q in (["top"], ["pad", "rest"]))
+    assert whole.often == pytest.approx(1) and parts.often == whole.often and parts.peak == pytest.approx(whole.peak, rel=1e-9) and not any("is given" in n for n in parts.notes)
 
 
 def test_at_an_outside_edge_the_last_step_counts_once():

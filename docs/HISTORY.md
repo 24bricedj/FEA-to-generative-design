@@ -478,7 +478,7 @@ repaired on the same day on the branch `heat-4`. The tests are in `tests/test_he
 1. **A gas hotter than the temperature limit switched that limit off.** The optimizer may not aim below the warmest surface that is held, and fluids were counted there too. With a gas of 600 °C and a limit of 80 °C, four rounds ended at 117 to 140 °C.
    Now two rounds give 5.20 g, 79.7 °C and 58.7 of 60 MPa.
 2. **"At most" was too low where a surface with a given temperature ends on a flat face or in a hollow.** T goes with the square root or the third root of the distance there, so a finer mesh takes away less than half of the error. A cooled pad on a steel plate:
-   at most 141 and 150 MPa, but a graded mesh reads 162 MPa and rises. A cooled boss: at most 73 °C, but it gets 78 °C. Now the last step counts `1/(2^a - 1)` times with a = 90/angle, so 2.4 or 3.8 times, and three meshes agree: 178, 177 and 178 MPa.
+   at most 141 and 150 MPa, but a graded mesh reads 162 MPa and rises. A cooled boss: at most 73 °C, but it gets 78 °C. Now the last step counts `1/(2^a - 1)` times with a = 90/angle, so 2.4 or 3.8 times (but see point 17).
    An edge of 90 degrees, like the end of a bolt hole, still counts once. LEARNING.md, section 30.
 3. **One number as `max_compliance` and a hot load case without a load:** 0/0 after the first round.
 4. **A force that the heat pushes back** does negative work. So "the objective hardly moves" was always true, the optimizer stopped at the first chance, and the report broke off because its chart could not show negative numbers.
@@ -492,10 +492,18 @@ repaired on the same day on the branch `heat-4`. The tests are in `tests/test_he
 12. **A heat block that changes nothing** is named now.
 13. **Words and digits:** "the lightest part", an extrapolated stress that two meshes cannot give, 80.8 °C that was 80.7, and 49 °C that was 50.
 
-Three more were found during the repairs:
+Four more were found during the repairs:
 
 14. **A ball joint on more than 100,000 elements stopped the check**, "did not converge". The part hangs from single points under the unit load of the joint and turns as a whole, and the forces are lost in the last digits of a double: 2.3e-10 of the load was left, 1e-10 is
     allowed. Now the solver goes twice, and what is left over is calculated with 26 more binary digits: 6e-12. The tolerance was not changed. LEARNING.md, section 31.
 15. **Two tests of the heated plate failed with 2 threads**, the normal number of the suite. They had only been run with 4, and with 3 rounds instead of the 5 that the tool takes. With 5 the plate meets its limits with 1, 2 and 4 threads (finding 41 again).
 16. **Two given temperatures that meet.** Beside a pad held at 20 °C, a fluid of 300 °C that heats hard makes the temperature jump within less than an element. Every mesh reads more stress there than the one before: 689, 766 and 847 MPa. The first repair of
     point 2 skipped this edge and said "at most 777 MPa". Now such a place has no bound, like a sharp inside corner, and a note names both surfaces.
+    Surfaces may also lie on top of each other. Then the order in the file decided whether that edge was seen. Now a held temperature comes first, and everything else on a face acts together.
+17. **The corner of a cooled pad.** With the repair of point 2 three meshes agreed on at most 178, 177 and 178 MPa for the steel plate, and that looked right. But the 162 MPa of the graded mesh were not the end. Every step was 0.80 times the one before, and the end is about 186 MPa.
+    At a corner T goes with r^0.297 and not with the square root. A short rule for that power (angle of the cold faces divided by the solid angle of the material) was right for flat pads and wrong at the foot of a square boss, 0.40 instead of 0.24, so it was not used. Now the power
+    is calculated at every bend, as an eigenvalue on the unit sphere. It gives 0.2964, and the literature has 0.29658 (Morrison and Lewis 1976). Near such a corner the stress counts 4.4 times or more: at most 230 and 216 MPa. LEARNING.md, section 30.
+
+None of this changes the bracket or the plate of HEAT_REPORT.md: their cooled surfaces are bolt holes, which end with 90 degrees.
+
+**GitHub's Linux computer was shut down in the middle of the fast tests**, on four branches with the third verifier. A test in `test_pipeline` takes up to 10.4 GB, those computers have 16, and two tests ran at once. That file has a step of its own now, one test at a time.

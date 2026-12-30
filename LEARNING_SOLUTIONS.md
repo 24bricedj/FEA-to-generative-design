@@ -708,9 +708,14 @@ The bracket has 40/30 = 1.33. That is closer to (a): most of its grey elements l
 
 **5.** In polar coordinates the heat equation is `T'' + T'/r + (d^2T/d angle^2)/r^2 = 0`. For `r^a sin(a angle)` the three terms are `a(a - 1)`, `a` and `-a^2` times `r^(a-2) sin(a angle)`, and they add up to 0 for every a. T is 0 at the angle 0. No heat crosses the surface at w if `cos(a w) = 0`, so `a w` is 90 degrees, or 270, 450 and so on. The smallest is `a = 90/w`: 1, 1/2 and 1/3.
 The flux goes with `r^(a-1)`. It is infinite at the edge for a < 1, so everywhere but at an outside edge of 90 degrees or less.
-With p = a in question 2, `1/(2^a - 1)` steps are left: 1, 2.41 and 3.85. A graded mesh shows why that matters. A cooled pad on a flat steel plate has more than 162 MPa at its corner, and `b + |b - a|` said at most 150 MPa. With 2.41 steps it says 177 MPa.
+With p = a in question 2, `1/(2^a - 1)` steps are left: 1, 2.41 and 3.85. Why that matters: a heated steel plate with a cooled strip gets 71.25 °C (very fine mesh in the plane). `b + |b - a|` said at most 70.96 °C with elements of 4 and 2 mm. With 2.41 steps it says 76.3 °C.
 Farther away from the edge the error goes with h^(2a), if the mesh is fine enough. Real meshes lie between the two: the boss of the tests (a = 1/3) has p = 0.47, 0.61 and 0.69 with elements of 4, 2 and 1 mm. Counting with a is on the safe side, and it has to be: with 2a the bound on the mesh of 2 mm would be 76.7 °C, and finer meshes reach 77.75 °C.
 If the second surface is held too, at T1, then `T = T1 angle/w`. That is r^0, so a = 0, and `1/(2^0 - 1)` steps are infinitely many: the temperature jumps, and no mesh is fine enough. The check says "no bound" there. A fluid that heats hard does nearly the same.
+
+**6.** For `T = r^a f` the part with r gives `(a(a - 1) + 2a) r^(a-2) f = a(a + 1) r^(a-2) f`, and the part with the direction gives `r^(a-2)` times the Laplace operator of f on the sphere. Both add up to 0, so f is an eigenfunction with the eigenvalue `a(a + 1)`. It is zero on the cold faces, and nothing flows through the insulated ones.
+The corner of a block: z is zero on the cold face and does not change along x or y, so no heat crosses the other two faces. a is 1, 2 and 3, and the eigenvalues are 2, 6 and 12.
+The corner of the pad: `a = -1/2 + sqrt(1/4 + 0.3845) = 0.297`. Morrison and Lewis found this number in 1976 for the electric charge at the corner of a square plate, which is the same problem. `1/(2^0.297 - 1) = 4.38` steps are left.
+On graded meshes every step at such a corner is 0.80 times the one before, down to elements of 0.0125 mm, and 2^-0.297 is 0.81. The stress ends at about 186 MPa. With 2.41 steps the check said at most 178 and 177 MPa on two different meshes. They agreed with each other, and both were wrong. With 4.38 steps it says 230 and 216 MPa.
 
 ## 31. More digits than a double has
 

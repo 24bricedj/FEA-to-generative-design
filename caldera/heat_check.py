@@ -23,6 +23,8 @@ Units: mm, N, MPa, degrees C and mW.
 from dataclasses import dataclass, field, replace
 
 import numpy as np
+import scipy.sparse as sp
+from scipy.sparse.linalg import eigsh
 from scipy.spatial import cKDTree
 
 from . import heat_quadratic as hq
@@ -37,11 +39,12 @@ from .regions import Region
 from .solver import free_memory_gb, settle
 from .verify import APART, GB_PER_MILLION, Check, Verification, _limits, children, onto, sharp, triangle_normals, twins, unsettled
 
-RULES = "heat 2"             # goes up when a verdict changes its meaning, like verify.RULES
+RULES = "heat 3"             # goes up when a verdict changes its meaning, like verify.RULES
 MORE = 8                     # so many times the elements of the finished part has mesh 2
 STEP = 0.005                 # a smaller step is none, as in verify.settles
 PLACES = 6                   # hot places that are listed for every load case and zone. The verdict looks at every node
 REACH = 10                   # a fluid that warms or cools the part within fewer elements than this holds its temperature, as far as the mesh can tell
+BEND = 0.9                   # a bend in the end of a given temperature is a corner if the power there is below this share of the straight edge's
 TOLERANCE = 1e-10            # of the displacements: large ones without stress cancel, which costs digits
 
 
@@ -121,30 +124,68 @@ def finer(X, T, regions):
     return P, T2, ends, on
 
 
-def slowest(problem, X, F, regions, size):
-    """How many times the last step has to count: (times, degrees that the material fills, region, jumps).
+def power(rays, tets, given, straight):
+    """a at a corner, a node where the end of a given temperature has a bend: T goes with r^a there, and r is the distance from the node.
+
+    T = r^a f(direction) solves the heat equation if f belongs to the eigenvalue a (a + 1) on the unit sphere, on the piece of it that the material fills. f is zero where the temperature is given.
+    rays: the directions to the node's neighbours. tets: its tets, each of them a triangle between three rays. given: its faces with the given temperature, as pairs of rays. straight: the power
+    of the edges that meet there. With it the values of two meshes on the sphere give the exact one, because their error falls with h^(2 straight)."""
+    P, found = rays/np.linalg.norm(rays, axis=1, keepdims=True), []
+    for level in range(1, 6):
+        n, code = len(P), lambda e, n=len(P): np.sort(e, axis=1) @ np.array([n, 1])             # every triangle becomes four
+        edges = np.concatenate([tets[:, [1, 2]], tets[:, [2, 0]], tets[:, [0, 1]]])
+        u, first, to = np.unique(code(edges), return_index=True, return_inverse=True)
+        half = P[edges[first]].sum(axis=1)
+        P = np.vstack([P, half/np.linalg.norm(half, axis=1, keepdims=True)])
+        (a, b, c), (x, y, z), g = tets.T, n + to.reshape(3, -1), n + np.searchsorted(u, code(given))
+        tets = np.stack([np.concatenate(q) for q in ((a, z, y, x), (z, b, x, y), (y, x, c, z))], axis=1)
+        given = np.concatenate([np.stack([given[:, 0], g], axis=1), np.stack([g, given[:, 1]], axis=1)])
+        if level > 3:                                                                            # linear elements on the sphere
+            a, b, c = P[tets].transpose(1, 0, 2)
+            side, area = np.stack([c - b, a - c, b - a], axis=1), np.linalg.norm(np.cross(b - a, c - a), axis=1)[:, None, None]/2
+            i, j, free = np.repeat(tets, 3, axis=1).ravel(), np.tile(tets, 3).ravel(), np.setdiff1d(tets, given)
+            K, M = (sp.csc_matrix((q.ravel(), (i, j)))[free][:, free] for q in (side @ side.transpose(0, 2, 1)/(4*area), (1 + np.eye(3))*area/12))
+            found.append(np.sqrt(0.25 + eigsh(K, 1, M, sigma=0, v0=np.ones(len(free)))[0][0]) - 0.5)
+    return found[1] - (found[0] - found[1])/(4**straight - 1)
+
+
+def slowest(problem, X, T, F, regions, size):
+    """How many times the last step has to count: (times, degrees that the material fills, region, jumps, corners).
 
     Where a surface with a given temperature ends and an insulated one begins, T goes with r^a near the edge, and a = 90/w if the material fills w degrees between the two. At an outside
     edge w is 90 and a is 1. On a flat face a is 1/2, and in a hollow of 270 degrees 1/3. The heat flux is infinite there, the error of T falls only with h^a, and T brings it to every
     stress that comes from heat. After the last step 1/(2^a - 1) times that step is left. The worst edge counts for the whole part, if there is at least one element's length of it.
 
     A fluid counts as a given temperature if it cools so hard that T changes a lot within a few elements: conductivity/convection is the length over which it does. Where two given temperatures
-    meet that are not the same, T jumps from one to the other within that length, and no number of steps is enough. jumps: [(points along the edge, the two surfaces, their °C, the length in mm)]."""
-    k = problem.material.conductivity
-    given = [(s.region, s.temperature, 0.0) if s.temperature is not None else (s.region, s.fluid, k/s.convection) for s in problem.heat.surfaces
-             if s.temperature is not None or s.convection and k/s.convection < REACH*size]
+    meet that are not the same, T jumps from one to the other within that length, and no number of steps is enough. jumps: [(points along the edge, the two surfaces, their °C, the length in mm)].
+
+    Where the edge has a bend, as at the corner of a square pad, a is smaller still (`power`). That counts for the stress near by. corners: [(the point, the surface, times)]."""
+    k, surfaces = problem.material.conductivity, problem.heat.surfaces
     code = lambda f: np.sort(f, axis=1) @ np.array([len(X)**2, len(X), 1], dtype=np.int64)
-    of = np.full(len(F), -1)
-    for i, (name, *_) in enumerate(given):
-        of[np.isin(code(F), code(regions[name].faces))] = i
-    degrees, held = np.array([t for _, t, _ in given] + [np.nan]), np.array([w == 0 for *_, w in given] + [False])      # -1, all other surfaces, is the last one
+    kinds, of = np.unique(np.array([np.isin(code(F), code(regions[s.region].faces)) for s in surfaces]).T, axis=0, return_inverse=True)
+    of = of.reshape(-1)
+
+    def felt(kind):
+        """The temperature that faces feel which belong to all of these surfaces at once, the length within which they feel it, and a name. The order in the file does not matter."""
+        here = [s for s, yes in zip(surfaces, kind) if yes]
+        for s in here:
+            if s.temperature is not None:
+                return s.temperature, 0.0, repr(s.region)
+        film = sum(s.convection for s in here if s.convection)
+        if not film or k/film >= REACH*size:
+            return np.nan, np.inf, ""
+        return sum(s.convection*s.fluid if s.convection else s.flux for s in here)/film, k/film, " with ".join(repr(s.region) for s in here)
+
+    degrees, far, names = zip(*(felt(kind) for kind in kinds))
+    degrees, far = np.array(degrees), np.array(far)
     n, twin = triangle_normals(X, F), twins(F)
     h = np.where(twin > np.arange(len(twin)))[0]                                                 # each edge once
     one, two = of[h//3], of[twin[h]//3]
-    ends = (one != two) & ~(held[one] & held[two])                                               # two held surfaces that touch have the same temperature, or heat.held_nodes refuses them
-    h, one, two = h[ends], one[ends], two[ends]
+    jump = np.isfinite(far[one]) & np.isfinite(far[two]) & (degrees[one] != degrees[two])
+    ends = jump | (far[one] != far[two])
+    h, one, two, jump = h[ends], one[ends], two[ends], jump[ends]
     if len(h) == 0:
-        return 1.0, 90.0, "", []
+        return 1.0, 90.0, "", [], []
     f, g, a, b = h//3, twin[h]//3, F.ravel()[h], F[:, [1, 2, 0]].ravel()[h]
     turn = np.degrees(np.arccos(np.clip(np.einsum("ij,ij->i", n[f], n[g]), -1, 1)))
     fills = 180 + np.where(np.einsum("ij,ij->i", n[f], X[F[g]].mean(axis=1) - X[a]) > 0, turn, -turn)
@@ -152,11 +193,23 @@ def slowest(problem, X, F, regions, size):
     o = np.argsort(-fills, kind="stable")
     i = o[min(np.searchsorted(np.cumsum(long[o]), size), len(o) - 1)]
     jumps = []
-    for p, q in sorted({(min(u), max(u)) for u in zip(one.tolist(), two.tolist()) if min(u) >= 0}):
-        here = (np.minimum(one, two) == p) & (np.maximum(one, two) == q)
-        if degrees[p] != degrees[q] and long[here].sum() >= size:
-            jumps.append((np.vstack([X[a[here]], X[b[here]]]), (given[p][0], given[q][0]), (degrees[p], degrees[q]), max(given[p][2], given[q][2])))
-    return max(1.0, 1/(2**(90/fills[i]) - 1)), float(fills[i]), given[max(one[i], two[i])][0], jumps
+    for p, q in sorted({(min(u), max(u)) for u in zip(one[jump].tolist(), two[jump].tolist())}):
+        here = jump & (np.minimum(one, two) == p) & (np.maximum(one, two) == q)
+        if long[here].sum() >= size:
+            jumps.append((np.vstack([X[a[here]], X[b[here]]]), (names[p], names[q]), (degrees[p], degrees[q]), max(far[p], far[q])))
+    corners, slow = [], np.where((fills > 100) & ~jump)[0]                                       # nothing is slow at 90 degrees, with or without a bend
+    nodes = np.union1d(a[slow], b[slow])
+    around = T[np.isin(T, nodes).any(axis=1)]
+    for v in nodes:
+        tets, faces = around[(around == v).any(axis=1)], (F == v).any(axis=1)
+        hard = far[of[faces]]
+        rays, tets = np.unique(tets[tets != v].reshape(-1, 3), return_inverse=True)
+        cold = F[faces][hard == hard.min()]
+        straight = 90/fills[(a == v) | (b == v)].max()
+        p = power(X[rays] - X[v], tets.reshape(-1, 3), np.searchsorted(rays, cold[cold != v].reshape(-1, 2)), straight)
+        if p < BEND*straight:
+            corners.append((X[v], names[of[faces][hard.argmin()]], 1/(2**p - 1)))
+    return max(1.0, 1/(2**(90/fills[i]) - 1)), float(fills[i]), names[one[i] if far[one[i]] <= far[two[i]] else two[i]], jumps, corners
 
 
 def check_heat(problem, X, T, regions, exclude, log=print):
@@ -189,11 +242,15 @@ def check_heat(problem, X, T, regions, exclude, log=print):
 
     before = lambda q: np.concatenate([q, 0.5*(q[ends[:, 0]] + q[ends[:, 1]])])                  # mesh 1 at the nodes of mesh 2
     F = boundary_faces(T)[0]
-    often, fills, edge, jumps = slowest(p, X, F, regions, size)
-    worst = lambda old, new: new + often*np.abs(new - old)
+    often, fills, edge, jumps, corners = slowest(p, X, T, F, regions, size)
+    worst = lambda old, new, times=often: new + times*np.abs(new - old)
     t = worst(before(a.T), b.T)
     first, second = before(a.stress), b.stress
-    upper = worst(first, second)
+    times = np.full((len(P), 1), often)
+    for point, _, more in corners:
+        close = np.linalg.norm(P - point, axis=1) < 3*size
+        times[close] = np.maximum(times[close], more)
+    upper = worst(first, second, times)
     zone = np.full(len(P), -1)
     for j, rule in enumerate(joints):
         zone[near(on[rule.region], P, rule.within)] = j
@@ -221,16 +278,18 @@ def check_heat(problem, X, T, regions, exclude, log=print):
     notes = ["checked on two meshes, and not verified: the verifier does not know heat. Every value is the finest reading plus all of its change from one mesh to the next. That is enough "
              "if every mesh at least halves the error, and two meshes cannot show that it does"]
     if often > 1.05:                                                                             # the rim of a round hole is a little uneven, that is no blunt edge
-        notes.append(f"the temperature of {edge!r} is given, and this surface ends {'in a hollow' if fills > 200 else 'on a flat face' if fills > 160 else 'at a blunt edge'} (the material fills {fills:.0f} "
+        notes.append(f"the temperature of {edge} is given, and this surface ends {'in a hollow' if fills > 200 else 'on a flat face' if fills > 160 else 'at a blunt edge'} (the material fills {fills:.0f} "
                      f"degrees there). The heat flux is infinite at such an edge, and a finer mesh takes away less than half of the error. So every change from mesh to mesh counts {often:.1f} times")
+    notes += [f"the end of {name} has a corner at {np.round(point, 1).tolist()}. The temperature settles even more slowly there, so within {3*size:.2g} mm every change of the stress counts {more:.1f} times. "
+              "A rounded corner needs less" for point, name, more in corners[:3]] + [f"{len(corners) - 3} more such corners"]*(len(corners) > 3)
     notes += [f"the limit of {rule.max_stress:g} MPa near {rule.region} is not checked: all of the part there is closer than stress.exclude = {exclude:g} mm to a support or load, where no stress is read"
               for j, rule in enumerate(joints) if not read[zone == j].any()]
-    notes += [f"the temperature jumps where {m!r} ({u:g} °C) and {n!r} ({w:g} °C) meet: " + (f"it changes within {far:.2g} mm there, and the elements have {size:.2g} mm" if far else "it has two values there")
+    notes += [f"the temperature jumps where {m} ({u:g} °C) and {n} ({w:g} °C) meet: " + (f"it changes within {far:.2g} mm there, and the elements have {size:.2g} mm" if far else "it has two values there")
               + ". Leave a gap between the two surfaces, or make the elements much smaller (settings.part_mesh_size)" for _, (m, n), (u, w), far in jumps]
     for k in bad[:3]:
         near_by = next((names for points, names, *_ in jumps if np.linalg.norm(points - k.x, axis=1).min() < 3*size), None)
         notes.append(f"the stress near {np.round(k.x, 1).tolist()} (case {k.case!r}) has no bound: {k.levels[0]:.0f} -> {k.levels[1]:.0f} MPa beside "
-                     + (f"the edge between {near_by[0]!r} and {near_by[1]!r}, where the temperature jumps" if near_by else "a sharp inside corner, where the exact stress is infinite"))
+                     + (f"the edge between {near_by[0]} and {near_by[1]}, where the temperature jumps" if near_by else "a sharp inside corner, where the exact stress is infinite"))
 
     moved, two = [], [(x, r, s.U.reshape(-1, len(cases))) for x, r, s in ((X, regions, a), (P, on, b))]
     for d in c.max_displacement:

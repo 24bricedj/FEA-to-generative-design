@@ -246,7 +246,7 @@ takes up heat only where it has a surface. Empty elements conduct a millionth of
 **`run` checks a part with heat, but does not verify it.** The verifier does not know heat. So the finished part is solved twice: on its own mesh and on one with elements of
 half the size, with a temperature that changes inside every element. What is compared with a limit is the second reading plus all of its change from the first one. That is enough
 if every finer mesh at least halves the error, and two meshes cannot show that it does. Where a surface with a given temperature ends on a flat face or in a hollow, it is known that they do not:
-there the change counts 2.4 or 3.8 times, and a note says so. An edge of 90 degrees, like the end of a bolt hole, costs nothing.
+there the change counts 2.4 or 3.8 times, and near a corner, like that of a square pad, the stress counts 4.4 times or more. A note says so. An edge of 90 degrees, like the end of a bolt hole, costs nothing.
 Where two surfaces with different temperatures meet, the temperature jumps, and the stress beside that edge has no bound. Leave a gap between them. Where the stress keeps rising in a sharp inside corner, there is no bound and the limit counts as
 missed. The log, the report and `summary.json` (`"verified": false`) all say "checked, not verified". The second mesh has 8 times as many elements and needs most of the memory;
 a larger `part_mesh_size` makes both coarser. `verify` refuses a file with this block.

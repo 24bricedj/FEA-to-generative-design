@@ -51,7 +51,7 @@ The subagent could not break the gradient, its gates, the results without heat o
 | Found | Before | Now |
 |---|---|---|
 | A gas hotter than the temperature limit switched that limit off | 117 to 140 °C, limit 80 °C | 79.7 °C |
-| The check was too low where a cooled surface ends on a flat face or in a hollow. The heat flux is infinite there | "at most" 150 MPa and 73 °C. Finer meshes reach 162 MPa, still rising, and 78 °C | at most 177 MPa and 88 °C: the change counts 2.4 or 3.8 times. Where two given temperatures meet, the check says "no bound" |
+| The check was too low where a cooled surface ends on a flat face or in a hollow. The heat flux is infinite there | "at most" 150 MPa and 73 °C. Very fine meshes end at about 186 MPa and 78 °C | at most 216 MPa and 88 °C: the change counts 2.4 or 3.8 times, and 4.4 times at the corner of a pad. Where two given temperatures meet, the check says "no bound" |
 | A ball joint on more than 100,000 elements | the check broke off at 2.3e-10, needed is 1e-10 | 6e-12, needed is still 1e-10 |
 
 ## The piston
