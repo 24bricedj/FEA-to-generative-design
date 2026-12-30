@@ -236,6 +236,30 @@ def test_where_a_cooled_surface_ends_in_a_hollow_it_counts_even_more():
     assert np.isclose(c.often, 1/(2**(1/3) - 1), rtol=1e-6) and c.highest > 77.75
 
 
+def beside_a_fluid(n, fluid, convection, limit=5000):
+    """The same pad, but a fluid warms or cools the rest of the upper side, right up to the pad."""
+    top = lambda x, X, y, Y: {"all_of": [plane("z", 8), {"box": [[x, y, 7.9], [X, Y, 8.1]]}]}
+    return heated(*box_mesh((n, n, 2*n//5), (20.0, 20.0, 8.0)),
+                  {"x0": plane("x", 0), "y0": plane("y", 0), "side": plane("x", 20), "under": plane("z", 0), "pad": top(0, 8, 0, 8), "rest": [top(8, 20, 0, 20), top(0, 8, 8, 20)]},
+                  [{"region": "x0", "fix": "x"}, {"region": "y0", "fix": "y"}, {"region": "side", "fix": "z", "joint": "ball"}], {"hot": {"state": "hot"}},
+                  [{"region": "pad", "temperature": 20}, {"region": "rest", "convection": f"{convection} W/(m^2 K)", "fluid": fluid}, {"region": "under", "flux": "4 W/cm^2"}],
+                  {"max_stress": limit, "max_temperature": 900}, {**STEEL, "yield": 9000}, stress={"exclude": 1.5})
+
+
+def test_where_the_temperature_jumps_the_stress_has_no_bound():
+    """A cooled pad beside a hot fluid that heats hard. From 20 to 300 °C it is less than an element there, so no mesh shows it, and every one reads more stress than the one before: 689, 766 and
+    847 MPa with elements of 2, 1 and 0.5 mm. Both surfaces have a given temperature, so the edge between them did not count, and the check said "at most 777 MPa"."""
+    c = judged(beside_a_fluid(5, 300, 20000))
+    assert not c.bounded and not row(c, "max_stress")[3] and "max_stress (MPa)" in c.rising
+    assert any("'pad'" in n and "'rest'" in n and "jumps" in n for n in c.notes) and any("no bound" in n and "'pad'" in n for n in c.notes) and not any("sharp inside corner" in n for n in c.notes)
+
+
+def test_beside_a_fluid_of_the_same_temperature_it_only_counts_more():
+    """Nothing jumps there, but the heat flux still has no limit at the edge."""
+    c = judged(beside_a_fluid(5, 20, 5000))
+    assert c.bounded and row(c, "max_stress")[3] and np.isclose(c.often, 1/(2**0.5 - 1), rtol=1e-6) and not any("jumps" in n for n in c.notes)
+
+
 def test_at_an_outside_edge_the_last_step_counts_once():
     """The holes of a bracket end there. And a fluid that cools slowly has no such edge, but one that cools hard has."""
     c = judged(between_walls())

@@ -710,6 +710,7 @@ The bracket has 40/30 = 1.33. That is closer to (a): most of its grey elements l
 The flux goes with `r^(a-1)`. It is infinite at the edge for a < 1, so everywhere but at an outside edge of 90 degrees or less.
 With p = a in question 2, `1/(2^a - 1)` steps are left: 1, 2.41 and 3.85. A graded mesh shows why that matters. A cooled pad on a flat steel plate has more than 162 MPa at its corner, and `b + |b - a|` said at most 150 MPa. With 2.41 steps it says 177 MPa.
 Farther away from the edge the error goes with h^(2a), if the mesh is fine enough. Real meshes lie between the two: the boss of the tests (a = 1/3) has p = 0.47, 0.61 and 0.69 with elements of 4, 2 and 1 mm. Counting with a is on the safe side, and it has to be: with 2a the bound on the mesh of 2 mm would be 76.7 °C, and finer meshes reach 77.75 °C.
+If the second surface is held too, at T1, then `T = T1 angle/w`. That is r^0, so a = 0, and `1/(2^0 - 1)` steps are infinitely many: the temperature jumps, and no mesh is fine enough. The check says "no bound" there. A fluid that heats hard does nearly the same.
 
 ## 31. More digits than a double has
 

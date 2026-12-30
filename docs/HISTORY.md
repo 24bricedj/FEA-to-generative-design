@@ -492,8 +492,10 @@ repaired on the same day on the branch `heat-4`. The tests are in `tests/test_he
 12. **A heat block that changes nothing** is named now.
 13. **Words and digits:** "the lightest part", an extrapolated stress that two meshes cannot give, 80.8 °C that was 80.7, and 49 °C that was 50.
 
-Two more were found during the repairs:
+Three more were found during the repairs:
 
 14. **A ball joint on more than 100,000 elements stopped the check**, "did not converge". The part hangs from single points under the unit load of the joint and turns as a whole, and the forces are lost in the last digits of a double: 2.3e-10 of the load was left, 1e-10 is
     allowed. Now the solver goes twice, and what is left over is calculated with 26 more binary digits: 6e-12. The tolerance was not changed. LEARNING.md, section 31.
 15. **Two tests of the heated plate failed with 2 threads**, the normal number of the suite. They had only been run with 4, and with 3 rounds instead of the 5 that the tool takes. With 5 the plate meets its limits with 1, 2 and 4 threads (finding 41 again).
+16. **Two given temperatures that meet.** Beside a pad held at 20 °C, a fluid of 300 °C that heats hard makes the temperature jump within less than an element. Every mesh reads more stress there than the one before: 689, 766 and 847 MPa. The first repair of
+    point 2 skipped this edge and said "at most 777 MPa". Now such a place has no bound, like a sharp inside corner, and a note names both surfaces.
