@@ -76,7 +76,7 @@ The model is linear and static, with perfectly rigid supports or free ball joint
    not fit within seconds.
 6. **Print one part, load it, measure it.** One measured number is worth more than another mesh study. The upright is the right part for it. First come the two steps under "Before printing".
 7. **The piston with heat.** Details and sources: `docs/PISTON.md` on `piston-2`. Nothing is designed until the first two are there:
-   - **Yours:** the inertia and the side force of the rod, by hand. **Yours too:** the highest temperature, 250, 300 or 350 °C. I recommend 300 °C. Without the oil on the inside the solid piston has 257 °C and the 505.5 g one 288 °C.
+   - **Yours:** the inertia and the side force of the rod, by hand. **Decided on 30 December:** at most 300 °C for the whole piston, as a concept (PR 15). A lower limit for the ring grooves is wanted later. Without the oil on the inside the solid piston has 257 °C and the 505.5 g one 288 °C.
    - The stress of the 505.5 g piston without that oil, after the queue. Leaving it out is on the safe side for the temperature, but for the stress it is not proven, so a finished part has to be calculated both ways.
    - A stress limit that falls with the temperature (a new term in the gradient, yours by hand first). Without the oil the pressure alone brings the crown surface of the 505.5 g piston to 106% of its yield stress, in the zone that no check judges.
 
