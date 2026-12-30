@@ -8,15 +8,15 @@ How each part got there, the comparison with the phase scripts and the findings 
 
 ## What does not pass
 
-- **All three verifiers call some sharp corners settled** that have no end to their stress. So "passes" means below that no sharp corner was seen: see the next section. The third one, on the branch `verifier-3`, judges every part again in the running queue.
-- **The GE bracket for a side force, `ge_side5`.** The first verifier passed both new brackets under ten load cases and not under four of these ten, so it was wrong (finding 43). The second one said that both miss under their ten, because one place on each still rose on the fourth mesh.
-  The third one has a fifth mesh there and passes `ge_tilt5`: at most 679 of 706 MPa, and 545, 548, 554, 559, 561 MPa at the place in question. `ge_side5` comes last in the queue. It read 640, 643, 646, 650 MPa at (−82, −52, 25), and with 700 of 706 MPa elsewhere it is marginal at best.
-- **The suspension upright.** At one sharp inside corner, (9, −21, −45), the stress in cornering keeps rising with every finer mesh: 67, 73, 79, 99 MPa.
+- **All three verifiers call some sharp corners settled** that have no end to their stress. So "passes" means below that no sharp corner was seen: see the next section. The third one, on the branch `verifier-3`, has judged every part again.
+- **The GE bracket for a side force, `ge_side5`,** by 0.7%: at most 711.3 of 706 MPa, without any tilt (third verifier). `ge_tilt5` passes with at most 679.2, and with its loads tilted by up to 6°. Every place that made this verdict friendlier settles on a second look.
+- **The 505.5 g piston without the oil on its inside:** 106% of the yield stress at its temperature with the pressure alone, 102% with the heat (one mesh, PR 17). It was designed for the pressure alone.
+- **The suspension upright.** At one sharp inside corner, (9, −21, −45), the stress in cornering keeps rising with every finer mesh: 52, 64, 79, 99 MPa.
   So no upper bound can be given, although the highest computed stress is 111 of 120 MPa. It is not repaired: your own design will replace it.
-- **The GE contest bracket, held at the hole walls only** like GE's winner: 626.3 of 600 MPa near the bolts, 4% too much.
-- **The repaired 254 g design, held at the hole walls only:** 682.2 of 600 MPa near the bolts, 14% too much. It needs the rings around the holes.
-- **The GE contest bracket when its loads tilt by 5°** ([BREAK_REPORT.md](BREAK_REPORT.md)). How far each bracket may tilt is being calculated again.
-- **GE's winner** has 12 sharp corners without a bound, so its 1,229 MPa is the highest computed stress and not an upper bound.
+- **The GE contest bracket, held at the hole walls only** like GE's winner: 630.4 of 600 MPa near the bolts, 5% too much.
+- **The repaired 254 g design, held at the hole walls only:** 686.2 of 600 MPa near the bolts, 14% too much. It needs the rings around the holes.
+- **The GE contest bracket when its loads tilt by 5°** ([BREAK_REPORT.md](BREAK_REPORT.md)). It allows 1.4°.
+- **GE's winner** has 61 places at sharp corners without a bound, so its 1,229 MPa is the highest computed stress and not an upper bound.
 - **The published `phase8-ge-benchmark/ge_bracket_254g.stl`** has a pinhole and two sharp dents. No peak stress can be stated for that file (finding 1).
 - **The small plate** of `test_a_problem_file_becomes_a_part_that_meets_its_limits` meets its limits but is often too heavy: 5.8 to 8.7 g from computer to computer, and the test allows 7.78 g. **The cure that was tried does not cure it** (finding 56), and the plate is
   parked until after the heat gradient. The limit is not changed, so until then this test stays red now and then with the second and third verifier. On the four branches with the first verifier all fast tests pass.
@@ -35,21 +35,22 @@ No sharp corner sits on a wall about one element thick. The pits stay for now, s
 
 ## Final numbers
 
-**They are being calculated again, so every verdict here is provisional.** All from 25 December and from the first frozen verifier: `caldera/verify.py` of commit `2f7c1dd`, fingerprint `9ca5e5a6d5b5`. Stresses are "at most", in MPa,
-unless the table says "computed". The full reports are in `results/final/`, on this computer only.
+All from 28 to 30 December and from the third frozen verifier (branch `verifier-3`, fingerprint `c64a0c045416`). Stresses are "at most", in MPa,
+unless the table says "computed". The full reports are in `results/verifier-3/final/`, on this computer only.
 
 | Part | Mass | Highest stress (limit) | Near the bolts (limit 600) | Verdict |
 |---|---|---|---|---|
-| Engine mount | 98.1 g | 270.5 (300) | – | passes |
-| Engine mount with less overhang | 113.7 g | 265.0 (300) | – | passes |
+| Engine mount | 97.7 g | 271.9 (300) | – | passes |
+| Engine mount with less overhang | 113.1 g | 266.3 (300) | – | passes, with 1,493 of 1,500 mm² of overhang |
 | Suspension upright | 428.4 g | no bound at one sharp corner. Computed: 111 (120) | – | **does not pass** |
-| Bell crank, rounded | 77.5 g | 272.6 (280) | – | passes |
-| GE contest bracket, bolts hold walls and rings | 284.5 g | 644.6 (706) | 520.3 | passes |
-| GE contest bracket, walls only | 284.5 g | 668.4 (706) | **626.3** | misses by 4% near the bolts |
-| Repaired 254 g design, walls and rings | 268.4 g | 655.2 (706) | 536.2 | passes |
-| Repaired 254 g design, walls only | 268.4 g | 684.6 (706) | **682.2** | misses by 14% near the bolts |
-| GE bracket for a 5% side force, walls only | 296.9 g | 699.5 (706) | 549.6 | **misses** with the second verifier, see above |
-| GE's winner, walls only | 343.3 g | **1,229 computed** (706). No bound at 12 sharp corners | **731.6** | misses |
+| Bell crank, rounded | 77.1 g | 277.6 (280) | – | passes by 0.9%, less than the check is good for |
+| GE contest bracket, bolts hold walls and rings | 284.5 g | 650.6 (706) | 511.2 | passes, tilt up to 1.4° |
+| GE contest bracket, walls only | 284.5 g | 682.4 (706) | **630.4** | misses by 5% near the bolts |
+| Repaired 254 g design, walls and rings | 268.4 g | 660.8 (706) | 540.5 | passes |
+| Repaired 254 g design, walls only | 268.4 g | 690.4 (706) | **686.2** | misses by 14% near the bolts |
+| GE bracket for a 5% side force, walls only | 296.9 g | **711.3** (706) | 548.3 | **misses by 0.7%** |
+| GE bracket for 5° of tilt, walls only | 297.9 g | 679.2 (706) | 550.3 | passes, tilt up to 6° |
+| GE's winner, walls only | 343.3 g | **1,229 computed** (706). No bound at 61 places | **737.0** | misses |
 
 The model is linear and static, with perfectly rigid supports or free ball joints. Read a peak as good to about 3%. That is why designs keep a margin of 5%.
 
@@ -64,21 +65,21 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 
 ## Left, in this order
 
-1. **The queue**, running since 27 December, 23:44, in its own window ("CALDERA queue, verifier-3"): all final numbers, the piston and the tilt study with the third verifier. On 30 December at 00:40 only the tilt of `ge_side5` was left, so steps 2 and 3 have not begun. `ge_tilt5` passes with its loads tilted by 6°, not by 6.3°. `results/verifier-3/overnight/summary.txt` says how far it is. If the window was closed, `break-testing/overnight.py` in `results/worktrees/verifier-3` goes on where it stopped. While it runs, no Python file and no example in that folder or in
-   `results/worktrees/piston-1` may change, and nothing else that needs much memory should run (finding 50).
-2. **Old and new side by side:** `break-testing/old_and_new.py` in the same folder writes `results/verifier-3/old_and_new.md`. It marks every verdict that got friendlier. Each of those needs a look with `second_look.py` first.
-3. **The writing,** from the new numbers: README, the table above, `break-testing/ROBUSTNESS.md`, `SIDE_LOADS_REPORT.md`, and the chart `results/verifier-3/ge_tilt.png`. Drafts with old numbers are in `results/_work/side_loads/`.
+1. **Read and merge PR 16** (`side-loads-report`: README, `ROBUSTNESS.md`, `SIDE_LOADS_REPORT.md`, chart, all with the numbers of the third verifier), but only after PR 4 and PR 7. The queue ended on 30 December at 03:10 with every job done.
+2. **Decide about `ge_side5`:** leave it as a miss (my advice), or design another round. `ge_tilt5` weighs 1.1 g more and does its job better.
+3. **The verifiers of the heat branches:** `verifier-3` and `piston-1` may change again, now that the queue has ended.
 4. **The pull requests**, each on top of the one before: PR 4 (`verifier-2`) and PR 3 (`heat-1`) into `side-loads`, PR 7 (`verifier-3`) into `verifier-2`, PR 6 (`heat-2`: quadratic tets, material data) into `heat-1`, PR 5 (`piston-0`) into `heat-2`, and at the end
    `side-loads` into `main`. The three heat branches still have the first verifier until PR 4 and PR 7 are merged into them. `piston-1` only joins `piston-0` and `verifier-3` for the piston in the queue.
-   PR 12 (`heat-3`, the coupled gradient) goes into `piston-1`, PR 13 (`heat-4`, parts designed for heat) into `heat-3`, and the one of `piston-2` (the piston without the oil on its inside) into `heat-4`.
-   **New, into `verifier-3`, and only after steps 1 and 2:** PR 8 (`linux-test`) and PR 9 (`pits-and-walls`). PR 10 (`plate-cure`) stays a draft, because the plate is parked.
+   PR 12 (`heat-3`, the coupled gradient) goes into `piston-1`, PR 13 (`heat-4`, parts designed for heat) into `heat-3`, PR 14 (`piston-2`, the piston without the oil on its inside) into `heat-4`,
+   PR 15 (`pressure-read`, the heat check reads the stress under a pressure) into `piston-2`, PR 17 (`piston-505`) into `pressure-read`.
+   **Into `verifier-3`, possible now:** PR 8 (`linux-test`) and PR 9 (`pits-and-walls`). PR 10 (`plate-cure`) stays a draft, because the plate is parked.
 5. **Your own upright**, planned for 5 to 10 January: put its STEP file, loads, material and hub limit into `examples/upright.yaml`. `check` names what does
    not fit within seconds.
 6. **Print one part, load it, measure it.** One measured number is worth more than another mesh study. The upright is the right part for it. First come the two steps under "Before printing".
-7. **The piston with heat.** Details and sources: `docs/PISTON.md` on `piston-2`. Nothing is designed until the first two are there:
+7. **The piston with heat.** Details and sources: `docs/PISTON.md` on `piston-505`. Nothing is designed until the first two are there:
    - **Yours:** the inertia and the side force of the rod, by hand. **Decided on 30 December:** at most 300 °C for the whole piston, as a concept (PR 15). A lower limit for the ring grooves is wanted later. Without the oil on the inside the solid piston has 257 °C and the 505.5 g one 288 °C.
-   - The stress of the 505.5 g piston without that oil, after the queue. Leaving it out is on the safe side for the temperature, but for the stress it is not proven, so a finished part has to be calculated both ways.
-   - A stress limit that falls with the temperature (a new term in the gradient, yours by hand first). Without the oil the pressure alone brings the crown surface of the 505.5 g piston to 106% of its yield stress, in the zone that no check judges.
+   - A finished part is calculated both ways, with that oil and without. For the 505.5 g piston neither covers the other: 149 MPa and 73% of the yield stress with it, 117 MPa and 102% without it.
+   - A stress limit that falls with the temperature (a new term in the gradient, yours by hand first). Without the oil the pressure alone brings the crown surface of the 505.5 g piston to 106% of its yield stress. Since PR 15 the heat check reads the stress there, against one fixed limit.
 
 **Parked until after the heat gradient:** the small plate and its cure (PR 10, finding 56), because the optimizer changes then anyway. The next idea is not tried yet: smaller repairs, with thicker walls before a larger radius, and a radius that grows with the miss.
 
@@ -105,7 +106,7 @@ No part has been through these two steps yet. A part that gets printed goes thro
   heat: you work out the inertia and the side force of the rod by hand.
 - **28 December.** The third verifier stays frozen as it is, with its extra rules, and gets no more repairs. The Linux test may demand the verdict and not the readings alone. The cure for the
   small plate was tried and failed. So the plate is parked until after the heat gradient, and PR 10 stays a draft. The five flat pits stay, and get filled before a part is printed.
-- **30 December.** S = 1 in your hand problem of the coupled gradient is a spring beside the element, as `heat-3` has it.
+- **30 December.** S = 1 in your hand problem of the coupled gradient is a spring beside the element, as `heat-3` has it. The piston may have 300 °C at most, all of it, as a concept. A lower limit for the ring grooves is wanted later.
 - **Always.** You merge, nobody else, and nothing is pushed to `main`.
 
 ## Where things are
@@ -115,4 +116,4 @@ No part has been through these two steps yet. A part that gets printed goes thro
 | The attempt to break everything, and what came of it | `BREAK_REPORT.md`, `break-testing/ROBUSTNESS.md`, `VERIFIER_FLAWS.md`, `SIMJEB.md`, `blind/BLIND.md` |
 | The math that is new in the package, with exercises | `LEARNING.md`, `LEARNING_SOLUTIONS.md` |
 | Which function came from which phase | `caldera/FROM_THE_PHASES.md` |
-| Finished parts and their reports, on this computer only | `results/verifier-3/` (third frozen verifier, being filled), `results/verifier-2/` (second), `results/final/` (first), `results/<name>/` (as designed) |
+| Finished parts and their reports, on this computer only | `results/verifier-3/` (third frozen verifier), `results/verifier-2/` (second), `results/final/` (first), `results/<name>/` (as designed) |
