@@ -2,6 +2,7 @@
 A first piston: its temperature, and its stress from the gas pressure alone, from the heat alone, and from both.
 
     python break-testing/piston_study.py solid              the solid design space with and without the oil gallery, on three meshes
+    python break-testing/piston_study.py dry [mm ...]       the solid piston with the gallery, with and without the oil on the region `inside`, on the same meshes
     python break-testing/piston_study.py finished           the part that `caldera run examples/piston_pressure.yaml --out <results>/piston` has made
     python break-testing/piston_study.py finished <folder>  the same for another results folder
 
@@ -52,15 +53,16 @@ def average(tets, V, q, n):
     return np.stack([np.bincount(tets.ravel(), (V[:, None]*q[..., k]).ravel(), n)/share for k in range(q.shape[-1])], axis=1)
 
 
-def analyse(problem, X, T, regions, exclude, surfaces, heated=None):
-    """Temperature, displacement and stress of one part, as a dict of arrays at the nodes. `heated`: the surfaces of the heat, if they are not among the regions."""
+def analyse(problem, X, T, regions, exclude, surfaces, heated=None, whole=None):
+    """Temperature, displacement and stress of one part, as a dict of arrays at the nodes. `heated`: the surfaces of the heat, if they are not among the regions.
+    `whole`: the solution for the pressure from an analysis of the same mesh, which does not depend on the heat."""
     m, T = problem.material, fix_orientation(X, T)
     field = heat.steady_heat(X, T, heated or regions, m.conductivity, surfaces)
     X2, T2, ends = add_midpoints(X, T)
     # Six single nodes hold the part here. Its real supports hold six averages, which is just enough too, so both leave the thermal stress alone
     F = hq.thermal_load(X, T, T2, field.T, problem.heat.reference, m.E, m.nu, m.expansion)
     grow = hq.displacements(X, T, T2, ends, hang(X2, np.zeros(0, int), np.arange(len(X)))[1], F, m.E, m.nu, tol=1e-10)
-    whole = WholePart(problem, X, T, regions, exclude)                                          # the gas pressure, with the supports of the problem file
+    whole = whole or WholePart(problem, X, T, regions, exclude)                                          # the gas pressure, with the supports of the problem file
     press = whole.U2[:, :, 0].ravel()
     V = signed_volumes(X, T)
     s_heat = average(T, V, hq.stress(X, T, T2, grow, m.E, m.nu, field.T, problem.heat.reference, m.expansion), len(X))
@@ -70,7 +72,7 @@ def analyse(problem, X, T, regions, exclude, surfaces, heated=None):
     u = (u - R @ np.linalg.lstsq(R, u, rcond=None)[0]).reshape(-1, 3)
     ok, _ = whole.zones(X)
     return dict(X=X, T=T, V=V, temperature=field.T, flow=field.flow, stress={"pressure": mises(s_gas), "heat": mises(s_heat), "both": mises(s_gas + s_heat)}, grow=u,
-                gas=press[:3*len(X)].reshape(-1, 3), read=ok, compliance=whole.compliance, size=whole.size)
+                gas=press[:3*len(X)].reshape(-1, 3), read=ok, compliance=whole.compliance, size=whole.size, whole=whole)
 
 
 def summary(problem, a, regions, surfaces):
@@ -78,7 +80,7 @@ def summary(problem, a, regions, surfaces):
     the tool can use. The piston is hot in every load case, also with the pressure alone: the engine runs when the gas presses."""
     X, t, read = a["X"], a["temperature"], a["read"]
     of = lambda name: np.isin(np.arange(len(X)), regions[name].nodes) if name in regions else np.zeros(len(X), bool)
-    places = {"crown surface": of("crown"), "gallery surface": of("gallery"), "opening and underside": of("inside") & ~of("bosses"), "pin bores": of("bosses"), "where a verifier reads": read}
+    places = {"crown surface": of("crown"), "gallery surface": of("gallery"), "opening and underside": of("inside") & ~of("bosses"), "pin bores": of("bosses"), "ring wall": of("rings"), "where a verifier reads": read}
     mass = float(a["V"].sum()*problem.material.density)
     out = dict(mass=mass, tets=len(a["T"]), size=a["size"], temperature=[float(t.min()), float(t.max())], hottest=X[t.argmax()].round(1).tolist(),
                temperatures={k: [float(t[m].min()), float(t[m].max())] for k, m in places.items() if m.any()},
@@ -135,9 +137,59 @@ def solid():
     write("solid", done)
 
 
-def finished(folder):
-    """The part that was designed for the pressure alone, now with the heat. The faces that the design has made are inside the piston, so they get the oil of `inside`."""
-    problem, best = load_problem(FILE), json.loads((folder/"summary.json").read_text(encoding="utf-8"))
+def compare(wet, dry, warm, cold):
+    """The piston without the oil on `inside` against the one with it, node by node: did a place get warmer, and does the stress there read lower than it should?
+    `warm` and `cold` are the temperatures of all nodes, `dry` and `wet` the stresses of one load as a dict name -> MPa at the nodes where a verifier reads."""
+    rise = warm - cold
+    out = dict(warmer_by=[float(rise.min()), float(rise.max())], places_that_got_cooler=int((rise < 0).sum()), stress={})
+    for load in wet:
+        less = wet[load] - dry[load]
+        top = wet[load] >= 0.5*wet[load].max()                                                  # the places that matter: at least half of the highest stress
+        out["stress"][load] = dict(highest_with=float(wet[load].max()), highest_without=float(dry[load].max()), reads_lower_by_up_to=float(less.max()), reads_higher_by_up_to=float(-less.min()),
+                                   share_of_places_that_read_lower=float((less > 1e-6).mean()), among_the_highest_lower_by_up_to=float(less[top].max()))
+    return out
+
+
+def dry(sizes):
+    """The solid piston with the gallery, once with the oil on the opening and the underside and once without: there no heat goes through. Both on the same mesh."""
+    problem, done = load_problem(FILE), {}
+    oil = problem.heat.surfaces
+    rest = [s for s in oil if s.region != "inside"]
+    for size in sizes:
+        p = dataclasses.replace(problem, geometry=dataclasses.replace(problem.geometry, mesh_size=size))
+        model = build_model(p, load_geometry(p.geometry, p.regions))
+        a = {}
+        for name, surfaces in (("with", oil), ("without", rest)):
+            a[name] = analyse(p, model.nodes, model.tets, model.regions, model.exclude, surfaces, whole=a["with"]["whole"] if a else None)
+            done[f"{name} oil inside, {size:g} mm"] = s = summary(p, a[name], model.regions, surfaces)
+            show(f"{name} oil inside, {size:g} mm", s)
+        read = a["with"]["read"]
+        at = lambda k: {load: v[read] for load, v in a[k]["stress"].items()}
+        c = done[f"difference, {size:g} mm"] = compare(at("with"), at("without"), a["without"]["temperature"], a["with"]["temperature"])
+        print(f"  difference, {size:g} mm: " + json.dumps(c))
+        if size == SIZES[-1]:
+            keep("solid_with_gallery_dry_inside", a["without"])
+    if (RESULTS/"piston"/"summary.json").exists():                                             # the part that was designed for the pressure alone: only its temperature
+        part = last_part(RESULTS/"piston")[0]
+        X, T = part.nodes, fix_orientation(part.nodes, part.tets)
+        heated = heated_surfaces(X, boundary_faces(T)[0], part.regions)
+        t = {k: heat.steady_heat(X, T, heated, problem.material.conductivity, s).T for k, s in (("with", oil), ("without", rest))}
+        done["temperature of the finished part"] = c = {k: dict(all=[float(v.min()), float(v.max())], pin_bores=float(v[heated["bosses"].nodes].max()), ring_wall=float(v[heated["rings"].nodes].max())) for k, v in t.items()}
+        c["warmer_by"] = [float((t["without"] - t["with"]).min()), float((t["without"] - t["with"]).max())]
+        if (OUT/"finished.npz").exists():                                                      # its stress from the pressure does not depend on the heat, but its yield stress does
+            with np.load(OUT/"finished.npz") as f:
+                if f["X"].shape == X.shape and np.allclose(f["X"], X):
+                    crown = np.isin(np.arange(len(X)), heated["crown"].nodes)
+                    for k, v in t.items():
+                        share = f["stress_pressure"]/strength(v)
+                        c[k]["pressure_as_share_of_yield"] = dict(where_a_verifier_reads=float(share[f["read"]].max()), crown_surface=float(share[crown].max()))
+        print(f"  temperature of the finished part, {part.mass:.1f} g: " + json.dumps(c))
+    write("dry_inside", done)
+
+
+def last_part(folder):
+    """The part that a results folder reports, its summary, and the file it is in."""
+    best = json.loads((folder/"summary.json").read_text(encoding="utf-8"))
     for file in sorted((folder/"work").glob("result*.npz"), reverse=True):
         with np.load(file) as f:
             key = str(f["key"])
@@ -146,6 +198,13 @@ def finished(folder):
             break
     else:
         raise SystemExit(f"no round in {folder} has the {best['mass_g']:.1f} g of the summary")
+    return part, best, file
+
+
+def finished(folder):
+    """The part that was designed for the pressure alone, now with the heat. The faces that the design has made are inside the piston, so they get the oil of `inside`."""
+    problem = load_problem(FILE)
+    part, best, file = last_part(folder)
     X, T = part.nodes, fix_orientation(part.nodes, part.tets)
     heated = heated_surfaces(X, boundary_faces(T)[0], part.regions)
     exclude = build_model(problem, load_geometry(problem.geometry, problem.regions)).exclude
@@ -186,6 +245,8 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     if sys.argv[1:2] == ["solid"]:
         solid()
+    elif sys.argv[1:2] == ["dry"]:
+        dry([float(a) for a in sys.argv[2:]] or SIZES)
     elif sys.argv[1:2] == ["finished"]:
         finished(Path(sys.argv[2]) if len(sys.argv) > 2 else RESULTS/"piston")
     else:

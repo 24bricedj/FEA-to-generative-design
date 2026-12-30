@@ -12,7 +12,7 @@ The optimizer can design a part for force and heat together. Every number is cal
    `test_a_ball_around_a_hot_smooth_place_does_not_hide_a_corner` (its repair is PR #8). On GitHub's Windows computer all 728 fast tests pass. The gate that compares with the old commit is skipped there, and it passes here. On this computer `test_pipeline` was not finished: one of its tests takes 10 GB, and the queue needs them.
 5. **My mistakes.** The first version of #13 had two tests that fail with the suite's normal 2 threads; I had only run them with 4. They pass now with 1, 2 and 4, and the limits are the same.
    My first repair of the check said at most 177 MPa at the corner of a cooled pad, and I believed it because three meshes agreed. Very fine meshes end at about 186. And at 15:01 a test of mine took 10.8 GB beside the queue for four minutes. The queue survived it.
-6. **Please confirm:** I read S = 1 in your hand problem as a spring of 1 beside the element.
+6. **Confirmed by Dexter on 30 December:** S = 1 in the hand problem is a spring of 1 beside the element, as it was read here.
 
 ## Task 1: the gradient (H3)
 

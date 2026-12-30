@@ -41,6 +41,8 @@ module says which function comes from which phase.
 | 28 | Heat in the gradient | it is short after your own derivation, and it shows what the hand problem cannot find |
 | 29 | The coolest part | the solid part is the stiffest one, but not always the coolest |
 | 30 | Two meshes and a grey edge | it says what "checked, not verified" is worth, and why a design is warmer than its part |
+| 31 | More digits than a double has | |
+| 32 | Leaving out a cooled surface | it says which simplification of the heat is safe, and why the same one is not safe for the stress |
 
 ---
 
@@ -622,3 +624,18 @@ wall every reading was up to 1% too low, however fine the ball was.
 **Hint.** For 1: independent errors add up like the sides of a right angle. For 3 and 4: count in steps of 2^-26 of the largest number. Then everything is a whole number, and a double holds every whole number up to 2^53.
 
 **Where.** `caldera/heat_quadratic.py`: `cut`, `left_over`, `displacements`. Tests: `tests/test_heat_quadratic.py`.
+
+## 32. Leaving out a cooled surface
+
+**What it does.** A surface with convection has to stay solid in a design, because convection has no density in the gradient. If the convection on it is left out, the design may change it. The study of the solid piston asks what that does to the temperature and to the stress.
+
+**Derive.**
+1. One shape, calculated twice: T with the oil on a surface S, T' without it (no heat goes through S then). All other surfaces with a fluid stay as they are. Let w = T' - T. Which equation holds for w inside, which condition on the other surfaces, and which one on S?
+2. Show that w >= 0 everywhere if T is nowhere on S below the temperature of its oil. Where can the smallest w lie?
+3. When is that condition not met, although every fluid but the gas is an oil? In the piston the oil at S has 110 °C and the pin bores have 90 °C.
+4. A wall of thickness t is held flat but may get longer and wider. The heat flux q goes in on one side and out into the oil on the other. How large is the highest thermal stress? Take q = 0.3 W/mm^2, t = 5 mm, k = 157.3 W/(m K), E = 74.9 GPa, nu = 0.33 and alpha = 22.8e-6 per K. What is left of it if the oil is taken away and the heat has to leave through the edges far away?
+5. Two equal bars with the temperatures T1 and T2 are joined at both ends and stay straight. How large is the stress? Find a case where leaving out the cooling of one bar makes it larger, and one where it makes it smaller. What follows for the question whether the simplification is safe?
+
+**Hint.** For 2: at the place of a smallest value on the surface, the slope outwards cannot be positive.
+
+**Where.** `break-testing/piston_study.py`: `dry`, `compare`. Tests: `tests/test_piston_study.py`.

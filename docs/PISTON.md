@@ -42,6 +42,72 @@ Finest mesh (2 mm). In brackets: the meshes of 4, 3 and 2 mm. Stress is the high
 
 `python break-testing/piston_study.py solid` repeats this in two minutes. Temperatures come from linear tets (H1), stresses from quadratic tets with a temperature that changes inside every tet.
 
+## Without the oil on the inside (30 December)
+
+Convection has no density in the gradient, so every surface that a fluid touches stays solid. If the opening for the rod and the underside (`inside`) get no convection, the design may change them.
+The solid piston with the gallery was calculated again that way, on the same meshes. **Nothing was designed. Calculated, not tested.**
+
+**What does not hold**
+
+- **For the stress the simplification is not on the safe side everywhere.** The highest reading goes up on all three meshes, but about 36% of the places read lower without the oil, by up to 7 MPa, and places among the highest by up to 5 MPa (above the gallery, 33 to 28 MPa).
+- **For a designed piston the stress is not known at all.** Oil on a thin wall makes a difference in temperature across it, and without the oil that stress is missing. In the 505.5 g piston the heat alone gives 75 MPa on the inside with the oil,
+  in the solid one 25 MPa. Its stress without the oil was not calculated: it needs much memory, and the queue is running.
+- **The stresses have not settled,** as before: the pressure alone gives 72, 63, 69 MPa.
+
+| Finest mesh (2 mm), in brackets 4, 3 and 2 mm | With oil inside | Without |
+|---|---|---|
+| Highest temperature, in the middle of the crown | 240 °C (240, 240, 240) | 257 °C (256, 257, 257) |
+| Wall where the rings would sit, up to | 214 °C | 227 °C |
+| Pin bores, up to | 182 °C | 202 °C |
+| Opening and underside, up to | 199 °C | 225 °C |
+| Heat through the gallery | 620 W | 739 W |
+| Stress, pressure only | 69 MPa | the same, forces do not depend on the heat |
+| Stress, heat only | 25 MPa (23, 24, 25) | 41 MPa (36, 40, 41) |
+| Stress, both | 65 MPa (64, 57, 65) | 74 MPa (66, 66, 74) |
+| Pressure only, as a share of the yield stress at the temperature of that place | 50% (52, 45, 50) | 57% (59, 52, 57) |
+| Both, as a share of the yield stress at the temperature of that place | 43% (45, 40, 43) | 49% (49, 45, 49) |
+
+**Is it on the safe side?**
+
+- **Temperature: yes, everywhere.** Every place gets warmer, by 12 to 26 °C in the solid piston and by 18 to 53 °C in the 505.5 g one. That is no accident: for one and the same shape it can be proven, as long as the cooled surface is warmer than its oil (LEARNING.md, section 32).
+- **Stress: only the highest reading of the solid piston, not in general.** So the design may leave the oil out, but its finished part has to be calculated both ways, with the oil and without, and the worse one counts.
+
+### How much room a temperature limit leaves
+
+| Limit | Solid, 257 °C | The 505.5 g piston, 288 °C (239 °C with the oil) |
+|---|---|---|
+| 250 °C | **none, 7 °C over** | **none, 38 °C over** |
+| 300 °C | 43 °C | 12 °C |
+| 350 °C | 93 °C | 62 °C |
+
+The 505.5 g piston was designed for the pressure alone. A design that knows the heat can do better, so its column shows what lighter costs and is no lower bound. `margin` only counts for stress, so a temperature limit has no reserve unless it is chosen lower.
+
+**A temperature limit alone does not protect the crown.** Without the oil, the pressure alone brings the crown surface of the 505.5 g piston to **106% of the yield stress** at its temperature there (68% with the oil), although it is below 300 °C.
+No check sees that: the crown is a loaded surface, and stress is not judged within 3 mm of one. Where stress is judged it is 73% (51% with the oil). A stress limit that falls with the temperature matters more here than the exact temperature limit.
+
+`python break-testing/piston_study.py dry` repeats all of this in about two minutes (`results/piston_study/dry_inside.json`, on this computer only).
+
+### Which limit? Dexter decides
+
+**No source was found that gives a highest temperature for exactly AlSi12Cu3MgNi.** What there is:
+
+| Option | Why | Source | Room |
+|---|---|---|---|
+| **A: 250 °C** | The last temperature with a yield *and* a fatigue strength in the table for AlSi12CuMgNi, cast: 80 to 110 and 50 to 70 MPa. The hardness after 200 hours is down to 35 to 45, from 90 to 125 at 20 °C | [2], page 6 | none |
+| **B: 300 °C** | The last temperature with a yield stress in that table: 50 to 80 MPa. No fatigue strength is given for it. A piston maker says the strength of aluminium "drastically reduces beyond 300°C" | [2], page 6; [3] | small |
+| **C: 350 °C** | What real pistons see: 350 to 400 °C at the bowl rim of direct injection diesels. That is what happens, not what is allowed. The yield stress is 25 MPa at 350 °C ([1], table 2), and our crown carries a pressure of 15 MPa | [4]; [1] | large |
+
+- **My recommendation is B, 300 °C**: the highest value that still has a measured strength behind it. A cannot be met without the oil, and C allows a crown with almost no strength left. B goes with a stress limit for the hot crown: 50 MPa divided by 1.5 is 33 MPa, not 96.
+- **The ring grooves need a lower limit of their own**, because the oil turns to coke there: 210 °C on a test rig, about 220 °C (Butler 1964) and 260 °C (Kim 1998), the last two as quoted in [5]. Typical in cars are 200 to 280 °C [4].
+  Our ring wall reaches 227 °C without the oil, and 242 °C in the 505.5 g piston. `max_temperature` holds for the whole part, so the tool cannot say this yet.
+- **Not used,** because only a search extract could be read and not the document: 370 °C as a limit for the crown of pistons with much silicon (Journal of KONES 17(4), 2010), 420 °C from a research project with other alloys (FAU University Press),
+  and 320 °C at the bowl rim, 250 °C in the top groove, 200 °C at the pin (a master's thesis, Bergen 2018).
+
+[2] European Aluminium Association, *Applications, Power train, Pistons*, version 2011 ([PDF](https://european-aluminium.eu/wp-content/uploads/2022/11/aam-applications-power-train-1-pistons.pdf)), its table after F. Rösch.
+[3] MAHLE, [*The Material of Tomorrow's Reality*](https://workshop-heroes.mahle.com/en/article/consequences-for-the-pistons). The same page: above about 350 °C the cooling oil can crack.
+[4] H. Jääskeläinen, [*Piston Cooling*](https://dieselnet.com/tech/combustion_piston-cool.php), DieselNet 2017, with values from MAHLE.
+[5] [*Determination of the Temperature Limit of the Piston Ring Groove for Marine Engine Pistons*](https://www.mdpi.com/2075-4442/14/12/451), Lubricants 14(12), 451.
+
 ## Loads, heat and material
 
 [1] P. Baldissera, C. Delprete, *Finite Element Thermo-Structural Methodology for Investigating Diesel Engine Pistons with Thermal Barrier Coating*, SAE Int. J. Engines 12(1), 2019, doi 10.4271/03-12-01-0006
@@ -100,8 +166,8 @@ What is missing before it can be used:
 |---|---|---|
 | Inertia, and the side force from the connecting rod | no number here has them | Dexter, by hand |
 | The load cases that belong to them | one moment of the cycle cannot show which one decides | follows from those two |
-| A limit for the temperature | completely solid, the crown already reaches 240 °C, so a limit near that leaves no room | Dexter's decision, with a source |
-| Heat on the surfaces that the design makes | see below | a new term in the gradient, by hand first |
+| A limit for the temperature | completely solid, the crown reaches 240 °C, and 257 °C without the oil on the inside | Dexter's decision. The options are under "Which limit?" |
+| Heat on the surfaces that the design makes | see below. Leaving out the oil on `inside` is a way around it: safe for the temperature, not proven for the stress | a new term in the gradient, by hand first |
 | A stress limit that falls with the temperature | 96 MPa belongs to 200 °C. At 240 °C the yield stress is about 100 MPa, and divided by 1.5 that is 67 MPa | also a new term in the gradient |
 | A verifier that knows heat | until then the piston could only be called "checked, not verified" | needs Dexter's yes, `caldera/verify.py` is frozen |
 

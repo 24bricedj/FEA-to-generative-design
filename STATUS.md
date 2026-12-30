@@ -56,6 +56,9 @@ The model is linear and static, with perfectly rigid supports or free ball joint
   Such a part is **checked, not verified**: the verifier does not know heat, and `verify` still refuses it. A small bracket designed for its 8 kN alone (37.1 g) reaches at most 198.8 MPa and 51.4 °C
   when its bearing also gives off 40 W. Designed for both it weighs 39.9 g and reaches 136.2 MPa and 48.2 °C (limits 140 MPa and 50 °C). A review found 13 points in this part of the
   work, all repaired. On GitHub all fast tests pass on Windows, and on Linux one fails, the one that PR 8 repairs. [HEAT_REPORT.md](HEAT_REPORT.md) has the evidence.
+- **The piston without the oil on its inside, on the branch `piston-2` only** (30 December, nothing designed): every place gets warmer, the crown 257 instead of 240 °C. So it is on the safe side for the temperature.
+  For the stress it is not proven: the highest reading goes up from 65 to 74 MPa, but 36% of the places read lower. A limit of 250 °C cannot be met that way, 300 °C leaves 43 °C in the solid piston and 12 °C in the 505.5 g one.
+  Dexter chooses the limit: three options with sources in [docs/PISTON.md](docs/PISTON.md), 300 °C is recommended.
 - **Thermal stress on quadratic tets, on the branch `heat-2` only** (`caldera/heat_quadratic.py`): the temperature varies inside each tet. A free block with a linear
   temperature shows no stress (linear tets: 90 MPa). Thick cylinder and hollow sphere converge with order 1.8 to 1.9 (linear tets: 0.8 to 1.0). Calculated, not tested.
   `caldera check` still uses the linear tets.

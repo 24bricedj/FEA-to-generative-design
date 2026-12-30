@@ -95,7 +95,7 @@ def off(pairs):
 def test_gate_h3_the_problem_solved_by_hand():
     """One element with one displacement and one temperature: p = 3, rho = 0.5, k0 = 4, K0 = 8, A0 = 3, F = Q = 1 and the stress s = K0 u - A0 T.
 
-    S = 1 is read as a spring beside the element, whose stiffness has no density: K = rho^3 K0 + S = 2. With that all seven numbers of the
+    S = 1 is a spring beside the element, whose stiffness has no density: K = rho^3 K0 + S = 2. With that all seven numbers of the
     derivation come out. Without a spring u would be 1.75 and not 0.875.
 
     The two terms that heat adds are equal here, 18 each. So "-3 without the heat term" is what is left without either of them, and

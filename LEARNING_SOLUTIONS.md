@@ -728,3 +728,18 @@ On graded meshes every step at such a corner is 0.80 times the one before, down 
 **4.** Count K in steps of `2^-26` of the largest row sum R, and x in steps of `2^-26` of its largest number X. Then the numbers |K_ij| of one row add up to at most 2^26 steps (rounding adds at most half a step for each of them), and every |x_j| is at most 2^26 steps. So every sum on the way, in any order, is a whole number below about 2^52. If the digits were counted from the largest K_ij alone, a row with many large numbers could pass 2^53.
 
 **5.** What is rounded is the tail of K times x, about `2^-26` of K x, and K times the small rest of x. The errors are smaller by about 2^26, or 7e7. Then the limit is no longer the digits but how often the solver goes: after two goes 6e-12 is left on the mesh that was stuck at 2.3e-10.
+
+## 32. Leaving out a cooled surface
+
+**1.** Inside `div(k grad w) = 0`. With n pointing outwards, convection says `-k dT/dn = h (T - T_f)`. On the other surfaces both temperatures obey it, so `-k dw/dn = h w`. Where nothing touches the part `dw/dn = 0`. On S `dT'/dn = 0`, so `k dw/dn = -k dT/dn = h (T - T_f)`.
+
+**2.** A solution of 1 has its smallest value on the surface, and there `dw/dn <= 0`. More exactly, `dw/dn < 0`, or w is constant. If that place lies on a surface with convection, `w = -(k/h) dw/dn >= 0`. It cannot lie on an insulated surface, where the slope is zero, and not on S, where the slope is `h (T - T_f)/k >= 0`.
+If w is constant, `h w = 0` on the other surfaces, so w = 0. So w >= 0 everywhere. The proof is for the exact temperatures. Linear tets with bad angles can miss it a little, so the study also counts the nodes that got cooler. There are none.
+
+**3.** If S has a place that is colder than its own oil. Then the oil heats the part there, and without it that place may get cooler. The pin bores with their 90 °C could do that to a part of S near them. In the solid piston the coldest place of S has 120 °C and in the 505.5 g one 110.6 °C, both above the 110 °C of the oil.
+For another shape it has to be looked at again.
+
+**4.** The difference across the wall is `q t/k = 0.3 x 5/0.1573 = 9.5 °C`. The wall is held flat, so half of the difference is held back on each side, in both directions: `E alpha dT/(2 (1 - nu)) = 74,900 x 22.8e-6 x 9.54/(2 x 0.67) = 12.2 MPa`, tension on the cooler side. Without the oil no heat crosses the wall any more. The difference is gone, and so is this stress.
+
+**5.** Both bars get the same length. The forces add up to zero, so the stresses are `-E alpha (T1 - T2)/2` and `+E alpha (T1 - T2)/2`. If the cooling is taken from the hotter bar, T1 - T2 grows and with it the stress. If it is taken from the cooler one, the difference shrinks and the stress too.
+So every place gets warmer, but the stress comes from differences, and they may go either way. For the temperature the simplification is safe, for the stress it has to be calculated both ways.
