@@ -1,6 +1,6 @@
 # Report: brackets for side loads
 
-30 December 2026. Everything here is a linear calculation. Nothing has been printed or loaded, and no physics was added. All numbers are from the third frozen verifier (branch `verifier-3`, fingerprint `c64a0c045416`).
+30 December 2026. Everything here is a linear calculation. Nothing has been printed or loaded, and no physics was added. All numbers are from the third frozen verifier (`caldera/verify.py`, fingerprint `c64a0c045416`).
 
 ## What failed
 
@@ -50,10 +50,10 @@ The second verifier failed `ge_tilt5`, because it saw the stress rise at one pla
 
 So `ge_tilt5` passes, as planned and tilted by 5°. All these places are far below 706 MPa. The highest value *anywhere* in the ball climbs a little longer than at the fixed points, because a finer mesh has more points to find it with: that misled the second verifier. The five looks used a small ball (2.5 elements, the verifier takes 4.5), because five meshes in the large one do not fit into the memory.
 
-## What you need to decide
+## What was decided on 30 December
 
-- **`ge_side5`:** leave it as a miss (my advice), or give it another round. `ge_tilt5` weighs 1.1 g more and does its job better.
-- **`ge_tilt5` before printing:** it has three flat pits that have to be filled first, and then a new check.
+- **`ge_side5` stays a miss.** There is no further round. `ge_tilt5` weighs 1.1 g more and does its job better.
+- **`ge_tilt5` is the bracket for real loads.** Before printing, its three flat pits have to be filled first, and then it needs a new check.
 
 ## Three things to learn from it
 

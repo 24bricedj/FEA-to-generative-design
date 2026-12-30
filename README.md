@@ -1,9 +1,122 @@
-# FEA -> Generative Design
- 
-A from-scratch computational mechanics stack: finite element analysis -> topology optimization -> ML-accelerated generative design. Each phase is derived by hand, implemented in Python, and validated against analytical solutions before any complexity is added.
- 
+# CALDERA: from FEA to generative design
+
+You give CALDERA a text file: the space a part may use, where it is held, the loads and the material. It gives back a light part as a closed solid, and a report on its highest stress. The finite elements, the optimizer and the checks are written in Python, on math derived by hand first.
+
+![Engine mount: the part inside its design space, and its highest stress in any load case](images/caldera_engine_mount.png)
+
+*Engine mount: a block of 744 g becomes a part of 97.7 g. Right: its stress.*
+
+## Main results
+
+**Calculated, not tested.** Nothing has been printed or loaded yet.
+
+| Part | Mass | Highest stress, at most (limit) | Verdict |
+|:---|:---:|:---:|:---|
+| Engine mount | 97.7 g | 271.9 MPa (300) | passes |
+| [GE bracket](#two-sound-parts), contest version | 284.5 g, 17% less than GE's winner | 650.6 MPa (706) | passes if the bolts hold the hole walls and the rings around them. Walls only: misses by 5% near the bolts |
+| [GE bracket for real loads](#brackets-for-pulls-that-are-not-quite-straight), `ge_tilt5` | 297.9 g, 13% less than the winner | 679.2 MPa (706) | passes, also with its loads tilted by up to 6° |
+| GE bracket for a side force, `ge_side5` | 296.9 g | **711.3 MPa** (706) | **misses by 0.7%**, and stays a miss |
+| Suspension upright | 428.4 g | no bound at one sharp corner (120) | **does not pass** |
+| [Small bracket](HEAT_REPORT.md) for force and heat | 40.4 g | 127.3 MPa (140), 46.7 °C (50) | meets its limits. Checked on two meshes, not verified |
+
+## What it cannot do yet
+
+- No fatigue, contact, bolt preload, buckling or plastic flow. Everything is linear and static.
+- The verifier does not know heat. Heated parts are checked on two meshes, not verified.
+- [It misses some sharp inside corners](#what-the-verifier-does-not-see). So round every inside corner in the drawing.
+
+## Try it
+
+```bash
+pip install -e .                              # Python 3.11 or newer
+caldera check examples/engine_mount.yaml      # is the file complete, is the job possible? Seconds
+caldera run   examples/engine_mount.yaml      # results/engine_mount/report.html and part.stl. 38 minutes on a laptop
+```
+
+**More:** [how the package works](#the-caldera-package-from-a-problem-file-to-a-checked-part) · [write your own problem file](examples/README.md) · [why this project exists](#motivation) · [the ten phases behind it](#roadmap) · [what is open](STATUS.md)
+
 ---
- 
+
+## The `caldera` package: from a problem file to a checked part
+
+The phases below are research scripts, each written for one part. The `caldera/` package turns them into one tool. A text file describes the job: the space the part may use, where it is held, the loads, the material and the goal. One command returns the finished part as a closed solid, and a report whose peak stress was checked on finer and finer meshes.
+
+```bash
+pip install -e .                                 # Python 3.11 or newer
+caldera check   examples/engine_mount.yaml       # complete? possible at all? (seconds)
+caldera preview examples/engine_mount.yaml       # a coarse design in a minute or two, not verified
+caldera run     examples/engine_mount.yaml       # the real thing: results/engine_mount/report.html, part.stl
+caldera verify  part.stl problem.yaml            # judge a part that was made elsewhere
+caldera run     problem.yaml --design rho.npy    # make a verified part from a density that exists already
+```
+
+The picture at the top of this page shows the first example.
+
+*The first example, made with the third command. A CAD block of 744 g becomes a mount of **97.7 g** (7075-T6, three load cases of 18 to 30 kN, limit 300 MPa, designed with a margin of 5%). Verified peak stress: at most **271.9 MPa**. Thinnest wall 1.65 mm (1.5 asked), no gap below 9 mm (3 asked), closed, in one piece, with the 5 holes of the CAD file and no others. Three rounds, 38 minutes on a laptop that did other jobs at the same time. Grey: closer than 4 mm to a bolt or the pin, where stress is not read.*
+
+<img src="images/caldera_upright.png" width="650" alt="Suspension upright: the part inside its design space, and its highest stress in any load case">
+
+*The second example, `examples/upright.yaml`: a suspension upright with placeholder loads (printed AlSi10Mg; cornering, braking and a kerb). It hangs on three ball joints that can turn, as in a car. A block of 2.5 kg becomes a part of **428 g**. The hub moves 0.08 of 0.15 mm, and the thinnest wall is 3.24 mm (3 asked). Four rounds, 116 minutes, also next to other jobs.*
+
+> **This upright does not pass any more.** This page used to say "at most 114 of 120 MPa". On 25 December 2026 the verifier was improved, and it judged every finished part again. The third version, from 27 December, says the same: at one sharp inside corner of the upright, near (9, −21, −45), the stress in cornering keeps rising with every finer mesh: 52, 64, 79, 99 MPa. A stress that does not settle has no upper bound. So it is not shown that the part stays below 120 MPa, although the highest stress computed anywhere in it is 111 MPa. The part is not repaired: its loads are placeholders, and my own upright design will replace it.
+
+The peak stresses here and in [Two sound parts](#two-sound-parts) are from 28 to 30 December 2026, all from the third and newest frozen version of the verifier (`caldera/verify.py`, fingerprint `c64a0c045416`). They are calculated: nothing has been printed or tested yet. The parts are the same as before, only the judge has changed. (The mounts of 7075-T6 weigh 0.5% less on paper, because its density was corrected to 2.796 g/cm³.)
+
+**What `run` does**
+
+1. **Check** the input. Wrong units, empty regions, a part that can still move, a joint that carries nothing, impossible limits, sharp inside corners and walls that are too thin in the CAD file are reported within seconds, in plain words.
+2. **Optimize** the density (SIMP, PDE filter, projection). Every step is checked against the real stress before it is accepted (GCMMA), and one direct factorization serves all load cases.
+3. **Make the part.** The density becomes one closed solid. Its interfaces come from the CAD file, walls and gaps are brought up to their minimum, and both are measured again on the finished triangles.
+4. **Verify** the finished part, not the density: quadratic elements for the whole part, then nested meshes around every place that could hold the peak.
+5. **Learn.** If the part misses a limit, the optimizer is told how much its own numbers were off, and goes on from its last design. When only the stress is a little too high, or after three designs, the best one keeps its layout and gets more material just where it is too hot: a larger radius in a hollow, a thicker wall elsewhere. If the stress has no bound at a sharp inside corner of the CAD file, no design can win. Then the run stops and names the edge to round.
+
+**What goes into the file.** Lengths in mm, forces in N and stresses in MPa, or any number with its own unit:
+
+```yaml
+geometry: {file: engine_mount.step, mesh_size: 2.5}     # a CAD file or a mesh
+material: 7075-T6
+regions:                                                # surfaces, found by their shape
+  bolts: {cylinder: {axis: y, radius: 4.5}}
+  pin: {cylinder: {axis: z, radius: 6}}
+supports: [{region: bolts, fix: xyz}]
+load_cases:
+  lift: [{region: pin, force: [0, 30 kN, 0], spread: bearing}]
+objective: mass                                         # or compliance
+constraints: {max_stress: 300, margin: 5%}              # also mass, compliance, displacement, overhangs, in any combination
+manufacturing: {min_wall: 1.5, min_gap: 3}
+```
+
+[examples/README.md](examples/README.md) explains every entry. To use your own part, put its STEP file there.
+
+**How far the numbers can be trusted.** The peak stress is an estimate with a safety factor (grid convergence index), not a proof, and it holds for the model: linear, static, supports that are perfectly rigid or turn without friction, the same material everywhere. The bound covers the mesh inside the part, not how exactly the triangles follow its surface. That can add another 1 to 3%, so give a part that will be made a margin (`margin: 5%` in the problem file). Given Phase 10's inputs, the package returns Phase 10's numbers for the GE bracket (p-norm to 3e-8, gradient to 4e-7), and it matches OptiStruct's displacement field of the winning bracket to better than 0.001% in all four load cases. The same file gives the same part again on the same computer. With another number of cores the optimizer can end at a different part, which is then checked in the same way.
+
+**What it does not do yet:** fatigue, buckling, contact, large deformations, a verified part with heat (`run` designs for loads and heat together and checks the part on two meshes, but the verifier does not know heat), and support structures for printing (undersides that need them can be limited, but tips that start in mid-air are only counted). Earlier versions of three parts made with it were checked for buckling once, with a separate script: it starts at 18 times their loads or more.
+
+The math that is new in the package is in [LEARNING.md](LEARNING.md), with exercises. The state of the work and everything that is not proven yet is in [STATUS.md](STATUS.md), and how it got there in [docs/HISTORY.md](docs/HISTORY.md).
+
+### What the verifier does not see
+
+At a sharp inside corner the calculated stress has no end: every finer mesh reads more. A real part has some radius there, and its stress depends on that radius, which a sharp drawing does not give. The verifier looks for such corners and gives no upper bound there. It does not find all of them. Where it misses one, it says "passes" without a reason.
+
+These are the known kinds, for the third and newest version. The second one misses them too, and five more. The numbers on this page come from the third one, so what it misses, they miss.
+
+| It misses | What it says, and the stress with a real radius in the corner (all calculated, not tested) |
+|:---|:---|
+| A round shaft that gets thicker through a cone, without a fillet | "at most 201 MPa". With a radius of 0.2 mm it is 251 MPa, with 0.01 mm 521 MPa |
+| A sharp corner in a wall about one element thick | "at most 403 MPa". With 0.2 mm 370 MPa, with 0.01 mm 820 MPa |
+| The point of a flat pit whose sides rise by less than 18° | "at most 188 MPa". With 0.2 mm 197 MPa, with 0.01 mm 388 MPa |
+| An inside edge that folds by less than 15° | The stress there grows slowly: at 10° by 1.6 times from a mesh of 1 mm to one of 0.01 mm |
+| An inside edge that folds by less than 45° in an STL file from elsewhere | Meshing the file again can round it. Then the checked shape has a radius that the real one does not have |
+| A sharp corner with less than 60% of the highest stress, or of the limit | It is left out on purpose |
+
+**So the rule is: round every inside corner in the drawing.** Also the flat ones, and also where the load seems small. Take a radius of at least 1.5 times the `mesh_size` of the problem file. `caldera check` does not replace that look at the drawing: it warns only of inside edges that fold by 35° or more.
+
+---
+
+## About the project
+
+A from-scratch computational mechanics stack: finite element analysis -> topology optimization -> ML-accelerated generative design. Each phase is derived by hand, implemented in Python, and validated against analytical solutions before any complexity is added.
+
 ## Motivation
  
 My motivation for this project comes from a deep love for motorsports and the engineering behind arguably the most complex machines in the world: F1 cars and hypercars. I've been an F1 fan since 2016, after attending my first race at age 10, and ever since I've been infatuated with cars and motorsports. The more I learned about the complexity of high-performance vehicle engineering, the more certain I became that I wanted to build a career in those fields.
@@ -50,82 +163,6 @@ The broader thesis is unchanged — build every layer from first principles to u
  
 ---
  
-## The `caldera` package: from a problem file to a checked part
-
-The phases below are research scripts, each written for one part. The `caldera/` package turns them into one tool. A text file describes the job: the space the part may use, where it is held, the loads, the material and the goal. One command returns the finished part as a closed solid, and a report whose peak stress was checked on finer and finer meshes.
-
-```bash
-pip install -e .                                 # Python 3.11 or newer
-caldera check   examples/engine_mount.yaml       # complete? possible at all? (seconds)
-caldera preview examples/engine_mount.yaml       # a coarse design in a minute or two, not verified
-caldera run     examples/engine_mount.yaml       # the real thing: results/engine_mount/report.html, part.stl
-caldera verify  part.stl problem.yaml            # judge a part that was made elsewhere
-caldera run     problem.yaml --design rho.npy    # make a verified part from a density that exists already
-```
-
-![Engine mount: the part inside its design space, and its highest stress in any load case](images/caldera_engine_mount.png)
-
-*The first example, made with the third command. A CAD block of 744 g becomes a mount of **97.7 g** (7075-T6, three load cases of 18 to 30 kN, limit 300 MPa, designed with a margin of 5%). Verified peak stress: at most **271.9 MPa**. Thinnest wall 1.65 mm (1.5 asked), no gap below 9 mm (3 asked), closed, in one piece, with the 5 holes of the CAD file and no others. Three rounds, 38 minutes on a laptop that did other jobs at the same time. Grey: closer than 4 mm to a bolt or the pin, where stress is not read.*
-
-<img src="images/caldera_upright.png" width="650" alt="Suspension upright: the part inside its design space, and its highest stress in any load case">
-
-*The second example, `examples/upright.yaml`: a suspension upright with placeholder loads (printed AlSi10Mg; cornering, braking and a kerb). It hangs on three ball joints that can turn, as in a car. A block of 2.5 kg becomes a part of **428 g**. The hub moves 0.08 of 0.15 mm, and the thinnest wall is 3.24 mm (3 asked). Four rounds, 116 minutes, also next to other jobs.*
-
-> **This upright does not pass any more.** This page used to say "at most 114 of 120 MPa". On 25 December 2026 the verifier was improved, and it judged every finished part again. The third version, from 27 December, says the same: at one sharp inside corner of the upright, near (9, −21, −45), the stress in cornering keeps rising with every finer mesh: 52, 64, 79, 99 MPa. A stress that does not settle has no upper bound. So it is not shown that the part stays below 120 MPa, although the highest stress computed anywhere in it is 111 MPa. The part is not repaired: its loads are placeholders, and my own upright design will replace it.
-
-The peak stresses here and in [Two sound parts](#two-sound-parts) are from 28 to 30 December 2026, all from the third and newest frozen version of the verifier (branch `verifier-3`, fingerprint `c64a0c045416`). They are calculated: nothing has been printed or tested yet. The parts are the same as before, only the judge has changed. (The mounts of 7075-T6 weigh 0.5% less on paper, because its density was corrected to 2.796 g/cm³.)
-
-**What `run` does**
-
-1. **Check** the input. Wrong units, empty regions, a part that can still move, a joint that carries nothing, impossible limits, sharp inside corners and walls that are too thin in the CAD file are reported within seconds, in plain words.
-2. **Optimize** the density (SIMP, PDE filter, projection). Every step is checked against the real stress before it is accepted (GCMMA), and one direct factorization serves all load cases.
-3. **Make the part.** The density becomes one closed solid. Its interfaces come from the CAD file, walls and gaps are brought up to their minimum, and both are measured again on the finished triangles.
-4. **Verify** the finished part, not the density: quadratic elements for the whole part, then nested meshes around every place that could hold the peak.
-5. **Learn.** If the part misses a limit, the optimizer is told how much its own numbers were off, and goes on from its last design. When only the stress is a little too high, or after three designs, the best one keeps its layout and gets more material just where it is too hot: a larger radius in a hollow, a thicker wall elsewhere. If the stress has no bound at a sharp inside corner of the CAD file, no design can win. Then the run stops and names the edge to round.
-
-**What goes into the file.** Lengths in mm, forces in N and stresses in MPa, or any number with its own unit:
-
-```yaml
-geometry: {file: engine_mount.step, mesh_size: 2.5}     # a CAD file or a mesh
-material: 7075-T6
-regions:                                                # surfaces, found by their shape
-  bolts: {cylinder: {axis: y, radius: 4.5}}
-  pin: {cylinder: {axis: z, radius: 6}}
-supports: [{region: bolts, fix: xyz}]
-load_cases:
-  lift: [{region: pin, force: [0, 30 kN, 0], spread: bearing}]
-objective: mass                                         # or compliance
-constraints: {max_stress: 300, margin: 5%}              # also mass, compliance, displacement, overhangs, in any combination
-manufacturing: {min_wall: 1.5, min_gap: 3}
-```
-
-[examples/README.md](examples/README.md) explains every entry. To use your own part, put its STEP file there.
-
-**How far the numbers can be trusted.** The peak stress is an estimate with a safety factor (grid convergence index), not a proof, and it holds for the model: linear, static, supports that are perfectly rigid or turn without friction, the same material everywhere. The bound covers the mesh inside the part, not how exactly the triangles follow its surface. That can add another 1 to 3%, so give a part that will be made a margin (`margin: 5%` in the problem file). Given Phase 10's inputs, the package returns Phase 10's numbers for the GE bracket (p-norm to 3e-8, gradient to 4e-7), and it matches OptiStruct's displacement field of the winning bracket to better than 0.001% in all four load cases. The same file gives the same part again on the same computer. With another number of cores the optimizer can end at a different part, which is then checked in the same way.
-
-**What it does not do yet:** fatigue, buckling, contact, large deformations, a verified part with heat (`run` designs for loads and heat together and checks the part on two meshes, but the verifier does not know heat), and support structures for printing (undersides that need them can be limited, but tips that start in mid-air are only counted). Earlier versions of three parts made with it were checked for buckling once, with a separate script: it starts at 18 times their loads or more.
-
-The math that is new in the package is in [LEARNING.md](LEARNING.md), with exercises. The state of the work and everything that is not proven yet is in [STATUS.md](STATUS.md), and how it got there in [docs/HISTORY.md](docs/HISTORY.md).
-
-### What the verifier does not see
-
-At a sharp inside corner the calculated stress has no end: every finer mesh reads more. A real part has some radius there, and its stress depends on that radius, which a sharp drawing does not give. The verifier looks for such corners and gives no upper bound there. It does not find all of them. Where it misses one, it says "passes" without a reason.
-
-These are the known kinds, for the third and newest version (branch `verifier-3`). The second one misses them too, and five more. The numbers on this page come from the third one, so what it misses, they miss.
-
-| It misses | What it says, and the stress with a real radius in the corner (all calculated, not tested) |
-|:---|:---|
-| A round shaft that gets thicker through a cone, without a fillet | "at most 201 MPa". With a radius of 0.2 mm it is 251 MPa, with 0.01 mm 521 MPa |
-| A sharp corner in a wall about one element thick | "at most 403 MPa". With 0.2 mm 370 MPa, with 0.01 mm 820 MPa |
-| The point of a flat pit whose sides rise by less than 18° | "at most 188 MPa". With 0.2 mm 197 MPa, with 0.01 mm 388 MPa |
-| An inside edge that folds by less than 15° | The stress there grows slowly: at 10° by 1.6 times from a mesh of 1 mm to one of 0.01 mm |
-| An inside edge that folds by less than 45° in an STL file from elsewhere | Meshing the file again can round it. Then the checked shape has a radius that the real one does not have |
-| A sharp corner with less than 60% of the highest stress, or of the limit | It is left out on purpose |
-
-**So the rule is: round every inside corner in the drawing.** Also the flat ones, and also where the load seems small. Take a radius of at least 1.5 times the `mesh_size` of the problem file. `caldera check` does not replace that look at the drawing: it warns only of inside edges that fold by 35° or more.
-
----
-
 ## Phase 1: 1D Bar FEA
  
 A complete linear finite element solver for the 1D bar, built entirely from first principles.
@@ -1137,8 +1174,8 @@ Which column is right depends on the washers. One that is stiff, 16 mm wide and 
 
 None of GE's four load cases pushes along the pin, so the optimizer leaves nothing there to carry such a force. If each load tilts by 5°, that is a side force of only 9% of it, and the 284.5 g bracket misses its limit by 20%. GE's winner has the same weakness. So I designed two more brackets from the problem file alone. They keep GE's four loads and the stiffness limits, get every pull twice more, and are held at the walls of the bolt holes only, like the winner:
 
-- `examples/ge_bracket_side5.yaml`: with a side force of 5% of the pull, towards one end of the pin and towards the other. **It misses its limit by 0.7%, without any tilt**: at most 711.3 of 706 MPa. Until 27 December this page said that it meets every limit (at most 699.5 MPa). The verifier that said so was wrong. It has 296.9 g.
-- `examples/ge_bracket_tilt5.yaml`: with the pull tilted by 5°, towards one end and towards the other. **It meets every limit**: at most 679.2 of 706 MPa, near the bolts at most 550.3 of 600 MPa. It has 297.9 g, 13% less than the winner.
+- `examples/ge_bracket_side5.yaml`: with a side force of 5% of the pull, towards one end of the pin and towards the other. **It misses its limit by 0.7%, without any tilt**: at most 711.3 of 706 MPa. Until 27 December this page said that it meets every limit (at most 699.5 MPa). The verifier that said so was wrong. It has 296.9 g. It stays a miss, decided on 30 December 2026: the next one weighs 1.1 g more and does its job better.
+- `examples/ge_bracket_tilt5.yaml`: with the pull tilted by 5°, towards one end and towards the other. **It meets every limit**: at most 679.2 of 706 MPa, near the bolts at most 550.3 of 600 MPa. It has 297.9 g, 13% less than the winner. **This is the bracket for real loads** (decided on 30 December 2026). Before it is printed, its three flat pits have to be filled and the part checked again.
 
 | Bracket | Bolts hold | Mass | Allowed tilt | As planned: part, bolts | Tilted by 5° | Tilted by 10° |
 |---|---|---|---|---|---|---|

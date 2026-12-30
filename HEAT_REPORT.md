@@ -2,6 +2,8 @@
 
 The optimizer can design a part for force and heat together. Every number is calculated, none is tested. Pull requests, both open: #12 (gradient, H3) and #13 (parts, H4).
 
+> **30 December: the numbers of the parts below are out of date.** They are from 29 December. All three parts were designed again with the final code, and the numbers moved, but no verdict did. Old and new follow here once the cause is known. See "Continue here" in [STATUS.md](STATUS.md).
+
 ## What does not work, or is not proven
 
 1. **No part with heat is verified.** The verifier does not know heat and stays frozen. A heated part is solved on two meshes and called "checked, not verified". What is compared with a limit is the finer reading plus all of its
