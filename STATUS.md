@@ -1,6 +1,6 @@
 # Status of CALDERA
 
-Branch `side-loads`, 28 December 2026. Every number here is calculated, not tested: nothing has been printed or loaded yet.
+Branch `side-loads`, 30 December 2026. Every number here is calculated, not tested: nothing has been printed or loaded yet.
 The last two reports, one page each: [NIGHT_REPORT_2.md](NIGHT_REPORT_2.md) and [DAY_REPORT.md](DAY_REPORT.md).
 
 How each part got there, the comparison with the phase scripts and the findings 1 to 56 (code and documents name them by number) are in
@@ -64,17 +64,21 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 
 ## Left, in this order
 
-1. **The queue**, running since 27 December, 23:44, in its own window ("CALDERA queue, verifier-3"): all final numbers, the piston and the tilt study with the third verifier. On 28 December at 10:00 the final numbers and the piston were done except `ge_side5`, and `ge_tilt5` was found to pass with its
-   loads tilted by 6°, not by 6.3°. `results/verifier-3/overnight/summary.txt` says how far it is. If the window was closed, `break-testing/overnight.py` in `results/worktrees/verifier-3` goes on where it stopped. While it runs, no Python file and no example in that folder or in
+1. **The queue**, running since 27 December, 23:44, in its own window ("CALDERA queue, verifier-3"): all final numbers, the piston and the tilt study with the third verifier. On 30 December at 00:40 only the tilt of `ge_side5` was left, so steps 2 and 3 have not begun. `ge_tilt5` passes with its loads tilted by 6°, not by 6.3°. `results/verifier-3/overnight/summary.txt` says how far it is. If the window was closed, `break-testing/overnight.py` in `results/worktrees/verifier-3` goes on where it stopped. While it runs, no Python file and no example in that folder or in
    `results/worktrees/piston-1` may change, and nothing else that needs much memory should run (finding 50).
 2. **Old and new side by side:** `break-testing/old_and_new.py` in the same folder writes `results/verifier-3/old_and_new.md`. It marks every verdict that got friendlier. Each of those needs a look with `second_look.py` first.
 3. **The writing,** from the new numbers: README, the table above, `break-testing/ROBUSTNESS.md`, `SIDE_LOADS_REPORT.md`, and the chart `results/verifier-3/ge_tilt.png`. Drafts with old numbers are in `results/_work/side_loads/`.
 4. **The pull requests**, each on top of the one before: PR 4 (`verifier-2`) and PR 3 (`heat-1`) into `side-loads`, PR 7 (`verifier-3`) into `verifier-2`, PR 6 (`heat-2`: quadratic tets, material data) into `heat-1`, PR 5 (`piston-0`) into `heat-2`, and at the end
    `side-loads` into `main`. The three heat branches still have the first verifier until PR 4 and PR 7 are merged into them. `piston-1` only joins `piston-0` and `verifier-3` for the piston in the queue.
+   PR 12 (`heat-3`, the coupled gradient) goes into `piston-1`, PR 13 (`heat-4`, parts designed for heat) into `heat-3`, and the one of `piston-2` (the piston without the oil on its inside) into `heat-4`.
    **New, into `verifier-3`, and only after steps 1 and 2:** PR 8 (`linux-test`) and PR 9 (`pits-and-walls`). PR 10 (`plate-cure`) stays a draft, because the plate is parked.
 5. **Your own upright**, planned for 5 to 10 January: put its STEP file, loads, material and hub limit into `examples/upright.yaml`. `check` names what does
    not fit within seconds.
 6. **Print one part, load it, measure it.** One measured number is worth more than another mesh study. The upright is the right part for it. First come the two steps under "Before printing".
+7. **The piston with heat.** Details and sources: `docs/PISTON.md` on `piston-2`. Nothing is designed until the first two are there:
+   - **Yours:** the inertia and the side force of the rod, by hand. **Yours too:** the highest temperature, 250, 300 or 350 °C. I recommend 300 °C. Without the oil on the inside the solid piston has 257 °C and the 505.5 g one 288 °C.
+   - The stress of the 505.5 g piston without that oil, after the queue. Leaving it out is on the safe side for the temperature, but for the stress it is not proven, so a finished part has to be calculated both ways.
+   - A stress limit that falls with the temperature (a new term in the gradient, yours by hand first). Without the oil the pressure alone brings the crown surface of the 505.5 g piston to 106% of its yield stress, in the zone that no check judges.
 
 **Parked until after the heat gradient:** the small plate and its cure (PR 10, finding 56), because the optimizer changes then anyway. The next idea is not tried yet: smaller repairs, with thicker walls before a larger radius, and a radius that grows with the miss.
 
@@ -101,6 +105,7 @@ No part has been through these two steps yet. A part that gets printed goes thro
   heat: you work out the inertia and the side force of the rod by hand.
 - **28 December.** The third verifier stays frozen as it is, with its extra rules, and gets no more repairs. The Linux test may demand the verdict and not the readings alone. The cure for the
   small plate was tried and failed. So the plate is parked until after the heat gradient, and PR 10 stays a draft. The five flat pits stay, and get filled before a part is printed.
+- **30 December.** S = 1 in your hand problem of the coupled gradient is a spring beside the element, as `heat-3` has it.
 - **Always.** You merge, nobody else, and nothing is pushed to `main`.
 
 ## Where things are
