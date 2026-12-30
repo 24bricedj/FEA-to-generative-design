@@ -41,7 +41,7 @@ jobs:
           PYTHONUTF8: "1"
         run: python -m pytest -n 2 -q --durations=15 --junitxml=results.xml --ignore=tests/test_end_to_end.py --ignore=tests/test_pipeline.py
       # One at a time: with the third verifier a single test in here took 10.4 GB, and GitHub's computers have 16. With two at once the Linux computer was shut
-      # down in the middle of the run, three times out of three, with no word about memory: "The runner has received a shutdown signal"
+      # down in the middle of the run on four branches (piston-1, plate-cure, heat-3, heat-4), with no word about memory: "The runner has received a shutdown signal"
       - name: Whole runs of the tool, one at a time
         if: success() || failure()
         env:
