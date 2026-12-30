@@ -18,6 +18,9 @@ show what p is. That it is 1 or more is an ASSUMPTION, and the reason why this i
 every hot place and measures p.) At a sharp inside corner p is below 0, because the exact stress is infinite. Such places have no bound, as in the verifier.
 Where a surface with a given temperature ends on a flat face or in a hollow, p is known and below 1. There the last step counts more than once, see slowest. LEARNING.md, section 30.
 
+Stress is not read within stress.exclude of a support or of a load with a force or a moment, as in the verifier: the edge of a rigid or evenly pulled surface is not real. Unlike in the
+verifier it is read on a surface that carries nothing but pressure (`where_read`). A pressure is smooth, and where it ends the stress makes a step but does not rise. LEARNING.md, section 33.
+
 Units: mm, N, MPa, degrees C and mW.
 """
 from dataclasses import dataclass, field, replace
@@ -39,7 +42,7 @@ from .regions import Region
 from .solver import free_memory_gb, settle
 from .verify import APART, GB_PER_MILLION, Check, Verification, _limits, children, onto, sharp, triangle_normals, twins, unsettled
 
-RULES = "heat 3"             # goes up when a verdict changes its meaning, like verify.RULES
+RULES = "heat 4"             # goes up when a verdict changes its meaning, like verify.RULES
 MORE = 8                     # so many times the elements of the finished part has mesh 2
 STEP = 0.005                 # a smaller step is none, as in verify.settles
 PLACES = 6                   # hot places that are listed for every load case and zone. The verdict looks at every node
@@ -56,6 +59,8 @@ class HeatCheck(Verification):
     where: list = field(default_factory=list)             # that place
     flow: dict = field(default_factory=dict)              # surface of the heat block -> mW that come in there
     often: float = 1.0                                    # how many times the last step from mesh to mesh is added to the finest reading, see slowest
+
+    most: np.ndarray = None                               # MPa at the nodes of the part, (nodes, cases): the stress with the last step in it. nan where it is not read
 
     @property
     def highest(self):
@@ -212,6 +217,16 @@ def slowest(problem, X, T, F, regions, size):
     return max(1.0, 1/(2**(90/fills[i]) - 1)), float(fills[i]), names[one[i] if far[one[i]] <= far[two[i]] else two[i]], jumps, corners
 
 
+def where_read(problem, regions, points, exclude, size):
+    """Mask of the points where the stress of one load case is read, as model.may_read has it, but also on and beside surfaces that carry nothing but pressure."""
+    (name, loads), = problem.load_cases.items()
+    return may_read(replace(problem, load_cases={name: [l for l in loads if not only_pressure(l)]}), regions, points, exclude, size)
+
+
+def only_pressure(load):
+    return bool(load.pressure) and not np.any(load.force) and not np.any(load.moment)
+
+
 def check_heat(problem, X, T, regions, exclude, log=print):
     """Temperature, stress and stiffness of a finished part with its heat, against the limits: a HeatCheck. The parameters are those of verify.verify."""
     p, c, cases, joints = problem, problem.constraints, list(problem.load_cases), problem.stress.joints
@@ -232,7 +247,7 @@ def check_heat(problem, X, T, regions, exclude, log=print):
             + ", ".join(f"{n} {s.stress[read[:len(s.stress), i], i].max():.4g}" for i, n in enumerate(cases)) + " MPa")
 
     P, T2, ends, on = finer(X, T, regions)
-    read = np.stack([may_read(replace(p, load_cases={n: p.load_cases[n]}), on, P, exclude, size) for n in cases], axis=1)       # next to a load only the other cases are read
+    read = np.stack([where_read(replace(p, load_cases={n: p.load_cases[n]}), on, P, exclude, size) for n in cases], axis=1)     # next to a force only the other cases are read
     if not read[:len(X)].any(axis=0).all():
         raise ProblemError(f"stress.exclude = {exclude:g} mm covers the whole finished part, so its stress is read nowhere")
     a = solve(p, X, T, regions)
@@ -282,7 +297,7 @@ def check_heat(problem, X, T, regions, exclude, log=print):
                      f"degrees there). The heat flux is infinite at such an edge, and a finer mesh takes away less than half of the error. So every change from mesh to mesh counts {often:.1f} times")
     notes += [f"the end of {name} has a corner at {np.round(point, 1).tolist()}. The temperature settles even more slowly there, so within {3*size:.2g} mm every change of the stress counts {more:.1f} times. "
               "A rounded corner needs less" for point, name, more in corners[:3]] + [f"{len(corners) - 3} more such corners"]*(len(corners) > 3)
-    notes += [f"the limit of {rule.max_stress:g} MPa near {rule.region} is not checked: all of the part there is closer than stress.exclude = {exclude:g} mm to a support or load, where no stress is read"
+    notes += [f"the limit of {rule.max_stress:g} MPa near {rule.region} is not checked: all of the part there is closer than stress.exclude = {exclude:g} mm to a support or a force, where no stress is read"
               for j, rule in enumerate(joints) if not read[zone == j].any()]
     notes += [f"the temperature jumps where {m} ({u:g} °C) and {n} ({w:g} °C) meet: " + (f"it changes within {far:.2g} mm there, and the elements have {size:.2g} mm" if far else "it has two values there")
               + ". Leave a gap between the two surfaces, or make the elements much smaller (settings.part_mesh_size)" for _, (m, n), (u, w), far in jumps]
@@ -301,7 +316,8 @@ def check_heat(problem, X, T, regions, exclude, log=print):
                   limits=[], compliance=dict(zip(cases, worst(a.compliance, b.compliance).tolist())), displacement=moved, stiffness_error=0.0, linear_error=float("nan"), size=size,
                   stress={k: second[:n, i] for i, k in enumerate(cases)}, U=b.U[:n], places=len(checks), forces=b.forces, notes=notes,
                   allowed=np.where(read[:n], np.array([c.max_stress or np.nan] + [j.max_stress for j in joints])[zone[:n] + 1, None], np.nan),
-                  temperatures=b.T[:n], hottest=[float(before(a.T)[top]), float(b.T[top])], where=P[top].tolist(), flow=dict(zip([s.region for s in p.heat.surfaces], b.flow)), often=float(often))
+                  temperatures=b.T[:n], hottest=[float(before(a.T)[top]), float(b.T[top])], where=P[top].tolist(), flow=dict(zip([s.region for s in p.heat.surfaces], b.flow)), often=float(often),
+                  most=np.where(read[:n], upper[:n], np.nan))
     v.limits = _limits(p, v, float(V.sum()), 1.0, X, T)
     if c.max_temperature is not None:
         v.limits.insert(0, ("max_temperature (°C)", float(t[top]), c.max_temperature, bool(t[top] <= c.max_temperature)))

@@ -43,6 +43,7 @@ module says which function comes from which phase.
 | 30 | Two meshes and a grey edge | it says what "checked, not verified" is worth, and why a design is warmer than its part |
 | 31 | More digits than a double has | |
 | 32 | Leaving out a cooled surface | it says which simplification of the heat is safe, and why the same one is not safe for the stress |
+| 33 | Where a pressure ends | it says why the stress under a pressure may be read, and under a bolt not |
 
 ---
 
@@ -639,3 +640,18 @@ wall every reading was up to 1% too low, however fine the ball was.
 **Hint.** For 2: at the place of a smallest value on the surface, the slope outwards cannot be positive.
 
 **Where.** `break-testing/piston_study.py`: `dry`, `compare`. Tests: `tests/test_piston_study.py`.
+
+## 33. Where a pressure ends
+
+**What it does.** The verifier reads no stress near a load, because at the edge of a rigid pin it has no end. The heat check reads it on surfaces that carry nothing but pressure. That is only right if the stress stays finite where the pressure stops.
+
+**Derive.**
+1. A thick tube with the radii 10 and 20 mm has 60 MPa inside and may not get longer. Where is the von Mises stress highest, and how large is it (nu = 0.3)?
+2. Two flat faces meet in an edge, and the material fills the angle w between them. The first one (angle 0) carries the pressure p, the second one nothing. Try the Airy function `phi = r^2 f(angle)` with `f = a + b angle + c cos(2 angle) + d sin(2 angle)`. How do the stresses depend on r? Write down the four conditions on f.
+3. Solve them for an outside edge, w = 90 degrees. How large is the von Mises stress with p = 10 MPa and nu = 0.3, if the part cannot get thicker?
+4. Now a flat face, w = 180 degrees. Which number stays free, and what does it mean? How large is the shear stress straight below the end of the pressure? Why does the value at that point depend on the direction?
+5. For which other angle do the four equations have no solution, and what happens there? Why does the check not depend on this formula at an inside corner?
+
+**Hint.** `s_angle = 2 f`, `s_r = 2 f + f''`, `shear = -f'`.
+
+**Where.** `caldera/heat_check.py`: `where_read`, `only_pressure`. Tests: `test_gate_the_stress_at_the_inner_wall_of_a_tube_under_pressure`, `test_where_a_pressure_ends_the_stress_does_not_rise`.

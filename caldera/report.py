@@ -17,6 +17,7 @@ from io import BytesIO
 import numpy as np
 
 from . import __version__
+from .heat_check import where_read
 from .loads import triangle_areas
 from .model import may_read
 from .overhang import STEEP, hanging, islands, least_support
@@ -271,7 +272,7 @@ def highest_stress(r, nodes):
     out = np.full(len(nodes), np.nan)
     for case, stress in r.checked.stress.items():
         alone = replace(r.problem, load_cases={case: r.problem.load_cases[case]})
-        read = may_read(alone, r.part.regions, r.part.nodes[nodes], r.model.exclude, r.checked.size)
+        read = (where_read if _heat(r) else may_read)(alone, r.part.regions, r.part.nodes[nodes], r.model.exclude, r.checked.size)
         out[read] = np.fmax(out[read], stress[nodes[read]])
     return out
 
@@ -347,7 +348,7 @@ def _looks(r):
         key = (f'<div class="key"><div><div class="bar" style="background:linear-gradient(90deg,{",".join(RAMP)})"></div>'
                f'<div class="ends"><span>0</span><span>{num(read)} MPa{" (limit)" if limit else ""}</span></div></div>'
                + (f'<div><i style="background:{ABOVE}"></i>above the limit</div>' if limit else "")
-               + f'<div><i style="background:{UNREAD}"></i>not read: closer than {num(r.model.exclude)} mm to a support or load</div></div>'
+               + f'<div><i style="background:{UNREAD}"></i>not read: closer than {num(r.model.exclude)} mm to a support or {"a force" if _heat(r) else "load"}</div></div>'
                + ("<p class=dim>Colours show the finest reading. The values in the tables below are higher, because they contain the change from mesh to mesh. "
                   f"Temperature: from {num(float(r.checked.temperatures.min()), 4)} °C (light) to {num(float(r.checked.temperatures.max()), 4)} °C (dark).</p>" if _heat(r) else
                   "<p class=dim>Colours show the whole-part model. The verified peak in the table below is higher, because it is computed on finer meshes.</p>"))
@@ -505,7 +506,7 @@ def _scope(r):
              "The material is the same everywhere and in every direction. Printed metal has pores, a rough skin, residual stress, and depends on the build direction.",
              "Supports are perfectly rigid" + (" (ball joints turn without friction)" if any(s.joint == "ball" for s in r.problem.supports) else "")
              + " and loads are spread as the problem file says. Bolt preload and contact are not modelled.",
-             f"Stress closer than {num(r.model.exclude)} mm to a support or a load is not read: at a rigid edge the model’s stress is not real. Check those joints by hand."]
+             f"Stress closer than {num(r.model.exclude)} mm to a support or a {'force' if _heat(r) else 'load'} is not read: at a rigid edge the model’s stress is not real. Check those joints by hand."]
     return "<section><h2>What this does not tell you</h2><ul>" + "".join(f"<li>{esc(t)}</li>" for t in items) + "</ul></section>"
 
 

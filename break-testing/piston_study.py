@@ -3,6 +3,7 @@ A first piston: its temperature, and its stress from the gas pressure alone, fro
 
     python break-testing/piston_study.py solid              the solid design space with and without the oil gallery, on three meshes
     python break-testing/piston_study.py dry [mm ...]       the solid piston with the gallery, with and without the oil on the region `inside`, on the same meshes
+    python break-testing/piston_study.py crown [mm]         the solid piston with the gallery in the check with heat, with and without that oil: the crown, where the gas presses
     python break-testing/piston_study.py finished           the part that `caldera run examples/piston_pressure.yaml --out <results>/piston` has made
     python break-testing/piston_study.py finished <folder>  the same for another results folder
 
@@ -28,6 +29,7 @@ sys.path.insert(0, str(ROOT))
 from caldera import heat, store                                                                 # noqa: E402
 from caldera import heat_quadratic as hq                                                        # noqa: E402
 from caldera.element import add_midpoints, fix_orientation, mises, signed_volumes                # noqa: E402
+from caldera.heat_check import check_heat                                                       # noqa: E402
 from caldera.geometry import load_geometry                                                      # noqa: E402
 from caldera.loads import hang, rigid_body_modes                                                # noqa: E402
 from caldera.mesh import boundary_faces                                                         # noqa: E402
@@ -187,6 +189,28 @@ def dry(sizes):
     write("dry_inside", done)
 
 
+def crown(size):
+    """The solid piston with the gallery in the check of caldera run, which reads the stress also where only a pressure acts. Its two meshes have elements of `size` and half of it.
+    Two load cases: the pressure on the hot piston without the thermal stress, and with it."""
+    problem, done = load_problem(FILE), {}
+    loads = problem.load_cases["firing"]
+    p = dataclasses.replace(problem, geometry=dataclasses.replace(problem.geometry, mesh_size=size), load_cases={"pressure": loads, "both": loads})
+    model = build_model(p, load_geometry(p.geometry, p.regions))
+    for name, surfaces in (("with", problem.heat.surfaces), ("without", [s for s in problem.heat.surfaces if s.region != "inside"])):
+        q = dataclasses.replace(p, heat=dataclasses.replace(problem.heat, surfaces=surfaces, hot=["both"]))
+        c = check_heat(q, model.nodes, model.tets, model.regions, model.exclude)
+        done[f"{name} oil inside, {size:g} and {size/2:g} mm"] = out = dict(highest_temperature=c.highest, bounded=c.bounded, notes=c.notes)
+        for i, load in enumerate(q.load_cases):
+            for place, nodes in (("crown surface", model.regions["crown"].nodes), ("everywhere it is read", np.arange(len(model.nodes)))):
+                s, t = c.most[nodes, i], c.temperatures[nodes]
+                share = s/strength(t)
+                k = np.nanargmax(share)
+                out[f"{load}, {place}"] = dict(at_most=float(np.nanmax(s)), share_of_yield=float(share[k]), stress=float(s[k]), finest=float(c.stress[load][nodes][k]), temperature=float(t[k]),
+                                               yield_stress=float(strength(t[k])), at=model.nodes[nodes[k]].round(1).tolist(), nodes_read=int(np.isfinite(s).sum()), nodes=len(nodes))
+        print(f"{name} oil inside: " + json.dumps(out, ensure_ascii=False, indent=1))
+    write("crown", done)
+
+
 def last_part(folder):
     """The part that a results folder reports, its summary, and the file it is in."""
     best = json.loads((folder/"summary.json").read_text(encoding="utf-8"))
@@ -247,6 +271,8 @@ if __name__ == "__main__":
         solid()
     elif sys.argv[1:2] == ["dry"]:
         dry([float(a) for a in sys.argv[2:]] or SIZES)
+    elif sys.argv[1:2] == ["crown"]:
+        crown(float(sys.argv[2]) if len(sys.argv) > 2 else 4.0)
     elif sys.argv[1:2] == ["finished"]:
         finished(Path(sys.argv[2]) if len(sys.argv) > 2 else RESULTS/"piston")
     else:

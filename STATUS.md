@@ -58,7 +58,9 @@ The model is linear and static, with perfectly rigid supports or free ball joint
   work, all repaired. On GitHub all fast tests pass on Windows, and on Linux one fails, the one that PR 8 repairs. [HEAT_REPORT.md](HEAT_REPORT.md) has the evidence.
 - **The piston without the oil on its inside, on the branch `piston-2` only** (30 December, nothing designed): every place gets warmer, the crown 257 instead of 240 °C. So it is on the safe side for the temperature.
   For the stress it is not proven: the highest reading goes up from 65 to 74 MPa, but 36% of the places read lower. A limit of 250 °C cannot be met that way, 300 °C leaves 43 °C in the solid piston and 12 °C in the 505.5 g one.
-  Dexter chooses the limit: three options with sources in [docs/PISTON.md](docs/PISTON.md), 300 °C is recommended.
+  **The limit is 300 °C for the whole piston, as a concept** (Dexter, 30 December). A lower one for the ring grooves is wanted later. Sources: [docs/PISTON.md](docs/PISTON.md).
+- **The heat check reads the stress under a pressure, on the branch `pressure-read` only** (not the verifier). A thick tube under inner pressure: 139.9 MPa at its inner wall, exact 138.8. The crown of the solid piston: at most 26 MPa, 26% of its yield
+  stress at 240 °C, and 31% at 257 °C without the oil inside. The optimizer does not steer the stress right under a pressure yet, only the check reads it.
 - **Thermal stress on quadratic tets, on the branch `heat-2` only** (`caldera/heat_quadratic.py`): the temperature varies inside each tet. A free block with a linear
   temperature shows no stress (linear tets: 90 MPa). Thick cylinder and hollow sphere converge with order 1.8 to 1.9 (linear tets: 0.8 to 1.0). Calculated, not tested.
   `caldera check` still uses the linear tets.

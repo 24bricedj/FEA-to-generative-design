@@ -197,7 +197,8 @@ stress:
 ```
 
 Next to a rigid support or a load the computed stress has no limit: the finer the mesh, the higher the number. That zone
-is left out and kept solid. Check those joints by hand.
+is left out and kept solid. Check those joints by hand. In a part with heat the stress is also read on surfaces that carry nothing
+but `pressure`, because a pressure has no such edge. The optimizer does not steer the stress right there, only the check reads it.
 
 ### manufacturing
 

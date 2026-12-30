@@ -66,6 +66,6 @@ keep:                                     # all of it ASSUMPTIONS
   - {around: gallery, thickness: 3}
   - {around: bosses, thickness: 4}
 objective: mass
-constraints: {max_stress: 96 MPa, margin: 5%}             # ASSUMPTION: the yield stress at 200 °C divided by 1.5
+constraints: {max_stress: 96 MPa, margin: 5%, max_temperature: 300}        # 96 MPa is an ASSUMPTION: the yield stress at 200 °C divided by 1.5. 300 °C: Dexter's decision, docs/PISTON.md
 stress: {exclude: 3}
 manufacturing: {min_wall: 2.5, min_gap: 5}

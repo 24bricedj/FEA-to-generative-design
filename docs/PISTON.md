@@ -83,11 +83,30 @@ The solid piston with the gallery was calculated again that way, on the same mes
 The 505.5 g piston was designed for the pressure alone. A design that knows the heat can do better, so its column shows what lighter costs and is no lower bound. `margin` only counts for stress, so a temperature limit has no reserve unless it is chosen lower.
 
 **A temperature limit alone does not protect the crown.** Without the oil, the pressure alone brings the crown surface of the 505.5 g piston to **106% of the yield stress** at its temperature there (68% with the oil), although it is below 300 °C.
-No check sees that: the crown is a loaded surface, and stress is not judged within 3 mm of one. Where stress is judged it is 73% (51% with the oil). A stress limit that falls with the temperature matters more here than the exact temperature limit.
+When this was calculated no check saw that: the crown is a loaded surface, and stress was not judged within 3 mm of one. The heat check reads it now, see "The crown, read again". Where stress is judged it is 73% (51% with the oil). A stress limit that falls with the temperature matters more here than the exact temperature limit.
 
 `python break-testing/piston_study.py dry` repeats all of this in about two minutes (`results/piston_study/dry_inside.json`, on this computer only).
 
-### Which limit? Dexter decides
+### The crown, read again
+
+Since 30 December the heat check reads the stress also on surfaces that carry nothing but pressure (`caldera/heat_check.py`, not the verifier). The solid piston with the gallery on two meshes, the finest reading plus the last step, **checked and not verified**:
+
+| At most, as a share of the yield stress at the temperature of that place (meshes of 3 and 1.5 mm, in brackets 4 and 2 mm) | With oil inside | Without |
+|---|---|---|
+| Crown surface, pressure only | 26.2 of 101 MPa at 240 °C: **26%** (26%) | 26.2 of 86 MPa at 257 °C: **31%** (31%) |
+| Crown surface, pressure and heat | 25.6 of 101 MPa: **25%** (25%) | 25.2 of 89 MPa at 251 °C: **28%** (28%) |
+| Everywhere the stress is read, pressure only | 78 of 143 MPa at 203 °C: 55% (55%) | 75 of 121 MPa at 222 °C: 62% (62%) |
+| Everywhere the stress is read, pressure and heat | 68 of 143 MPa: 48% (48%) | 61 of 121 MPa: 51% (51%) |
+
+- **The crown of the solid piston is far from yielding.** What is close to its yield stress is the thin crown of the 505.5 g piston.
+- The gas alone already gives 15 MPa of pressure on that surface. Where the pressure ends, at the lower edge of the top land, the stress does not rise, so nothing is left out there.
+- The limit of 96 MPa belongs to 200 °C. The check compares with that one number and not with the yield stress at the temperature of the place, so the shares above come from the study script and not from `caldera run`.
+
+`python break-testing/piston_study.py crown 4` repeats it (3 minutes, 3 GB).
+
+### The limit: 300 °C (decided by Dexter on 30 December, for the whole piston, as a concept)
+
+**A lower limit for the ring grooves is wanted later.** The tool has only one limit for the whole part. These were the options:
 
 **No source was found that gives a highest temperature for exactly AlSi12Cu3MgNi.** What there is:
 
@@ -97,7 +116,7 @@ No check sees that: the crown is a loaded surface, and stress is not judged with
 | **B: 300 °C** | The last temperature with a yield stress in that table: 50 to 80 MPa. No fatigue strength is given for it. A piston maker says the strength of aluminium "drastically reduces beyond 300°C" | [2], page 6; [3] | small |
 | **C: 350 °C** | What real pistons see: 350 to 400 °C at the bowl rim of direct injection diesels. That is what happens, not what is allowed. The yield stress is 25 MPa at 350 °C ([1], table 2), and our crown carries a pressure of 15 MPa | [4]; [1] | large |
 
-- **My recommendation is B, 300 °C**: the highest value that still has a measured strength behind it. A cannot be met without the oil, and C allows a crown with almost no strength left. B goes with a stress limit for the hot crown: 50 MPa divided by 1.5 is 33 MPa, not 96.
+- **B, 300 °C, was recommended and chosen**: the highest value that still has a measured strength behind it. A cannot be met without the oil, and C allows a crown with almost no strength left. B goes with a stress limit for the hot crown: 50 MPa divided by 1.5 is 33 MPa, not 96.
 - **The ring grooves need a lower limit of their own**, because the oil turns to coke there: 210 °C on a test rig, about 220 °C (Butler 1964) and 260 °C (Kim 1998), the last two as quoted in [5]. Typical in cars are 200 to 280 °C [4].
   Our ring wall reaches 227 °C without the oil, and 242 °C in the 505.5 g piston. `max_temperature` holds for the whole part, so the tool cannot say this yet.
 - **Not used,** because only a search extract could be read and not the document: 370 °C as a limit for the crown of pistons with much silicon (Journal of KONES 17(4), 2010), 420 °C from a research project with other alloys (FAU University Press),
@@ -157,7 +176,7 @@ load_cases:
 constraints:
   max_stress: 96 MPa                      # ASSUMPTION as before: the yield stress at 200 °C divided by 1.5
   margin: 5%
-  # OPEN: max_temperature
+  max_temperature: 300                    # °C, the whole piston. Dexter's decision for a concept, 30 December 2026. A lower one for the ring grooves is wanted later
 ```
 
 What is missing before it can be used:
@@ -166,7 +185,7 @@ What is missing before it can be used:
 |---|---|---|
 | Inertia, and the side force from the connecting rod | no number here has them | Dexter, by hand |
 | The load cases that belong to them | one moment of the cycle cannot show which one decides | follows from those two |
-| A limit for the temperature | completely solid, the crown reaches 240 °C, and 257 °C without the oil on the inside | Dexter's decision. The options are under "Which limit?" |
+| A limit for the temperature | completely solid, the crown reaches 240 °C, and 257 °C without the oil on the inside | **decided: 300 °C.** Later a lower one for the ring grooves, which needs a limit that belongs to a region |
 | Heat on the surfaces that the design makes | see below. Leaving out the oil on `inside` is a way around it: safe for the temperature, not proven for the stress | a new term in the gradient, by hand first |
 | A stress limit that falls with the temperature | 96 MPa belongs to 200 °C. At 240 °C the yield stress is about 100 MPa, and divided by 1.5 that is 67 MPa | also a new term in the gradient |
 | A verifier that knows heat | until then the piston could only be called "checked, not verified" | needs Dexter's yes, `caldera/verify.py` is frozen |

@@ -94,12 +94,67 @@ def test_gate_a_heated_tube_under_pressure():
         lame = load*a2/(b2 - a2)
         s = np.stack([radial + lame*(1 - b2/r**2), around + lame*(1 + b2/r**2), along + 2*NU*lame])
         return np.sqrt(((s - np.roll(s, 1, axis=0))**2).sum(axis=0)/2)
-    for case, load in (("warm", 0.0), ("both", p)):                                             # stress is not read near the bore where the pressure acts
+    for case, load in (("warm", 0.0), ("both", p)):                                             # three places each, in the wall and on both of its surfaces
         for k in [k for k in c.checks if k.case == case][:3]:
             right = float(exact(np.hypot(*k.x[:2]), load))
             print(f"\ntube, {case}, r = {np.hypot(*k.x[:2]):.2f} mm: exact {right:.1f} MPa, two meshes {k.levels[0]:.1f} and {k.levels[1]:.1f}, compared with the limit {k.upper:.1f}")
             assert right < k.upper < 1.08*right and abs(k.finest/right - 1) < 0.02
     assert max(k.upper for k in c.checks if k.case == "warm") > exact(np.linspace(R1, R2, 400), 0.0).max()
+
+
+def tube_under_pressure(load, **changes):
+    """The tube of the gate above, 100 °C inside and 20 °C outside, with the loads `load` on its bore, once warm and once cold."""
+    X, T, _ = ring(8)
+    steel = {"name": "steel", "E": E, "nu": NU, "density": 7.8e-3, "conductivity": K, "expansion": ALPHA}
+    return heated(X, T, {"bore": {"cylinder": {"axis": "z", "radius": R1}}, "outside": {"cylinder": {"axis": "z", "radius": R2}}, "x0": plane("x", 0), "y0": plane("y", 0), "z0": plane("z", 0),
+                         "z1": plane("z", 8)},
+                  [{"region": "x0", "fix": "x"}, {"region": "y0", "fix": "y"}, {"region": "z0", "fix": "z"}, {"region": "z1", "fix": "z"}],
+                  {"cold": {"state": "cold", "loads": load}, "both": {"state": "hot", "loads": load}},
+                  [{"region": "bore", "temperature": 100}, {"region": "outside", "temperature": 20}], {"max_stress": 400}, material=steel, stress={"exclude": 1.5}, **changes)
+
+
+def test_gate_the_stress_at_the_inner_wall_of_a_tube_under_pressure():
+    """The highest stress of a thick cylinder under inner pressure is at its inner wall, right where the pressure acts. Until heat 3 nothing was read there. A pressure is smooth, so it can be."""
+    p, a2, b2 = 60.0, R1**2, R2**2
+    c, lame = judged(tube_under_pressure([{"region": "bore", "pressure": p}])), p*a2/(b2 - a2)
+    radial, around, along, _ = thick_cylinder(R1)
+    for case, heat in (("cold", 0), ("both", 1)):
+        s = np.array([heat*radial - p, heat*around + lame*(1 + b2/a2), heat*along + 2*NU*lame])
+        right, k = np.sqrt(((s - np.roll(s, 1))**2).sum()/2), next(k for k in c.checks if k.case == case)
+        print(f"\ninner wall, {case}, r = {np.hypot(*k.x[:2]):.2f} of {R1} mm: exact {right:.1f} MPa, two meshes {k.levels[0]:.1f} and {k.levels[1]:.1f}, compared with the limit {k.upper:.1f}")
+        assert np.isclose(np.hypot(*k.x[:2]), R1, atol=0.05) and right < k.upper < 1.1*right and abs(k.finest/right - 1) < 0.05
+
+
+@pytest.mark.parametrize("load", [[{"region": "bore", "force": [0, 0, 1]}], [{"region": "bore", "pressure": 60}, {"region": "bore", "force": [0, 0, 1]}]])
+def test_beside_a_force_the_stress_is_still_not_read(load):
+    """Also if the same surface carries a pressure too. The other surface that carries nothing is read."""
+    m = tube_under_pressure(load)
+    c, r = judged(m), np.hypot(*m.nodes[:, :2].T)
+    assert np.isnan(c.most[r < R1 + 1.4]).all() and all(np.hypot(*k.x[:2]) > R1 + 1.4 for k in c.checks)
+    m = tube_under_pressure([{"region": "bore", "pressure": 60}])
+    inside = (m.nodes[:, 0] > 2) & (m.nodes[:, 1] > 2) & (m.nodes[:, 2] > 2) & (m.nodes[:, 2] < 6)          # away from the four supports
+    assert not np.isnan(judged(m).most[inside & (r < R1 + 1.4)]).any()
+
+
+def pressed_slab(n, region):
+    """40 x 20 mm in the plane, not free to get thicker, with 10 MPa on `region` of its top."""
+    X, T = box_mesh((n, 1, n//2), (40.0, 40.0/n, 20.0), 0.0)
+    return heated(X, T, {"top": region, "y0": plane("y", 0), "y1": plane("y", 40/n), "z0": plane("z", 0), "x0": plane("x", 0)},
+                  [{"region": "y0", "fix": "y"}, {"region": "y1", "fix": "y"}, {"region": "z0", "fix": "z"}, {"region": "x0", "fix": "x"}],
+                  {"press": {"state": "cold", "loads": [{"region": "top", "pressure": 10}]}}, [{"region": "z0", "temperature": 20}], {"max_stress": 100})
+
+
+def test_where_a_pressure_ends_the_stress_does_not_rise():
+    """That is why its edge is read too. In the middle of a flat face the stress makes a step there, so its value depends on the direction, but it has an end. At an outside edge it does not even do that."""
+    half = {"all_of": [plane("z", 20), {"box": [[-1, -1, 19], [20.001, 99, 21]]}]}
+    for region, x in ((half, 20), (plane("z", 20), 40)):
+        highest = []
+        for n in (20, 40, 80):
+            m = pressed_slab(n, region)
+            s = heat_check.solve(m.problem, m.nodes, m.tets, m.regions).stress[:, 0]
+            highest.append(s[np.hypot(m.nodes[:, 0] - x, m.nodes[:, 2] - 20) < 3].max())
+        print(f"\nwhere the pressure ends at x = {x} mm: {np.round(highest, 3)} MPa with elements of 2, 1 and 0.5 mm")
+        assert max(highest) < 10 and highest[2] < 1.001*highest[1] < 1.002*highest[0]
 
 
 def test_gate_the_highest_temperature_is_not_estimated_too_low():

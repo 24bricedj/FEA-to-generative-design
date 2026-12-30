@@ -743,3 +743,17 @@ For another shape it has to be looked at again.
 
 **5.** Both bars get the same length. The forces add up to zero, so the stresses are `-E alpha (T1 - T2)/2` and `+E alpha (T1 - T2)/2`. If the cooling is taken from the hotter bar, T1 - T2 grows and with it the stress. If it is taken from the cooler one, the difference shrinks and the stress too.
 So every place gets warmer, but the stress comes from differences, and they may go either way. For the temperature the simplification is safe, for the stress it has to be calculated both ways.
+
+## 33. Where a pressure ends
+
+**1.** At the inner wall. With `p a^2/(b^2 - a^2) = 20 MPa` the stresses there are -60 (radial), `20 (1 + 4) = 100` (around) and `2 nu 20 = 12` (along). Von Mises: `sqrt((160^2 + 88^2 + 72^2)/2) = 138.8 MPa`. The check reads 138.6 and 139.9 MPa on its two meshes and compares 141.2 with the limit. Before, the first place it read was 1.7 mm deeper.
+
+**2.** Second derivatives of `r^2 f` do not depend on r, so the stress is the same all the way to the edge: it does not rise. At 0: `2 f = -p` and `f' = 0`, so `a + c = -p/2` and `b + 2d = 0`. At w: `f = 0` and `f' = 0`.
+
+**3.** `f'(90) = b - 2d = 0`, so b = d = 0. `f(90) = a - c = 0`, so a = c = -p/4. Then `s_angle = -p cos^2`, `s_r = -p sin^2` and the shear is `-(p/2) sin(2 angle)`: that is the pressure p in one direction, everywhere. With the thickness held the third stress is `-nu p`, and von Mises is `p sqrt(1 - nu + nu^2) = 8.89 MPa`. The test reads 8.888 on every mesh.
+
+**4.** `f'(180) = b + 2d = 0` is the same equation as at 0, so one number stays free: c, a uniform stress along the surface that comes from the rest of the part. `f(180) = a + 180 b + c = 0` gives `b = p/(2 pi)` (angle in radians) and `d = -p/(4 pi)`.
+At 90 degrees the shear is `-f' = -(b - 2d) = -p/pi`. Along the loaded side `s_angle` is -p and along the free side 0, and r does not matter. So all values between them meet in one point. A finer mesh gives the node there the same average again: the test reads 8.58, 8.48 and 8.44 MPa beside it.
+
+**5.** The four equations have the determinant `8 sin w (sin w - w cos w)`. It is zero at 180 degrees, where the pressure happens to fit, and at `tan w = w`, 257.5 degrees. There a term with `r^2 ln r` is needed, and the stress grows with ln r. But for every w above 180 degrees the corner has an infinite stress anyway, with or without a pressure (section 27).
+The check finds sharp inside corners by their fold, reads them by themselves, and gives them no bound if they rise.
