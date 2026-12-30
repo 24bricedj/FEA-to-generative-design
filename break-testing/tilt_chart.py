@@ -83,8 +83,9 @@ def chart(rows, file, title):
         color, x = HELD[r["walls"]][0], r["passes"] or 0.0
         fails = r["passes"] is None
         ax.plot(x, r["mass"], "o", ms=11, mfc="white" if fails else color, mec=color if fails else "white", mew=2, clip_on=False, zorder=3)
-        ax.annotate(r["title"], (x, r["mass"]), xytext=(11, 1), textcoords="offset points", va="bottom", color=INK, fontsize=11)
-        ax.annotate(f"{r['mass']:.0f} g, " + ("fails without any tilt" if fails else f"{x:.1f}°"), (x, r["mass"]), xytext=(11, -2), textcoords="offset points", va="top", color=MUTED, fontsize=10)
+        beside = any(0 < (q["passes"] or 0.0) - x < 2 and abs(q["mass"] - r["mass"]) < 3 for q in rows)       # another point stands where the title ends
+        ax.annotate(r["title"], (x, r["mass"]), xytext=(11, 7 if beside else 1), textcoords="offset points", va="bottom", color=INK, fontsize=11)
+        ax.annotate(f"{r['mass']:.0f} g" + ("" if fails else f", {x:.1f}°"), (x, r["mass"]), xytext=(11, -2), textcoords="offset points", va="top", color=MUTED, fontsize=10)
     ax.set_xlabel("Largest tilt of the loads that the bracket still passes, towards any side (degrees)", labelpad=8)
     ax.set_ylabel("Mass (g)", labelpad=8)
     ax.set_title(title, loc="left", fontsize=14, fontweight="semibold", pad=46)

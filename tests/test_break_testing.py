@@ -9,6 +9,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from caldera.problem import load_problem
+
 SCRIPTS = Path(__file__).resolve().parents[1]/"break-testing"
 PART, BOLTS = "max_stress (MPa)", "max_stress near bolts (MPa)"
 
@@ -196,3 +198,22 @@ def test_the_chart_only_takes_numbers_of_this_verifier_and_of_one_part(script, m
     assert store("a third one") == []
     with pytest.raises(SystemExit, match="ge_tilt5"):
         store("second", tilted=311.0)
+
+
+def test_the_second_look_takes_the_load_as_the_tilt_study_tilted_it(script, monkeypatch, tmp_path):
+    look = script("second_look")
+    monkeypatch.setattr(look, "NUMBERS", tmp_path)
+    problem = load_problem(SCRIPTS.parent/"examples/ge_bracket_tilt5.yaml")
+    way, turned = [0.6, 0.0, 0.8], [0.0, 0.6, 0.8]
+    saved = dict(verifier=look.JUDGE, scan={"diagonal": {"direction": [0, 0, 1], "direction (bolts)": way}, "torsion": {"direction": turned}})
+    (tmp_path/"tilt").mkdir()
+    file = tmp_path/"tilt/ge_tilt5_5.json"
+    file.write_text(json.dumps(saved), encoding="utf-8")
+    straight, = problem.load_cases["diagonal"]
+    load, = look.leaning(problem, "ge_tilt5", "diagonal (bolts)", 5).load_cases["diagonal (bolts)"]
+    assert np.allclose(load.force, np.array(way)*np.linalg.norm(straight.force)) and load.region == straight.region
+    moment, = look.leaning(problem, "ge_tilt5", "torsion", 5).load_cases["torsion"]
+    assert np.allclose(moment.moment, np.array(turned)*np.linalg.norm(problem.load_cases["torsion"][0].moment)) and not np.any(moment.force)
+    file.write_text(json.dumps(saved | dict(verifier="another one")), encoding="utf-8")
+    with pytest.raises(SystemExit, match="another verifier"):
+        look.leaning(problem, "ge_tilt5", "torsion", 5)

@@ -3,6 +3,7 @@ Does the stress at one place settle? A closer look than the verifier takes, for 
 
     python break-testing/second_look.py ge_side5 diagonal -139.9 -31.8 0.6            part (final_numbers.py), load case, place in mm
     python break-testing/second_look.py ge_side5 diagonal -139.9 -31.8 0.6 --from -139.9 -35.0 3.8     the ball is centred somewhere else
+    python break-testing/second_look.py ge_tilt5 "diagonal (bolts)" -65.8 -45.6 27.7 --tilt 5     the load as tilt_study.py tilted it: its worst direction, as saved there
 
 The verifier takes the highest stress inside a ball. If the stress still climbs towards a hotter place outside, this highest value lies at the edge of
 what is read, and every finer mesh has nodes closer to that edge. So the reading rises, and it looks like a stress without a bound.
@@ -40,8 +41,24 @@ class Watched(Ball):
         return read
 
 
-def look(name, case, place, centre=None, meshes=4, radius=RADIUS, near=1.6, say=print):
+def leaning(problem, name, case, tilt):
+    """The problem with one load case more: the load `case` in the direction that tilt_study.py gave to the verifier."""
+    saved = json.loads((NUMBERS/"tilt"/f"{name}_{tilt:g}.json").read_text(encoding="utf-8"))
+    if saved["verifier"] != JUDGE:
+        raise SystemExit("these directions are from another verifier")
+    straight = case.removesuffix(" (bolts)")
+    load, = problem.load_cases[straight]
+    way = np.array(saved["scan"][straight]["direction" + case.removeprefix(straight)])
+    turn = np.linalg.norm(load.force) == 0
+    v = way*np.linalg.norm(load.moment if turn else load.force)
+    new = dataclasses.replace(load, moment=v) if turn else dataclasses.replace(load, force=v)
+    return dataclasses.replace(problem, load_cases={**problem.load_cases, case: [new]})
+
+
+def look(name, case, place, centre=None, meshes=4, radius=RADIUS, near=1.6, say=print, tilt=0.0):
     problem, model, part = the_part(name, say)
+    if tilt:
+        problem = leaning(problem, name, case, tilt)
     alone = dataclasses.replace(problem, load_cases={case: problem.load_cases[case]}, constraints=dataclasses.replace(problem.constraints, max_compliance={}))
     whole = WholePart(alone, part.nodes, part.tets, part.regions, model.exclude)
     t, h = time.time(), whole.size
@@ -59,10 +76,10 @@ def look(name, case, place, centre=None, meshes=4, radius=RADIUS, near=1.6, say=
     say("  largest change at any of them, per halving: " + ", ".join(f"{q:.2f}" for q in np.abs(d).max(axis=1)) + " MPa; mean change: " + ", ".join(f"{q:.2f}" for q in np.abs(d).mean(axis=1)))
     for k, zones in enumerate(ball.tops):
         say(f"  highest value on mesh {k + 1}: " + "; ".join(f"{z['stress']:.1f} MPa at {z['at']}, {z['from_the_edge']:.2f} mm from the edge of what is read" for z in zones))
-    done = dict(part=name, case=case, place=list(place), centre=list(centre or place), verifier=JUDGE, h=h, radius=radius, points=ball.X[points].tolist(), stress=S.tolist(), highest=ball.tops)
+    done = dict(part=name, case=case, place=list(place), centre=list(centre or place), verifier=JUDGE, tilt=tilt, h=h, radius=radius, points=ball.X[points].tolist(), stress=S.tolist(), highest=ball.tops)
     out = NUMBERS/"second_look"
     out.mkdir(parents=True, exist_ok=True)
-    (out/f"{name}_{case.replace(' ', '_')}_{'_'.join(f'{q:g}' for q in place)}{'_from_' + '_'.join(f'{q:g}' for q in centre) if centre else ''}_r{radius:g}_m{meshes}.json").write_text(json.dumps(done, indent=1), encoding="utf-8")
+    (out/f"{name}_{case.replace(' ', '_')}_{'_'.join(f'{q:g}' for q in place)}{'_from_' + '_'.join(f'{q:g}' for q in centre) if centre else ''}{f'_tilt{tilt:g}' if tilt else ''}_r{radius:g}_m{meshes}.json").write_text(json.dumps(done, indent=1), encoding="utf-8")
     return done
 
 
@@ -74,5 +91,6 @@ if __name__ == "__main__":
     p.add_argument("--from", dest="centre", type=float, nargs=3)
     p.add_argument("--meshes", type=int, default=4)
     p.add_argument("--radius", type=float, default=RADIUS)
+    p.add_argument("--tilt", type=float, default=0.0)
     a = p.parse_args()
-    look(a.part, a.case, a.place, a.centre, a.meshes, a.radius)
+    look(a.part, a.case, a.place, a.centre, a.meshes, a.radius, tilt=a.tilt)
