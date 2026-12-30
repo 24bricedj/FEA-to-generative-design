@@ -3,8 +3,7 @@
 Branch `release-1`, 30 December 2026. Every number here is calculated, not tested: nothing has been printed or loaded yet.
 The reports, one page each: [SIDE_LOADS_REPORT.md](SIDE_LOADS_REPORT.md), [HEAT_REPORT.md](HEAT_REPORT.md), and the older [NIGHT_REPORT_2.md](NIGHT_REPORT_2.md) and [DAY_REPORT.md](DAY_REPORT.md).
 
-How each part got there, the comparison with the phase scripts and the findings 1 to 56 (code and documents name them by number) are in
-[docs/HISTORY.md](docs/HISTORY.md).
+How each part got there, the comparison with the phase scripts and the findings 1 to 56 (code and documents name them by number) are in [docs/HISTORY.md](docs/HISTORY.md).
 
 ## Continue here
 
@@ -24,15 +23,13 @@ force alone 37.11 and 37.02 g, 51.4 and 51.6 °C, 198.8 and 204.1 MPa, misses bo
 - **All three verifiers call some sharp corners settled** that have no end to their stress. So "passes" means below that no sharp corner was seen: see the next section. The third one has judged every part again, and it is the one in this branch.
 - **The GE bracket for a side force, `ge_side5`,** by 0.7%: at most 711.3 of 706 MPa, without any tilt (third verifier). `ge_tilt5` passes with at most 679.2, and with its loads tilted by up to 6°. Every place that made this verdict friendlier settles on a second look. **`ge_side5` stays a miss, `ge_tilt5` is the bracket for real loads** (your decision).
 - **The 505.5 g piston without the oil on its inside:** 106% of the yield stress at its temperature with the pressure alone, 102% with the heat (one mesh, PR 17). It was designed for the pressure alone.
-- **The suspension upright.** At one sharp inside corner, (9, −21, −45), the stress in cornering keeps rising with every finer mesh: 52, 64, 79, 99 MPa.
-  So no upper bound can be given, although the highest computed stress is 111 of 120 MPa. It is not repaired: your own design will replace it.
+- **The suspension upright.** At one sharp inside corner, (9, −21, −45), the stress in cornering keeps rising with every finer mesh: 52, 64, 79, 99 MPa. So no upper bound can be given, although the highest computed stress is 111 of 120 MPa. It is not repaired: your own design will replace it.
 - **The GE contest bracket, held at the hole walls only** like GE's winner: 630.4 of 600 MPa near the bolts, 5% too much.
 - **The repaired 254 g design, held at the hole walls only:** 686.2 of 600 MPa near the bolts, 14% too much. It needs the rings around the holes.
 - **The GE contest bracket when its loads tilt by 5°** ([BREAK_REPORT.md](BREAK_REPORT.md)). It allows 1.4°.
 - **GE's winner** has 61 places at sharp corners without a bound, so its 1,229 MPa is the highest computed stress and not an upper bound.
 - **The published `phase8-ge-benchmark/ge_bracket_254g.stl`** has a pinhole and two sharp dents. No peak stress can be stated for that file (finding 1).
-- **The small plate** in `tests/test_end_to_end.py` meets its stress limit but is often too heavy: 5.8 to 8.7 g from computer to computer, and 7.78 g are allowed. The cure that was tried does not cure it (finding 56). The limit stays.
-  That one check is a test of its own now, `test_open_point_the_plate_is_light`, marked as a known open point, so it no longer turns a run red. The stress check beside it is a real test.
+- **The small plate** in `tests/test_end_to_end.py` meets its stress limit but is often too heavy: 5.8 to 8.7 g from computer to computer, and 7.78 g are allowed. The cure that was tried does not cure it (finding 56). The limit stays. That one check is a test of its own now, `test_open_point_the_plate_is_light`, marked as a known open point, so it no longer turns a run red. The stress check beside it is a real test.
 - **The small bracket designed for the force alone, under force and heat:** 204.1 of 140 MPa and 51.6 of 50 °C (30 December, final code). That is what it is there to show.
 
 ## What the verifier does not see
@@ -49,8 +46,7 @@ No sharp corner sits on a wall about one element thick. The pits stay for now, s
 
 ## Final numbers
 
-All from 28 to 30 December and from the third frozen verifier (`caldera/verify.py`, fingerprint `c64a0c045416`). Stresses are "at most", in MPa,
-unless the table says "computed". The full reports are in `results/verifier-3/final/`, on this computer only.
+All from 28 to 30 December and from the third frozen verifier (`caldera/verify.py`, fingerprint `c64a0c045416`). Stresses are "at most", in MPa, unless the table says "computed". The full reports are in `results/verifier-3/final/`, on this computer only.
 
 | Part | Mass | Highest stress (limit) | Near the bolts (limit 600) | Verdict |
 |---|---|---|---|---|
@@ -91,8 +87,7 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 
 **Parked:** the small plate and its cure (PR 10, finding 56). The heat gradient is in now, so it can be taken up again when you want. The next idea is not tried yet: smaller repairs, with thicker walls before a larger radius, and a radius that grows with the miss.
 
-Later: fatigue, contact and bolt preload, buckling as a check inside the package, supports for printing, the same grams on every computer (finding 41), a memory
-estimate that counts the finest meshes, and `computed` in `summary.json` as the reading of the finest mesh (finding 42). Details: "Future work" in the history.
+Later: fatigue, contact and bolt preload, buckling as a check inside the package, supports for printing, the same grams on every computer (finding 41), a memory estimate that counts the finest meshes, and `computed` in `summary.json` as the reading of the finest mesh (finding 42). Details: "Future work" in the history.
 
 ## Before printing
 
