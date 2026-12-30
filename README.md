@@ -816,7 +816,7 @@ A density field is not a part. To compare fairly, the result is turned into geom
 1. density sampled onto a 0.75 mm voxel grid, zero outside the envelope (so the surface always closes)
 2. marching cubes at the iso-level that encloses **exactly 77,102 mm³** — equal mass by construction
 3. Taubin smoothing (alternating shrink and inflate steps, so the surface smooths without losing volume)
-4. a watertight STL — a printable file: [`ge_smooth.stl`](phase8-ge-benchmark/ge_smooth.stl) (GitHub renders it in 3D)
+4. a watertight STL — a printable file. It follows GE's design space, so it is no longer in this repository; `rescore_smooth.py` makes it again from GE's data
 5. re-meshed with 411k quality tets (TetGen, ~1 mm) and re-solved with the validated loads and supports
 ![From envelope to printable part](images/ge_pipeline.png)
  
@@ -1108,7 +1108,7 @@ It's the Richardson extrapolation plus a 25% safety factor on the extrapolated e
 | Winner (design 566) | 345 g | 847 MPa on one 1 mm mesh ([nested: 1,229 MPa](#the-winner-under-the-same-check)) | 1 |
 | **Phase 10** | **254 g** | 696 MPa computed, upper bound 760 MPa (force-loaded cuts; limit 706) | 0.71 / 1.02 / 0.85 / 1.13 |
 
-The part is watertight, a single body with no degenerate triangles: [ge_bracket_254g.stl](phase8-ge-benchmark/ge_bracket_254g.stl), with a 30,000-triangle copy for CAD ([ge_bracket_254g_light.stl](phase8-ge-benchmark/ge_bracket_254g_light.stl)).
+The part is watertight, a single body with no degenerate triangles: [ge_bracket_254g.stl](phase8-ge-benchmark/ge_bracket_254g.stl). `check_stl.py` makes a 30,000-triangle copy of it for CAD (`--light 30000`).
 
 ![Phase 10 GE bracket](images/ge_phase10_part.png)
 
