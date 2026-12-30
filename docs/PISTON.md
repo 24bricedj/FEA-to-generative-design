@@ -50,8 +50,7 @@ The solid piston with the gallery was calculated again that way, on the same mes
 **What does not hold**
 
 - **For the stress the simplification is not on the safe side everywhere.** The highest reading goes up on all three meshes, but about 36% of the places read lower without the oil, by up to 7 MPa, and places among the highest by up to 5 MPa (above the gallery, 33 to 28 MPa).
-- **For a designed piston the stress is not known at all.** Oil on a thin wall makes a difference in temperature across it, and without the oil that stress is missing. In the 505.5 g piston the heat alone gives 75 MPa on the inside with the oil,
-  in the solid one 25 MPa. Its stress without the oil was not calculated: it needs much memory, and the queue is running.
+- **The 505.5 g piston goes past its yield stress without the oil:** 106% with the pressure alone and 102% with pressure and heat, where it has 73% at most with the oil. In MPa it is the other way round. See "The 505.5 g piston, with and without the oil".
 - **The stresses have not settled,** as before: the pressure alone gives 72, 63, 69 MPa.
 
 | Finest mesh (2 mm), in brackets 4, 3 and 2 mm | With oil inside | Without |
@@ -126,6 +125,34 @@ Since 30 December the heat check reads the stress also on surfaces that carry no
 [3] MAHLE, [*The Material of Tomorrow's Reality*](https://workshop-heroes.mahle.com/en/article/consequences-for-the-pistons). The same page: above about 350 °C the cooling oil can crack.
 [4] H. Jääskeläinen, [*Piston Cooling*](https://dieselnet.com/tech/combustion_piston-cool.php), DieselNet 2017, with values from MAHLE.
 [5] [*Determination of the Temperature Limit of the Piston Ring Groove for Marine Engine Pistons*](https://www.mdpi.com/2075-4442/14/12/451), Lubricants 14(12), 451.
+
+### The 505.5 g piston, with and without the oil
+
+This piston was designed for the pressure alone. On 30 December its stress was calculated twice, with the oil on its inside and without. **One mesh only (615,292 quadratic tets of about 1.4 mm), so nothing says how far these numbers would still move. They are calculated and not bounds.**
+
+**What fails**
+
+- **Without the oil it goes past the yield stress** at the temperature of the place: 106% at the crown with the pressure alone, and 102% on the underside of the crown with pressure and heat.
+- **With the oil it goes past the limit of 96 MPa** as soon as the heat is added: 149 MPa. Without the oil it does too: 117 MPa.
+
+| Highest stress where it is read, crown surface included | With oil inside | Without |
+|---|---|---|
+| Highest temperature | 239 °C | 288 °C |
+| Pressure only | 89 MPa, **68%** of the yield stress | 89 MPa, **106%** |
+| Heat only | 75 MPa, 37% | 57 MPa, 82% |
+| Pressure and heat | **149 MPa**, 73% | 117 MPa, **102%** |
+| Pressure and heat, crown surface only | 68 MPa, 67% | 60 MPa, 91% |
+
+The highest MPa and the highest share are at different places: a hot place yields at a lower stress.
+
+**What it means**
+
+- **Neither run covers the other.** Without the oil the metal is hotter and weaker, so the share of the yield stress is higher. With the oil the difference in temperature across the thin walls is larger, so the MPa are higher. At 45% of the places the stress is lower without the oil, by up to 42 MPa.
+  So the rule stays: a finished part is calculated both ways, and the worse one counts, in MPa *and* as a share of the yield stress.
+- **300 °C is not enough as the only limit.** This part stays 12 °C below it without the oil and yields all the same, on paper. The stress limit has to fall with the temperature, and the tool cannot do that yet.
+- **This piston is no candidate for heat.** It needs a new design that knows the heat, and that waits for the two loads at the top of this page.
+
+`python break-testing/piston_study.py finished-dry` repeats it (4 minutes, 7 GB, `results/piston_study/finished_dry.json`, on this computer only).
 
 ## Loads, heat and material
 
