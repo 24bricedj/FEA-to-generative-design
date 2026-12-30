@@ -55,7 +55,7 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 - **Parts designed for heat (H4), on the branch `heat-4` only:** `caldera run` takes limits on temperature and stress together and checks the finished part on two meshes (`caldera/heat_check.py`).
   Such a part is **checked, not verified**: the verifier does not know heat, and `verify` still refuses it. A small bracket designed for its 8 kN alone (37.1 g) reaches at most 198.8 MPa and 51.4 °C
   when its bearing also gives off 40 W. Designed for both it weighs 39.9 g and reaches 136.2 MPa and 48.2 °C (limits 140 MPa and 50 °C). A review found 13 points in this part of the
-  work, all repaired. [HEAT_REPORT.md](HEAT_REPORT.md) has the evidence.
+  work, all repaired. On GitHub all fast tests pass on Windows, and on Linux one fails, the one that PR 8 repairs. [HEAT_REPORT.md](HEAT_REPORT.md) has the evidence.
 - **Thermal stress on quadratic tets, on the branch `heat-2` only** (`caldera/heat_quadratic.py`): the temperature varies inside each tet. A free block with a linear
   temperature shows no stress (linear tets: 90 MPa). Thick cylinder and hollow sphere converge with order 1.8 to 1.9 (linear tets: 0.8 to 1.0). Calculated, not tested.
   `caldera check` still uses the linear tets.

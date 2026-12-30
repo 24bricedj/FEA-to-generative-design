@@ -6,11 +6,12 @@ The optimizer can design a part for force and heat together. Every number is cal
 
 1. **No part with heat is verified.** The verifier does not know heat and stays frozen. A heated part is solved on two meshes and called "checked, not verified". What is compared with a limit is the finer reading plus all of its
    change from the coarser one. Two meshes cannot show that this is enough.
-2. **Task 0 is not done.** The queue still runs (`tilt_study.py ge_tilt5 pin allowed`), so its folders were left alone. Steps 2 and 3 of "Left, in this order" are open.
+2. **Task 0 is not done.** The queue still runs (at 19:33 it was at `final_numbers.py ge_side5`), so its folders were left alone. Steps 2 and 3 of "Left, in this order" are open.
 3. **Stress within 3 mm of a held or loaded surface is not judged**, as in the verifier. Readings there pass the limit of 140 MPa: 186 MPa in the bracket for force and heat, 211 MPa in the one for the force alone.
-4. **One known test fails with 2 threads:** `test_a_problem_file_becomes_a_part_that_meets_its_limits`, 8.25 g instead of 7.78 g. The code from before the heat work gives the same 8.247590292608594 g. The other fast tests pass (665 so far, file by file beside the queue). `test_pipeline` and `test_end_to_end` were still running when this version was written.
-5. **My mistakes.** The first version of #13 had two tests that fail with the suite's normal 2 threads. I had only run them with 4. They pass now with 1, 2 and 4, with the same limits and the tool's normal number of rounds.
-   And at 15:01 a test of mine took 10.8 GB beside the queue for four minutes. The queue survived it.
+4. **Two known tests fail, both already before the heat work.** On this computer `test_a_problem_file_becomes_a_part_that_meets_its_limits` with 2 threads (8.25 g instead of 7.78 g, the same to the last digit with the old code), and on GitHub's Linux computer
+   `test_a_ball_around_a_hot_smooth_place_does_not_hide_a_corner` (its repair is PR #8). On GitHub's Windows computer all 728 fast tests pass. The gate that compares with the old commit is skipped there, and it passes here. On this computer `test_pipeline` was not finished: one of its tests takes 10 GB, and the queue needs them.
+5. **My mistakes.** The first version of #13 had two tests that fail with the suite's normal 2 threads; I had only run them with 4. They pass now with 1, 2 and 4, and the limits are the same.
+   My first repair of the check said at most 177 MPa at the corner of a cooled pad, and I believed it because three meshes agreed. Very fine meshes end at about 186. And at 15:01 a test of mine took 10.8 GB beside the queue for four minutes. The queue survived it.
 6. **Please confirm:** I read S = 1 in your hand problem as a spring of 1 beside the element.
 
 ## Task 1: the gradient (H3)
@@ -46,7 +47,7 @@ needs 23% of the plate and theirs 30%, but theirs minimizes the average temperat
 
 ## Task 3: the review
 
-The subagent could not break the gradient, its gates, the results without heat or the closed forms. In task 2 it found 13 points, all repaired ([the list](docs/HISTORY.md#the-review-of-the-heat-work-29-december-2026)). The worst:
+The subagent could not break the gradient, its gates, the results without heat or the closed forms. In task 2 it found 13 points, and I found four more during the repairs. All are repaired ([the list](docs/HISTORY.md#the-review-of-the-heat-work-29-december-2026)). The worst:
 
 | Found | Before | Now |
 |---|---|---|
