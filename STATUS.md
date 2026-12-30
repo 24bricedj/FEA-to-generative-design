@@ -3,20 +3,7 @@
 Branch `release-1`, 30 December 2026. Every number here is calculated, not tested: nothing has been printed or loaded yet.
 The reports, one page each: [SIDE_LOADS_REPORT.md](SIDE_LOADS_REPORT.md), [HEAT_REPORT.md](HEAT_REPORT.md), and the older [NIGHT_REPORT_2.md](NIGHT_REPORT_2.md) and [DAY_REPORT.md](DAY_REPORT.md).
 
-How each part got there, the comparison with the phase scripts and the findings 1 to 56 (code and documents name them by number) are in [docs/HISTORY.md](docs/HISTORY.md).
-
-## Continue here
-
-Paused on 30 December at 11:50, because the laptop was needed. Nothing runs. Everything is committed on `release-1` on this computer only: **not pushed, no pull request yet**. All commands run in `results/worktrees/release-1`.
-
-Done: the five merges, the plate's open point, both decisions, the new README, the fingerprint of `verify.py`, and the numbers in the tables against the result files. All three heat parts are designed again (`results/release-1/heat/old_and_new.json`), old and new:
-force alone 37.11 and 37.02 g, 51.4 and 51.6 °C, 198.8 and 204.1 MPa, misses both times. Force and heat 39.93 and 40.43 g, 48.2 and 46.7 °C, 136.2 and 127.3 MPa, passes both times. Plate 20.24 and 20.24 g, 77.2 and 77.2 °C, 8.4 and 8.6 MPa, passes both times.
-
-1. **Why did they change?** Not proven yet. The old designs under the check of `47cae07` and `6eb3f65` give the published numbers to the last digit. For `023dba2` and `78e0e68` only the force-alone bracket is judged (the same digits), the other two parts are missing (`results/release-1/tools/by_commit.txt`). My guess is the number of threads (finding 41).
-   - `python ../../release-1/tools/direct.py save ../../release-1/by_commit/47cae07 ../../release-1/old_parts.pkl`, then `direct.py check <folder> ../../release-1/old_parts.pkl` for 47cae07 (the control), 023dba2, 78e0e68 (all in `../../release-1/by_commit/`) and for `.`
-   - Delete `results/release-1/heat_4_threads` (stopped in round 1). Then with `CALDERA_THREADS=4`: `python ../../release-1/tools/threads.py . ../../release-1/heat_4_threads ../heat-3/results ../../release-1/heat`, about 15 minutes. The same STL as the published one would prove the guess.
-2. **HEAT_REPORT.md:** old and new side by side, with the cause. Its points on Task 0 and `test_pipeline` are out of date too. Then the picture `images/heat_bracket.png`, and finding 57 in the history.
-3. **The full fast suite, once,** then push, open the pull request into `main`, and let GitHub test it. It replaces PR 3 to 9 and 12 to 17, not PR 10. `verifier-2` and `heat-1` each have only older versions of the workflow file that `release-1` lacks.
+How each part got there, the comparison with the phase scripts and the findings 1 to 57 (code and documents name them by number) are in [docs/HISTORY.md](docs/HISTORY.md).
 
 ## What does not pass
 
@@ -30,6 +17,7 @@ force alone 37.11 and 37.02 g, 51.4 and 51.6 °C, 198.8 and 204.1 MPa, misses bo
 - **GE's winner** has 61 places at sharp corners without a bound, so its 1,229 MPa is the highest computed stress and not an upper bound.
 - **The published `phase8-ge-benchmark/ge_bracket_254g.stl`** has a pinhole and two sharp dents. No peak stress can be stated for that file (finding 1).
 - **The small plate** in `tests/test_end_to_end.py` meets its stress limit but is often too heavy: 5.8 to 8.7 g from computer to computer, and 7.78 g are allowed. The cure that was tried does not cure it (finding 56). The limit stays. That one check is a test of its own now, `test_open_point_the_plate_is_light`, marked as a known open point, so it no longer turns a run red. The stress check beside it is a real test.
+- **The same problem file does not always give the same part.** The number of threads changes it (finding 41), and so does starting a run again: a finished round then does one more iteration (finding 57). The heated bracket weighs 39.9 to 40.4 g that way, always within its limits. Not repaired. Make a part that counts in one go, in an empty folder.
 - **The small bracket designed for the force alone, under force and heat:** 204.1 of 140 MPa and 51.6 of 50 °C (30 December, final code). That is what it is there to show.
 
 ## What the verifier does not see
@@ -67,14 +55,15 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 ## Also true now
 
 - `caldera run problem.yaml` turns a problem file into a closed part and a report with a checked peak stress. It stops at a sharp inside corner of the drawing that no design can win against, and names the edge. How to write a problem file: [examples/README.md](examples/README.md).
-- **The full fast suite has not run on `release-1` yet.** On `heat-4` all 47 tests of `test_pipeline` passed here on 30 December, one at a time.
+- **The tests:** what the full fast suite says on this computer and on GitHub (Windows and Linux) is written in the pull request of `release-1`, failures first.
+- **The three heated parts** were designed and checked again from nothing on 30 December. The numbers moved a little and no verdict did. No commit was the cause: with the old number of threads and the old restarts the old files come out again, byte for byte. Old and new: [HEAT_REPORT.md](HEAT_REPORT.md).
 - One check can need 26 of the 31 GB of memory, for a few minutes at a sharp inside corner. Close other programs first.
 - **Heat:** the optimizer knows it, with the gradient that Dexter derived (`caldera/coupled.py`), and `caldera run` takes limits on temperature and stress together. Such a part is **checked, not verified**: the verifier does not know heat, and `verify` refuses it. Evidence and numbers: [HEAT_REPORT.md](HEAT_REPORT.md). The piston: [docs/PISTON.md](docs/PISTON.md).
 - None of the three parts was close to buckling (finding 34), but that was checked once, with a separate script and slightly lighter versions of them.
 
 ## Left, in this order
 
-1. **"Continue here" below.** After that: read and merge the pull request of `release-1` into `main`. It is not opened yet.
+1. **Read and merge the pull request of `release-1` into `main`.** It replaces PR 3 to 9 and PR 12 to 17, which can be closed after that. PR 10 (the plate's cure) is not in it and stays a draft.
 2. **Decide about three old shapes in git.** `phase8-ge-benchmark/` holds four STL files that were designed inside GE's envelope, and all four are public on `main` since Phases 8 to 10. You decided on 24 December that `ge_bracket_254g.stl` stays.
    Nothing was decided about `ge_bracket_254g_light.stl` (a copy of it with fewer triangles), `ge_smooth.stl` and `ge_stress_smooth.stl`. The rule says that such shapes never go into git. I left them, because deleting them does not take them out of the history. No other GE shape and none of SimJEB is in git.
 3. **Your own upright**, planned for 5 to 10 January: put its STEP file, loads, material and hub limit into `examples/upright.yaml`. `check` names what does
@@ -87,7 +76,7 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 
 **Parked:** the small plate and its cure (PR 10, finding 56). The heat gradient is in now, so it can be taken up again when you want. The next idea is not tried yet: smaller repairs, with thicker walls before a larger radius, and a radius that grows with the miss.
 
-Later: fatigue, contact and bolt preload, buckling as a check inside the package, supports for printing, the same grams on every computer (finding 41), a memory estimate that counts the finest meshes, and `computed` in `summary.json` as the reading of the finest mesh (finding 42). Details: "Future work" in the history.
+Later: fatigue, contact and bolt preload, buckling as a check inside the package, supports for printing, the same grams on every computer (finding 41), a saved step that knows when its round has finished (finding 57), a memory estimate that counts the finest meshes, and `computed` in `summary.json` as the reading of the finest mesh (finding 42). Details: "Future work" in the history.
 
 ## Before printing
 

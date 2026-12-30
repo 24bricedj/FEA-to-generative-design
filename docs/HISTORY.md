@@ -518,6 +518,9 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    disturbances of 0.1% the parts weigh 5.8 to 7.9 g, and Windows and Linux make 6.6 and 8.7 g from the same first part, because they mesh it differently. The heaviest is 1.17 times the lightest on Windows and 1.50 times on Linux, with the old program 1.32 times. The repairs do that: one with a larger radius
    costs 0.2 to 2.0 g, and 5 of 22 made the miss larger. Thicker walls alone cost 0.01 to 0.04 g and never did. On a part like the engine mount rounding would probably not even make two computers agree. Before the cure the plate had failed in 3 of 5 runs on GitHub, with 8.25 g on Windows and 8.68 g on Linux,
    although the settings of finding 47 were on. `verifier-2` got these settings only on 28 December, and without them it had 8.32 g there on Linux.
+57. **A run that is started again makes another part** (30 December, calculated, not tested). The saved step of the optimizer does not say that its round has finished. So every new start does one more iteration, and the rest of the design follows from another shape. Found when the three heated parts were
+   designed again: no commit had changed their numbers. The final check gives the old parts their old numbers, but the old parts had been made with 4 threads (finding 41), and two of them with restarts. With 4 threads and the same restarts the published files come out again, byte for byte.
+   The bracket for force and heat weighs 39.93 g that way, 40.31 g with 4 threads in one go, and 40.43 g with 16 threads. All of them meet their limits. **Not repaired:** nothing in the optimizer was changed for this. Until then a published part is made in one go, in an empty folder.
 
 ## The review of the heat work, 29 December 2026
 
@@ -590,8 +593,8 @@ And the lines about the plate, the branches and the pull requests, as they stood
   `max_temperature` is a limit. The gates are the ones named "gate" in `tests/test_coupled.py`: the problem solved by hand, finite differences (1e-6 allowed, 1.6e-8 found), every term left out once, and
   the same results as before without heat, to the last bit.
 - **Parts designed for heat (H4), on the branch `heat-4` only:** `caldera run` takes limits on temperature and stress together and checks the finished part on two meshes (`caldera/heat_check.py`).
-  Such a part is **checked, not verified**: the verifier does not know heat, and `verify` still refuses it. A small bracket designed for its 8 kN alone (37.1 g) reaches at most 198.8 MPa and 51.4 °C
-  when its bearing also gives off 40 W. Designed for both it weighs 39.9 g and reaches 136.2 MPa and 48.2 °C (limits 140 MPa and 50 °C). A review found 13 points in this part of the
+  Such a part is **checked, not verified**: the verifier does not know heat, and `verify` still refuses it. A small bracket designed for its 8 kN alone (37.0 g) reaches at most 204.1 MPa and 51.6 °C
+  when its bearing also gives off 40 W. Designed for both it weighs 40.4 g and reaches 127.3 MPa and 46.7 °C (limits 140 MPa and 50 °C). Until 30 December this said 37.1 g, 198.8 MPa, 51.4 °C and 39.9 g, 136.2 MPa, 48.2 °C (finding 57). A review found 13 points in this part of the
   work, all repaired. On GitHub all fast tests pass on Windows, and on Linux one fails, the one that PR 8 repairs. [HEAT_REPORT.md](../HEAT_REPORT.md) has the evidence.
 - **The piston without the oil on its inside, on the branch `piston-2` only** (30 December, nothing designed): every place gets warmer, the crown 257 instead of 240 °C. So it is on the safe side for the temperature.
   For the stress it is not proven: the highest reading goes up from 65 to 74 MPa, but 36% of the places read lower. A limit of 250 °C cannot be met that way, 300 °C leaves 43 °C in the solid piston and 12 °C in the 505.5 g one.
