@@ -1,4 +1,62 @@
-# How robust are the two GE brackets?
+# How robust are the GE brackets?
+
+## How far may the loads tilt? (30 December 2026)
+
+Made by `tilt_study.py` and `tilt_chart.py` with the third frozen verifier (fingerprint `c64a0c045416`). Calculated, not tested. It replaces the tilt rows of the study of 24 December further down and adds the two new brackets.
+
+| Bracket | Bolts hold | Mass | Allowed tilt | As planned: part, bolts | Tilted by 5° | Tilted by 10° |
+|---|---|---|---|---|---|---|
+| Contest version | walls and rings | 284.5 g | **1.4°** (not 1.7°) | 651, 512 | **844**, 527 | **1122**, 539 |
+| Contest version | walls | 284.5 g | none: it misses a limit without any tilt | 683, **631** | – | – |
+| Repaired 254 g design | walls | 268.4 g | none: it misses a limit without any tilt | 691, **687** | – | – |
+| New: 5% side force | walls | 296.9 g | none: it misses a limit without any tilt | **712**, 546 | **847**, 558 | **963**, 567 |
+| New: 5° tilt | walls | 297.9 g | **6.0°** (not 6.3°) | 663, 547 | 687, 560 | **808**, 577 |
+| GE's winner | walls | 343.3 g | none: it misses a limit without any tilt | **1234**, **759** | **2267**, **790** | **2005**, **822** |
+
+Highest stress, at most, in MPa: in the part (limit 706) and closer than 10 mm to a bolt (limit 600). This table takes GE's four loads only. The two new brackets were designed for more, and under all of those they read 712, 549 (side force) and 680, 551 (5° tilt). **Bold**: over the limit. A stress that still rises has no bound, and then the number is no upper bound either: GE's winner at 5°. The winner reads 1,234 and 759 MPa here and at most 1,260 and 737 in its own check, because this study fills its surface with larger elements.
+
+![Mass against allowed tilt](../images/ge_tilt.png)
+
+### What it says
+
+1. **`ge_side5` misses its limit as planned already**, by 0.7% (711.3 of 706 MPa, in torsion at (-65, -59, 22)), so no tilt is allowed. A side force of 5% in the design was not enough.
+2. **`ge_tilt5` passes up to 6°**, although it was designed for 5° along the pin only. At 6.3° it misses.
+3. **The contest version passes up to 1.4°**, held at the walls and the rings. Held at the walls only it misses near the bolts without any tilt.
+4. **The stress decides in the part and not at the bolts**: near the bolts both new brackets stay below 600 MPa even at 10°.
+5. **GE's winner misses at every angle.** At 5° its stress still rises at one place, so there is no bound.
+
+### Two ways to tilt
+
+*Any side* is the question of the table: every load, one at a time, may tilt towards any side; for torsion it is the axis of the moment. 72 directions are tried on the mesh of the whole part, and for every load the worst one for the part and
+the worst one near the bolts go to the verifier. The size of a load never changes.
+
+*Along the pin* is what the two new brackets were designed for: every pull tilts towards one end of the pin and towards the other, and torsion stays. `ge_tilt5` passes 6.0° that way and not 6.1°. So the other directions cost it almost nothing.
+
+### How the allowed angle was found
+
+A scan over all angles on one mesh, corrected so that it agrees with the angles that the verifier has judged, says where a limit is reached. That angle went to the verifier, and then the next one, until one angle passes and one at most 0.3° above it does not.
+So the angles were checked, not interpolated. They are good to about 0.3°, and the stress behind them to about 3%. For `ge_tilt5` 3% of stress is worth about 1°, so read the 6° as 5 to 7°.
+
+### The verdicts that got friendlier
+
+The second verifier failed `ge_tilt5`, because it saw the stress rise at one place that the third verifier says settles. A verdict that gets friendlier is suspicious, so each such place got a second look (`second_look.py`): the stress at *fixed points* on five meshes, each twice as fine as the one before. Beside a sharp corner the steps do not get smaller. Here they do:
+
+| Part, load | Place | Stress at the hottest fixed point, MPa | It |
+|---|---|---|---|
+| `ge_tilt5`, `vertical left` | (-82, -23, 38) | 533.3, 543.7, 548.7, 550.2, 550.4 | settles |
+| `ge_tilt5`, `vertical` | (-82, -23, 38) | 512.5, 522.6, 527.4, 528.8, 529.1 | settles |
+| `ge_tilt5`, `vertical` tilted by 5° | (-82, -23, 38) | 532.0, 542.4, 547.3, 548.8, 549.1 | settles |
+| `ge_tilt5`, `diagonal` tilted by 5°, worst for the bolts | (-66, -46, 28) | 496.7, 505.8, 510.0, 511.1, 511.5 | settles |
+| `ge_side5`, `diagonal left` | (-82, -52, 25) | 624.4, 643.4, 651.6, 654.3, 655.5 | settles, but the part misses its limit elsewhere |
+
+So `ge_tilt5` passes, as planned and tilted by 5°. All these places are far below 706 MPa. The highest value *anywhere* in the ball climbs a little longer than at the fixed points, because a finer mesh has more points to find it with: that misled the second verifier. The five looks used a small ball (2.5 elements, the verifier takes 4.5), because five meshes in the large one do not fit into the memory.
+
+---
+
+# The study of 24 December
+
+**Calculated with the verifier of that day, which was replaced three times since.** Its rows for 5° and 10° are out of date, see above. The rows for 10% more load and thinner walls were not calculated again: with the third verifier the bracket reads about 1% higher as planned
+(650.6 instead of 645), so its miss with 10% more load gets larger and not smaller.
 
 24 December 2026. Calculated with the frozen verifier; nothing was designed again. Made by `robustness.py`, tables by `tables.py`.
 "At most" is the verifier's upper bound, "computed" the highest value it calculated at a place that settles. All in MPa, linear model.
@@ -38,7 +96,7 @@ bolts: it stops looking once a part has clearly missed a limit elsewhere. One me
 1. **Sideways is the weak direction.** For every load the worst tilt points along the axis of the pin. GE's four load cases have no force in that
    direction, so the optimizer put nothing there to carry one. 5° of tilt is a side force of only 9% of the load.
 2. **The winner has the same weakness.** At 10° the highest computed stress grows by 71% in ours and by 63% in the winner. Ours stays lower in every case.
-3. **The 9% to spare is all there is.** The stress grows in step with the load, so our bracket reaches its limit at 9.5% more load.
+3. **The 9% to spare is all there is.** The stress grows in step with the load, so our bracket reaches its limit at 9.5% more load (8.5% with the third verifier).
 4. **0.1 mm less wall costs 2%.** The print's accuracy matters much less than the direction of the load.
 5. A miss here means that the calculated stress passes the chosen limit of 706 MPa. It does not say that the part breaks.
 
