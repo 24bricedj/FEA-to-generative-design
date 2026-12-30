@@ -6,6 +6,7 @@ A first piston: its temperature, and its stress from the gas pressure alone, fro
     python break-testing/piston_study.py crown [mm]         the solid piston with the gallery in the check with heat, with and without that oil: the crown, where the gas presses
     python break-testing/piston_study.py finished           the part that `caldera run examples/piston_pressure.yaml --out <results>/piston` has made
     python break-testing/piston_study.py finished <folder>  the same for another results folder
+    python break-testing/piston_study.py finished-dry [folder]   the same part once with the oil on its inside and once without
 
 Loads, heat and supports come from examples/piston_heat.yaml, with a source for every value or the word ASSUMPTION.
 The temperature is calculated on linear tets (caldera/heat.py), the displacement and the stress on quadratic tets with a temperature that changes inside every
@@ -29,10 +30,10 @@ sys.path.insert(0, str(ROOT))
 from caldera import heat, store                                                                 # noqa: E402
 from caldera import heat_quadratic as hq                                                        # noqa: E402
 from caldera.element import add_midpoints, fix_orientation, mises, signed_volumes                # noqa: E402
-from caldera.heat_check import check_heat                                                       # noqa: E402
+from caldera.heat_check import check_heat, where_read                                                       # noqa: E402
 from caldera.geometry import load_geometry                                                      # noqa: E402
 from caldera.loads import hang, rigid_body_modes                                                # noqa: E402
-from caldera.mesh import boundary_faces                                                         # noqa: E402
+from caldera.mesh import boundary_faces, typical_size                                                         # noqa: E402
 from caldera.model import build_model                                                           # noqa: E402
 from caldera.problem import load_problem                                                        # noqa: E402
 from caldera.regions import Region                                                              # noqa: E402
@@ -225,19 +226,38 @@ def last_part(folder):
     return part, best, file
 
 
-def finished(folder):
+def finished(folder, both_ways=False):
     """The part that was designed for the pressure alone, now with the heat. The faces that the design has made are inside the piston, so they get the oil of `inside`."""
     problem = load_problem(FILE)
     part, best, file = last_part(folder)
     X, T = part.nodes, fix_orientation(part.nodes, part.tets)
     heated = heated_surfaces(X, boundary_faces(T)[0], part.regions)
     exclude = build_model(problem, load_geometry(problem.geometry, problem.regions)).exclude
+    if both_ways:
+        return finished_dry(problem, part, X, T, heated, exclude)
     a = analyse(problem, X, T, part.regions, exclude, problem.heat.surfaces, heated)
     s = summary(problem, a, heated, problem.heat.surfaces) | dict(met_every_check_without_heat=best["ok"], file=file.name)
     show("the finished part", s)
     print("  areas of the heat (mm^2): " + ", ".join(f"{k} {v:.0f}" for k, v in s["area_mm2"].items()))
     keep("finished", a)
     write("finished", {"the finished part": s})
+
+
+def finished_dry(problem, part, X, T, heated, exclude):
+    """The finished part with and without the oil on `inside`, on one mesh, so nothing says how far the numbers would still move. The crown and the top land carry only pressure,
+    so their stress counts here too (heat_check.where_read), unlike in the study of 28 December."""
+    oil, a, done = problem.heat.surfaces, {}, {}
+    read = where_read(problem, part.regions, X, exclude, typical_size(signed_volumes(X, T)))
+    for name, surfaces in (("with", oil), ("without", [s for s in oil if s.region != "inside"])):
+        a[name] = analyse(problem, X, T, part.regions, exclude, surfaces, heated, whole=a["with"]["whole"] if a else None)
+        a[name]["read"] = read
+        done[f"{name} oil inside"] = s = summary(problem, a[name], heated, surfaces)
+        show(f"the finished part {name} oil inside", s)
+        keep(f"finished_{name}_oil", a[name])
+    at = lambda k: {load: v[read] for load, v in a[k]["stress"].items()}
+    done["difference"] = compare(at("with"), at("without"), a["without"]["temperature"], a["with"]["temperature"])
+    print("  difference: " + json.dumps(done["difference"]))
+    write("finished_dry", done)
 
 
 def heated_surfaces(X, faces, have):
@@ -275,5 +295,7 @@ if __name__ == "__main__":
         crown(float(sys.argv[2]) if len(sys.argv) > 2 else 4.0)
     elif sys.argv[1:2] == ["finished"]:
         finished(Path(sys.argv[2]) if len(sys.argv) > 2 else RESULTS/"piston")
+    elif sys.argv[1:2] == ["finished-dry"]:
+        finished(Path(sys.argv[2]) if len(sys.argv) > 2 else RESULTS/"piston", both_ways=True)
     else:
         raise SystemExit(__doc__)
