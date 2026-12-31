@@ -45,6 +45,7 @@ against such a corner. It names every edge to round, with its two ends, its leng
 ```bash
 caldera run    problem.yaml --design rho.npy    # a density: make its part, verify it, strengthen it where it is too hot
 caldera verify part.stl problem.yaml            # a finished part: only judge it
+caldera fill part.stl problem.yaml              # before printing: fill its flat pits. Only adds material, then verify it again
 ```
 
 `rho.npy` holds one number from 0 to 1 per element of the mesh in the problem file, before filter and projection, as the scripts of Phases 7 to

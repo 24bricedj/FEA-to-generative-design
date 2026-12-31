@@ -520,7 +520,9 @@ with 2.5.5. MMA's last steps wander between designs that differ by 0.1%, and the
    although the settings of finding 47 were on. `verifier-2` got these settings only on 28 December, and without them it had 8.32 g there on Linux.
 57. **A run that is started again makes another part** (30 December, calculated, not tested). The saved step of the optimizer does not say that its round has finished. So every new start does one more iteration, and the rest of the design follows from another shape. Found when the three heated parts were
    designed again: no commit had changed their numbers. The final check gives the old parts their old numbers, but the old parts had been made with 4 threads (finding 41), and two of them with restarts. With 4 threads and the same restarts the published files come out again, byte for byte.
-   The bracket for force and heat weighs 39.93 g that way, 40.31 g with 4 threads in one go, and 40.43 g with 16 threads. All of them meet their limits. **Not repaired:** nothing in the optimizer was changed for this. Until then a published part is made in one go, in an empty folder.
+   The bracket for force and heat weighs 39.93 g that way, 40.31 g with 4 threads in one go, and 40.43 g with 16 threads. All of them meet their limits. Not repaired on that day.
+   **Repaired on 30 December, later** (branch `print-ready`): the optimizer asks before every step, and not only after one, whether the last one was the end, from the saved history alone. So steps that older versions saved are covered too. A run that was cut off in any stage already gave the same numbers to the
+   last bit, only the finished round did not. Runs in one go have not changed: five fingerprints, one of them of a finished STL, are the same before and after. Not covered: another number of threads (finding 41), and the multigrid solver that takes over when PARDISO is missing, because it starts from random numbers.
 
 ## The review of the heat work, 29 December 2026
 
