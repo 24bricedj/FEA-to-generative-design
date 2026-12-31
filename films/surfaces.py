@@ -137,7 +137,7 @@ class Shapes:
         skin = skin.compute_normals(cell_normals=True, point_normals=False, split_vertices=False, consistent_normals=True, auto_orient_normals=True)      # the cut leaves triangles that face inward
         X, F = np.asarray(skin.points, float), skin.faces.reshape(-1, 4)[:, 1:]
         cut = np.abs(np.asarray(skin.point_data["f"])) < 1e-9                    # on the level: may be smoothed. The outside of the design space stays
-        out, rounds = on_the_outside(X, F, np.asarray(skin.point_data["f"])), 12 if self.ends is None else 40
+        out, rounds = on_the_outside(X, F, np.asarray(skin.point_data["f"])), 12 if self.ends is None else 220
         X = smoothed(X, F, cut & out, rounds, along=True)                        # the rim first, inside the face that it runs along
         return smoothed(X, F, cut & ~out, rounds), F, np.asarray(skin.point_data["field"]), mass
 
@@ -165,7 +165,7 @@ def smoothed(X, F, free, rounds=12, along=False):
         free = free & (np.asarray(A.sum(axis=1)).ravel() == 2)
     each, X = np.maximum(np.asarray(A.sum(axis=1)).ravel(), 1)[:, None], X.copy()
     for k in range(2*rounds):
-        X[free] += (0.5 if k % 2 == 0 else -0.52)*((A @ X)/each - X)[free]
+        X[free] += (0.5 if k % 2 == 0 else -0.508)*((A @ X)/each - X)[free]
     return X
 
 

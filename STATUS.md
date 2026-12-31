@@ -1,6 +1,6 @@
 # Status of CALDERA
 
-Branch `print-ready`, 30 December 2026. `release-1` is in `main` (PR 18). Every number here is calculated, not tested: nothing has been printed or loaded yet.
+Branch `content` (on top of `print-ready`), 30 December 2026. `release-1` is in `main` (PR 18). Every number here is calculated, not tested: nothing has been printed or loaded yet.
 The reports, one page each: [SIDE_LOADS_REPORT.md](SIDE_LOADS_REPORT.md), [HEAT_REPORT.md](HEAT_REPORT.md), and the older [NIGHT_REPORT_2.md](NIGHT_REPORT_2.md) and [DAY_REPORT.md](DAY_REPORT.md).
 
 How each part got there, the comparison with the phase scripts and the findings 1 to 58 (code and documents name them by number) are in [docs/HISTORY.md](docs/HISTORY.md).
@@ -63,9 +63,11 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 - **Heat:** the optimizer knows it, with the gradient that Dexter derived (`caldera/coupled.py`), and `caldera run` takes limits on temperature and stress together. Such a part is **checked, not verified**: the verifier does not know heat, and `verify` refuses it. Evidence and numbers: [HEAT_REPORT.md](HEAT_REPORT.md). The piston: [docs/PISTON.md](docs/PISTON.md).
 - None of the three parts was close to buckling (finding 34), but that was checked once, with a separate script and slightly lighter versions of them.
 
+- **Films:** `caldera run --frames` saves every step of the optimizer, and `films/` makes vertical clips and GLB files from it ([films/README.md](films/README.md)). Only our own examples, never a shape of GE or SimJEB. The part is the same to the last bit with and without it. The clips are in `results/content/`, on this computer only.
+
 ## Left, in this order
 
-1. **Read and merge the pull request of `print-ready` into `main`.** PR 18 (`release-1`) is merged. PR 10 (the plate's cure) is not in it and stays a draft.
+1. **Read and merge the pull request of `print-ready` (PR 19) into `main`**, then the one of `content`, which sits on top of it. PR 18 (`release-1`) is merged. PR 10 (the plate's cure) is not in it and stays a draft.
 2. **Your own upright**, planned for 5 to 10 January: put its STEP file, loads, material and hub limit into `examples/upright.yaml`. `check` names what does
    not fit within seconds.
 3. **Print one part, load it, measure it.** One measured number is worth more than another mesh study. The upright is the right part for it. For real loads on a GE bracket it is `ge_tilt5`. For the resin test print the filled `ge_tilt5` and GE's winner: predictions, orientation and reasons are in [PRINT_TEST_2026-12-30.md](break-testing/PRINT_TEST_2026-12-30.md), the files in `results/print-ready/`.

@@ -83,7 +83,7 @@ def mirrored(tree):
     where, split, ramp, ray, pick = (n.new(k) for k in ("ShaderNodeTexCoord", "ShaderNodeSeparateXYZ", "ShaderNodeValToRGB", "ShaderNodeLightPath", "ShaderNodeMixShader"))
     room = n.new("ShaderNodeBackground")
     ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[1].position = 0.0, 0.9
-    ramp.color_ramp.elements[0].color, ramp.color_ramp.elements[1].color = (0.05, 0.055, 0.065, 1), (0.50, 0.53, 0.58, 1)
+    ramp.color_ramp.elements[0].color, ramp.color_ramp.elements[1].color = (0.05, 0.055, 0.065, 1), (0.26, 0.28, 0.31, 1)
     l.new(where.outputs["Generated"], split.inputs[0])
     l.new(split.outputs["Z"], ramp.inputs["Fac"])
     l.new(ramp.outputs["Color"], room.inputs["Color"])
@@ -126,11 +126,11 @@ def studio(samples, high):
     cam.rotation_euler = (-cam.location).to_track_quat("-Z", "Y").to_euler()
     s.collection.objects.link(cam)
     s.camera = cam
-    lamp("key", (-3.0, -3.0, 3.6), (0, 0, 0), (2.6, 2.6), 190, (1.0, 0.96, 0.90))
+    lamp("key", (-3.0, -3.0, 3.6), (0, 0, 0), (2.6, 2.6), 150, (1.0, 0.96, 0.90))
     lamp("fill", (4.0, -2.6, 0.8), (0, 0, 0), (1.6, 4.0), 60, (0.80, 0.90, 1.0))
-    lamp("rim", (1.2, 4.0, 2.6), (0, 0, 0), (4.5, 1.0), 190, (0.85, 0.93, 1.0))
-    lamp("top", (0, 0, 4.5), (0, 0, 0), (3.0, 3.0), 90)
-    lamp("front", (-0.6, -5.2, -1.6), (0, 0, 0), (3.5, 0.7), 26)
+    lamp("rim", (1.2, 4.0, 2.6), (0, 0, 0), (4.5, 1.0), 110, (0.85, 0.93, 1.0))
+    lamp("top", (0, 0, 4.5), (0, 0, 0), (3.0, 3.0), 24)
+    lamp("front", (-0.6, -5.2, -1.6), (0, 0, 0), (3.5, 0.7), 40)
     glow = bpy.data.meshes.new("backdrop")                                   # a faint light in the middle of the dark, seen by the camera alone
     glow.from_pydata([(-9, -16, 0), (9, -16, 0), (9, 16, 0), (-9, 16, 0)], [], [(0, 1, 2, 3)])
     o = bpy.data.objects.new("backdrop", glow)
@@ -239,6 +239,7 @@ def render(folder, film, only, samples):
                 bpy.data.meshes.remove(old)
                 now[o.name] = shape
             own.rotation_euler = (0, 0, math.radians(film["turn"][k]))
+        pivot.scale = (film["zoom"][k] if "zoom" in film else 1.0,)*3
         if pair:
             show_arrow(pair, film["arrows"][k], film["arrow_thick"])
         s.render.filepath = str(file)

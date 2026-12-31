@@ -57,7 +57,7 @@ def legend(folder, name, low, high, line=1545):
     im[line - 9:line + 9, 290:790] = (255*matplotlib.colormaps[name](np.linspace(0, 1, 500))[None]).astype(np.uint8)
     Image.fromarray(im).save(folder/"bar.png")
     y = 1 - line/1920
-    return [words(low, (0.205, y), 34, color=GREY, row=1), words(high, (0.80, y), 34, color=GREY, row=2)]
+    return [words(low, (0.20, y), 34, color=GREY, row=1), words(high, (0.82, y), 34, color=GREY, row=2)]
 
 
 def fresh(name):
@@ -93,6 +93,12 @@ def swing(first, last, pictures):
     """A slow turn that starts and ends gently."""
     t = np.linspace(0, 1, pictures)
     return (first + (last - first)*(0.75*t + 0.25*t*t*(3 - 2*t))).tolist()
+
+
+def closer(last):
+    """The camera moves in while the block turns into a smaller part."""
+    t = np.clip((np.arange(GROW + HOLD) - 90)/(GROW - 90), 0, 1)
+    return (1 + (last - 1)*t*t*(3 - 2*t)).tolist()
 
 
 def one(job):
@@ -143,7 +149,7 @@ def mount_grows():
     write(folder, "end", X, F)
     p, r = part("mount", m.nodes, "y")
     p["shapes"] = files + ["end.npz"]*HOLD
-    note(folder, pictures=GROW + HOLD, scale=1.12/r, look_down=20, turn=swing(-58, 40, GROW + HOLD), parts=[p],
+    note(folder, pictures=GROW + HOLD, scale=0.98/r, look_down=17, turn=swing(-58, 40, GROW + HOLD), zoom=closer(1.2), parts=[p],
          words=[*counting(masses, summary("engine_mount")["mass_g"], (0.5, 0.86), 130, row=3), words("engine mount, three loads", (0.5, 0.79), 44, color=GREY, row=4),
                 words(LINE, (0.5, 0.155), 44, color=GOLD, row=5)])
 
@@ -180,7 +186,7 @@ def mount_loads():
     p, r = part("mount", m.nodes, "y")
     p["shapes"] = shapes
     n = len(shapes)
-    note(folder, pictures=n, scale=1.02/r, look_down=18, turn=swing(-50, 40, n), parts=[p], arrows=arrows, arrow_thick=1.7, bar=True,
+    note(folder, pictures=n, scale=1.14/r, look_down=18, turn=swing(-50, 40, n), parts=[p], arrows=arrows, arrow_thick=1.7, bar=True,
          words=[words(f"{summary('engine_mount')['mass_g']:.1f} g", (0.5, 0.86), 130, 0, n, bold=True, row=3), *text, words(LINE, (0.5, 0.155), 44, 0, n, color=GOLD, row=5),
                 *[{**w, "to": n} for w in legend(folder, "turbo", "0", f"{top} MPa")]])
 
@@ -208,10 +214,10 @@ def brackets():
             q, y = study[what], 0.5 + high/3.75
             limits = {k["name"].split(" (")[0]: (k["value"], k["limit"], k["met"]) for k in q["limits"]}
             (T, Tmax, cool), (s_, smax, strong) = limits["max_temperature"], limits["max_stress"]
-            text += [words(name, (0.5, y + 0.205), 44, color=GREY, row=row), *counting(masses, q["mass_g"], (0.5, y + 0.163), 88, row=row + 1),
-                     words(f"{T:.1f} of {Tmax:.0f} °C, {s_:.0f} of {smax:.0f} MPa: " + ("meets both limits" if cool and strong else "misses both limits" if not cool and not strong else "misses a limit"), (0.5, y - 0.148), 38, GROW,
+            text += [words(name, (0.5, y + 0.200), 44, color=GREY, row=row), *counting(masses, q["mass_g"], (0.5, y + 0.160), 84, row=row + 1),
+                     words(f"{T:.1f} of {Tmax:.0f} °C, {s_:.0f} of {smax:.0f} MPa: " + ("meets both limits" if cool and strong else "misses both limits" if not cool and not strong else "misses a limit"), (0.5, y - 0.142), 38, GROW,
                            color=(0.55, 0.9, 0.6) if cool and strong else (1.0, 0.45, 0.4), row=row + 4)]
-    note(folder, pictures=GROW + HOLD, scale=1.0/r, look_down=10, turn=swing(-38, 34, GROW + HOLD), parts=parts, bar=True,
+    note(folder, pictures=GROW + HOLD, scale=0.90/r, look_down=10, turn=swing(-38, 34, GROW + HOLD), parts=parts, bar=True,
          words=[*text, words(LINE, (0.5, 0.055), 44, color=GOLD, row=9), *legend(folder, "plasma", "20 °C", "52 °C", line=1745)])
 
 
