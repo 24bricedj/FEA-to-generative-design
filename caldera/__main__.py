@@ -5,6 +5,8 @@ The command line.
     caldera preview problem.yaml            a coarse design, not verified
     caldera run     problem.yaml            the finished, verified part
     caldera verify  part.stl problem.yaml   judge a part that was made elsewhere
+    caldera new     "rear bracket"          a blank problem file with the questions of docs/INTAKE.md
+    caldera report  results/part            the result on two sheets, for the customer
     caldera fill    part.stl problem.yaml   before printing: fill the flat pits of a finished part. Verify it again afterwards
 
 Exit code: 0 everything is fine, 1 a finished part misses a limit or a printing check, or a pit could not be filled,
@@ -14,6 +16,7 @@ import argparse
 import sys
 
 from . import __version__
+from .customer import new, write_customer_report
 from .pipeline import KNOWN, check, fill, run, verify_stl
 
 
@@ -38,10 +41,22 @@ def main(argv=None):
         if name == "run":
             p.add_argument("--design", metavar="RHO.npy", help="a density that exists already, one number per element of the mesh: it is made into a verified part and not optimized")
             p.add_argument("--rounds", type=int, default=4, help="corrections after a missed limit; the last two only add material to the best part (default: %(default)s)")
+    p = sub.add_parser("new", help="a blank problem file with the questions for a new part", description="a blank problem file. `caldera check` names every blank that is left")
+    p.add_argument("name", help="name of the part")
+    p.add_argument("-o", "--out", default=".", help="folder (default: this one)")
+    p = sub.add_parser("report", help="the result of a run on two sheets, for the customer", description="writes customer.html from the files in a results folder. Nothing is calculated")
+    p.add_argument("folder", help="results folder of a finished run")
+    p.add_argument("--about", metavar="problem.yaml", help="take the `about` block from this file, if the result is older than its block")
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)            # so a log file grows while a long run works
     try:
+        if a.command == "new":
+            print(f"{new(a.name, a.out)}: answer the questions in it, then `caldera check` it")
+            return 0
+        if a.command == "report":
+            print(write_customer_report(a.folder, a.about))
+            return 0
         if a.command == "check":
             check(a.problem)
             return 0

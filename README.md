@@ -48,6 +48,8 @@ caldera preview examples/engine_mount.yaml       # a coarse design in a minute o
 caldera run     examples/engine_mount.yaml       # the real thing: results/engine_mount/report.html, part.stl
 caldera run     problem.yaml --frames            # the same part, and every step of the optimizer on disk, for a film (films/README.md)
 caldera verify  part.stl problem.yaml            # judge a part that was made elsewhere
+caldera new     "rear bracket"                   # a blank problem file with the questions of docs/INTAKE.md
+caldera report  results/part                     # the result on two sheets, for the customer
 caldera fill    part.stl problem.yaml            # before printing: fill its flat pits, then verify it again
 caldera run     problem.yaml --design rho.npy    # make a verified part from a density that exists already
 ```

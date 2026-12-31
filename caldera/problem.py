@@ -273,6 +273,7 @@ class Problem:
     settings: Settings = field(default_factory=Settings)
     source: Path = None
     heat: Heat = None                  # None: the problem has no heat
+    about: dict = field(default_factory=dict)              # who stands behind the numbers, for the customer's report. Nothing is calculated with it
 
 
 # ---------------------------------------------------------------------------- checking
@@ -312,6 +313,13 @@ def _positive(x, where):
     if not np.isfinite(x) or x <= 0:
         raise ProblemError(f"{where} must be positive, got {x:g}")
     return x
+
+
+def blanks(value, where=""):
+    """The places of a problem file that still have the ??? of `caldera new`, or nothing at all behind their name, as readable paths. A whole block may stay empty."""
+    inside = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
+    here = lambda k: f"{where}[{k}]" if isinstance(value, list) else f"{where}.{k}" if where else str(k)
+    return [where] if isinstance(value, str) and "???" in value or value is None and where.strip("abcdefghijklmnopqrstuvwxyz_") else [b for k, v in inside for b in blanks(v, here(k))]
 
 
 class _Reader:
@@ -640,10 +648,18 @@ class _Reader:
             if objective == "compliance" and not loads:
                 raise ProblemError(f"objective 'compliance': the load case {name!r} has no load, and compliance is the work of the loads")
 
+    def about(self):
+        """Who gave the numbers and what they are worth. Words only, and a list of the estimates."""
+        a = _table(self.raw.get("about") or {}, "about", (), ("customer", "loads_from", "estimates", "load_cycles", "made_by"))
+        return {k: [str(e) for e in _list(v, "about.estimates")] if k == "estimates" else str(v) for k, v in a.items() if v is not None}
+
     def read(self):
         """All blocks, in an order where each finds the names it refers to, and whether they make sense together."""
         top = ("name", "units", "geometry", "material", "regions", "keep", "void", "supports", "load_cases",
-               "objective", "constraints", "stress", "manufacturing", "settings", "heat")
+               "objective", "constraints", "stress", "manufacturing", "settings", "heat", "about")
+        left = blanks(self.raw)
+        if left:
+            raise ProblemError(f"{len(left)} blank{'s are' if len(left) > 1 else ' is'} left (marked with ???, or empty): " + ", ".join(left))
         _table(self.raw, "problem file", ("geometry", "material", "regions", "supports", "load_cases", "objective"), top)
         self.units()
         material = self.material()
@@ -689,7 +705,7 @@ class _Reader:
             supports=supports, load_cases=self.cases, objective="compliance" if objective == "compliance" else "mass",
             constraints=c, stress=self.stress(), manufacturing=manufacturing, settings=self.settings(),
             keep=[self.zone(z, f"keep[{i}]") for i, z in enumerate(self.raw.get("keep") or [])],
-            void=void, heat=heat)
+            void=void, heat=heat, about=self.about())
 
 
 def is_shape(selector):

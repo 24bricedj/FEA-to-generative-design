@@ -6,6 +6,12 @@
 # and open results/engine_mount/report.html. To use your own part, export its design space as
 # STEP and change this file. Numbers without a unit are mm, N, MPa.
 name: Engine mount
+about:                               # who stands behind the numbers, for `caldera report`. Nothing is calculated with it
+  customer: nobody, this is an example
+  loads_from: made up for this example, not measured and not calculated
+  estimates: [all three loads, the whole space around the part]
+  load_cycles: not known. A real engine mount sees millions
+  made_by: not decided
 geometry:
   file: engine_mount.step            # made by make_engine_mount.py
   mesh_size: 2.5                     # smaller finds finer members and takes longer
