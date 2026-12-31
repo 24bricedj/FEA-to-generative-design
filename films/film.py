@@ -1,6 +1,8 @@
 """
 One film from a folder of surfaces (scenes.py), 1080 x 1920, 30 pictures per second. Runs inside Blender:
 
+    ... -- FOLDER --wide        the same film as 1920 x 1080, without words -> FOLDER_wide.mp4
+
     blender -b -P films/film.py -- FOLDER --test 0,120,300        a few single pictures, to look at
     blender -b -P films/film.py -- FOLDER                         all pictures, then FOLDER.mp4 and FOLDER_text.mp4
 
@@ -18,7 +20,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-WIDE, HIGH, RATE = 1080, 1920, 30
+WIDE, HIGH, RATE, TAIL = 1080, 1920, 30, ""
 ORANGE = (1.0, 0.30, 0.03)
 
 
@@ -121,8 +123,9 @@ def studio(samples, high):
     s.world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.010, 0.012, 0.016, 1)
     mirrored(s.world.node_tree)
     cam = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
-    cam.data.lens, cam.data.sensor_fit, cam.data.sensor_width = 70, "HORIZONTAL", 36
-    away = 1/math.sin(math.atan(18/70))*1.04                                 # so that the ball of radius 1 just fits into the width
+    cam.data.lens, cam.data.sensor_fit = 70, "HORIZONTAL" if WIDE < HIGH else "VERTICAL"            # the shorter side counts
+    cam.data.sensor_width = cam.data.sensor_height = 36
+    away = 1/math.sin(math.atan(18/70))*1.04                                 # so that the ball of radius 1 just fits into the shorter side
     cam.location = Vector((0, -math.cos(high), math.sin(high)))*away
     cam.rotation_euler = (-cam.location).to_track_quat("-Z", "Y").to_euler()
     s.collection.objects.link(cam)
@@ -133,7 +136,7 @@ def studio(samples, high):
     lamp("top", (0, 0, 4.5), (0, 0, 0), (3.0, 3.0), 24)
     lamp("front", (-0.6, -5.2, -1.6), (0, 0, 0), (3.5, 0.7), 40)
     glow = bpy.data.meshes.new("backdrop")                                   # a faint light in the middle of the dark, seen by the camera alone
-    glow.from_pydata([(-9, -16, 0), (9, -16, 0), (9, 16, 0), (-9, 16, 0)], [], [(0, 1, 2, 3)])
+    glow.from_pydata([(-16, -16, 0), (16, -16, 0), (16, 16, 0), (-16, 16, 0)], [], [(0, 1, 2, 3)])
     o = bpy.data.objects.new("backdrop", glow)
     o.parent, o.location = cam, (0, 0, -away - 9)
     for ray in ("diffuse", "glossy", "shadow", "transmission", "volume_scatter"):
@@ -225,7 +228,7 @@ def render(folder, film, only, samples):
     pair = arrow(plain("arrow", ORANGE, 0.9)) if film.get("arrows") else None
     for o in pair or ():
         o.parent = objects[0][0]
-    out = folder/("test" if only else "pictures")
+    out = folder/(("test" if only else "pictures") + TAIL)
     out.mkdir(exist_ok=True)
     s.render.image_settings.file_format, s.render.image_settings.color_mode = "PNG", "RGB"
     now, t0, made = {}, time.time(), 0
@@ -259,7 +262,7 @@ def join(folder, film, text, still=None):
     s.frame_start, s.frame_end = 1, film["pictures"]
     strips = s.sequence_editor_create().strips
     fonts = {bold: bpy.data.fonts.load(f"C:/Windows/Fonts/{file}") for bold, file in ((False, "segoeui.ttf"), (True, "segoeuib.ttf"))} if text else {}
-    where = folder/("test" if still is not None else "pictures")
+    where = folder/(("test" if still is not None else "pictures") + TAIL)
     if still is not None:
         s.frame_start = s.frame_end = 1
         strips.new_image("picture", str(where/f"{still:04d}.png"), 1, 1)
@@ -294,7 +297,7 @@ def join(folder, film, text, still=None):
     s.render.image_settings.file_format = "FFMPEG"
     f = s.render.ffmpeg
     f.format, f.codec, f.constant_rate_factor, f.ffmpeg_preset, f.gopsize = "MPEG4", "H264", "HIGH", "GOOD", 15
-    s.render.filepath = str(folder.parent.parent/"clips"/f"{folder.name}{'_text' if text else ''}.mp4")
+    s.render.filepath = str(folder.parent.parent/"clips"/f"{folder.name}{'_text' if text else TAIL}.mp4")
     Path(s.render.filepath).parent.mkdir(exist_ok=True)
     bpy.ops.render.render(animation=True)
     print("made", s.render.filepath, flush=True)
@@ -306,12 +309,15 @@ if __name__ == "__main__":
     p.add_argument("--test", type=lambda t: [int(k) for k in t.split(",")])
     p.add_argument("--samples", type=int, default=96)
     p.add_argument("--join-only", action="store_true")
+    p.add_argument("--wide", action="store_true")
     a = p.parse_args(sys.argv[sys.argv.index("--") + 1:])
+    if a.wide:
+        WIDE, HIGH, TAIL = 1920, 1080, "_wide"
     film = json.loads((a.folder/"film.json").read_text(encoding="utf-8"))
     if not a.join_only:
         render(a.folder, film, a.test, a.samples)
-    for k in a.test or ():
+    for k in () if a.wide else a.test or ():
         join(a.folder, film, True, still=k)
     if not a.test:
-        for text in (False, True):
+        for text in (False,) if a.wide else (False, True):
             join(a.folder, film, text)

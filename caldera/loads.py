@@ -12,6 +12,8 @@ New here:
     pressure_load   constant pressure on a surface
     free_motions    which rigid motions the supports leave free
     hang            a few single DOFs that stop those motions (for ball joints)
+    piston_loads    what a crank drive does to its piston, from Dexter's hand derivation
+    upright_loads   what a car does to its front upright, from Dexter's hand derivation
 """
 import numpy as np
 
@@ -147,6 +149,39 @@ def pressure_load(nodes, faces, ndof, p):
         for k in range(3):
             np.add.at(F, 3*faces[:, corner] + k, push[:, k])
     return F
+
+
+# -------------------------------------- the forces on two parts, as Dexter derived them by hand on 31 December 2026
+def piston_loads(angle, pressure, crank_radius, rod_length, rpm, mass, bore):
+    """The forces on a piston. SI units, but the angle of the crank in degrees after the top and the pressure in bar.
+
+        a = -r w^2 (cos t + (r/L) cos 2t),   sin phi = r sin t/L,   F_net = F_gas - m |a|,   F_rod = F_net/cos phi,   N = F_net tan phi
+
+    mass: piston, rings and pin. The acceleration is positive towards the head; the rod force is positive when it is pressed.
+    F_net holds where a is negative, on the upper part of the stroke (at 0 and 15 degrees too). Near the bottom the piston is pushed up,
+    and m |a| would have to be added. The formula is used as it was derived, so do not take the forces from there."""
+    t, w = np.radians(angle), 2*np.pi*rpm/60
+    a = -crank_radius*w**2*(np.cos(t) + crank_radius/rod_length*np.cos(2*t))
+    phi = np.arcsin(crank_radius*np.sin(t)/rod_length)
+    gas = pressure*1e5*np.pi/4*bore**2
+    net = gas - mass*abs(a)
+    return {k: float(v) for k, v in dict(acceleration=a, rod_angle=np.degrees(phi), gas=gas, net=net, rod=net/np.cos(phi), side=net*np.tan(phi)).items()}
+
+
+def upright_loads(mass, wheelbase, track, height, front_share, wheel_radius, caliper_radius, grip, downforce=0.0, g=9.81):
+    """The forces on the outer front upright of a car that corners or brakes as hard as its tires allow. SI units.
+
+        a = mu (m g + D)/m
+        cornering:  dF = m a h/t,   Fz = f ((m g + D)/2 + dF),    Fy = mu Fz,   M = Fy R
+        braking:    dF = m a h/l,   Fz = (f (m g + D) + dF)/2,    Fx = mu Fz,   Fc = Fx R/r_c
+
+    height: of the centre of mass. front_share: how much of the weight, and of the downforce, is on the front axle."""
+    weight = mass*g + downforce
+    a = grip*weight/mass
+    corner = front_share*(weight/2 + mass*a*height/track)
+    brake = (front_share*weight + mass*a*height/wheelbase)/2
+    return dict(acceleration=a, cornering=dict(wheel=corner, side=grip*corner, moment=grip*corner*wheel_radius),
+                braking=dict(wheel=brake, brake=grip*brake, caliper=grip*brake*wheel_radius/caliper_radius))
 
 
 # ------------------------------------------------------------------------- supports

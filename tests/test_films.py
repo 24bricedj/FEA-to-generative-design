@@ -59,3 +59,10 @@ def test_what_has_gone_does_not_come_back(shapes):
             back.append((on & ~seen).mean())
         seen = on
     assert max(back) < 0.01, np.round(back, 3)
+
+
+def test_the_recording_for_the_page_keeps_the_ends_and_more_of_the_start():
+    from web import chosen
+    k = chosen(170)
+    assert k[0] == 0 and k[-1] == 169 and 30 <= len(k) <= 40 and (k < 85).sum() > 1.5*(k >= 85).sum()
+    assert chosen(5).tolist() == [0, 1, 2, 3, 4] or chosen(5)[-1] == 4

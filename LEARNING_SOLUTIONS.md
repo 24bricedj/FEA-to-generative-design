@@ -771,3 +771,10 @@ as well, so it is already the best surface. (The first method was tried on `ge_t
 **4.** If `n_i . N > 0` at all three corners: then every point of the triangle moves by a mix of the three ways, each with a part along +N. So a node may only move if all its triangles look less than 90 degrees away from its direction (the code takes 60). Nodes at sharp outside edges fail that. Nodes of drawn faces stay for another reason: something has to fit there.
 
 **5.** To first order by `(u_j n_j . n_v - u_v)/r_j`. The cone is a fixed weighted mean of these sines, so "no cone above 1.25 degrees" becomes one linear condition per node. Linear conditions, a sum of squares and bounds on u: such a problem has no second-best minimum to get stuck in.
+
+## 35. The loads of a piston and of an upright
+
+1. The pin is at `s = r cos t + L cos phi` above the crank, with `sin phi = r sin t/L`. With the root replaced by its first two terms, `s = r cos t + L - r^2 sin^2 t/(2L)`. Two derivatives at a steady w: `a = -r w^2 (cos t + (r/L) cos 2t)`.
+2. Down (a < 0) around the top, up around the bottom. With r/L = 0.321 the sign turns at t = 74 degrees (`cos t + 0.321 cos 2t = 0`). Up is positive: the gas pushes down, the rod pushes up, so `F_rod cos phi - F_gas = m a`, and `F_rod cos phi = F_gas + m a`. For a < 0 that is `F_gas - m |a|`. For a > 0 it is `F_gas + m |a|`: the formula with the minus sign must not be used there.
+3. Moments about the inner wheels: the load that moves to the outside is `m a h/t` for the whole car. The factor f gives the front axle its share of the weight and the same share of that transfer. In a real car the springs and bars decide this share, so it is an assumption.
+4. Open. It is Dexter's to derive. The numbers in the problem file are an extension and are marked so.
