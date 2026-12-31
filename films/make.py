@@ -3,7 +3,7 @@ One film from start to end: its surfaces, all pictures, and both mp4 files. For 
 
     .venv/Scripts/python films/make.py plate_grows                everything
     .venv/Scripts/python films/make.py plate_grows --look 0,150   only prepare it and render these pictures, to look at
-    add --ready if the surfaces are there already
+    add --ready if the surfaces are there already, and --wide for 1920 x 1080 without words
 
 Blender: winget install BlenderFoundation.Blender
 """
@@ -30,15 +30,16 @@ def main():
     p.add_argument("film", choices=FILMS)
     p.add_argument("--look")
     p.add_argument("--ready", action="store_true")
+    p.add_argument("--wide", action="store_true")
     a = p.parse_args()
     if not a.ready:
         FILMS[a.film]()
-    clips = [CONTENT/"clips"/f"{a.film}{k}.mp4" for k in ("", "_text")]
+    clips = [CONTENT/"clips"/f"{a.film}{k}.mp4" for k in (("_wide",) if a.wide else ("", "_text"))]
     if not a.look:
         for c in clips:
             c.unlink(missing_ok=True)
     # --python-exit-code: otherwise Blender ends with 0 when the script has failed
-    subprocess.run([blender(), "-b", "--python-exit-code", "1", "-P", str(HERE/"film.py"), "--", str(OUT/a.film), *(["--test", a.look] if a.look else [])], check=True)
+    subprocess.run([blender(), "-b", "--python-exit-code", "1", "-P", str(HERE/"film.py"), "--", str(OUT/a.film), *(["--test", a.look] if a.look else []), *["--wide"]*a.wide], check=True)
     if not a.look:
         for c in clips:
             print(f"{c}: {c.stat().st_size/1e6:.1f} MB")
