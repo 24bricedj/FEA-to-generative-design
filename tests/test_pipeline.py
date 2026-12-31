@@ -650,3 +650,10 @@ def test_a_wall_that_is_too_thin_in_the_geometry_file_is_reported_at_once(tmp_pa
                "objective": "compliance", "constraints": {"volume_fraction": 0.5}, "manufacturing": {"min_wall": 2}}
         said.append([n for n in look(job, log=quiet)[1] if "wall of" in n])
     assert len(said[0]) == 1 and "0.60 mm" in said[0][0] and "min_wall" in said[0][0] and said[1] == []
+
+
+def test_a_run_with_an_acceleration_stops_before_the_work(tmp_path):
+    p = load_problem(write_problem(tmp_path))
+    p.acceleration[next(iter(p.load_cases))] = np.array([0, 0, 1000.0])
+    with pytest.raises(ProblemError, match="acceleration.*optimizer"):
+        pipeline._run(p, tmp_path, True, 1, lambda *a: None)

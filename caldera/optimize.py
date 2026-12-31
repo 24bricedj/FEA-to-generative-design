@@ -22,7 +22,7 @@ import numpy as np
 
 from .filters import DesignChain, PDEFilter
 from .mma import GCMMA
-from .problem import ProblemError
+from .problem import ProblemError, refuse_acceleration
 from .responses import Responses
 
 FEASIBLE = 0.02         # a constraint within 2% of its limit counts as met (Phase 10's rule)
@@ -65,6 +65,9 @@ def fingerprint(model):
     return h.hexdigest()[:16]
 
 
+NO_GRADIENT = "the optimizer does not know it: this load depends on the density, and its gradient has to be derived by hand first"
+
+
 def start_design(model):
     """All solid when minimizing mass (Phase 9). When material is limited, spread evenly."""
     r_max = 1.0
@@ -92,6 +95,7 @@ def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, lo
     frames : frames.Frames, optional
         Gets every step, and writes it to disk. It only looks, so the design is the same with and without it.
     """
+    refuse_acceleration(model.problem, NO_GRADIENT)
     s, t0 = model.problem.settings, time.time()
     radius = filter_radius(model)
     chain = DesignChain(PDEFilter(model.nodes, model.tets, radius), model.keep, beta=beta_start)
