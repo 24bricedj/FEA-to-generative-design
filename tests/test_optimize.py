@@ -141,6 +141,53 @@ def test_a_restart_continues_exactly(tmp_path):
     assert np.allclose(resumed.rho, straight.rho, atol=1e-9)
 
 
+class PowerCut(Exception):
+    pass
+
+
+def cut_at(iteration):
+    """A log that ends the program when it hears of this iteration."""
+    def log(text=""):
+        if str(text).startswith(f"it {iteration:3d} "):
+            raise PowerCut
+    return log
+
+
+def test_a_finished_design_does_not_change_when_it_is_started_again(tmp_path):
+    """Finding 57. The saved step did not say that it was the last one, so every new start did one more iteration, and the part came out different."""
+    f, m = tmp_path/"run.npz", model(constraints={"max_stress": 14})
+    whole = optimize(m, quick=True, checkpoint=f, log=quiet)
+    for _ in range(2):
+        again = optimize(m, quick=True, checkpoint=f, log=quiet)
+        assert len(again.history) == len(whole.history)
+        assert np.array_equal(again.rho, whole.rho) and np.array_equal(again.nodal, whole.nodal) and np.array_equal(again.rho_b, whole.rho_b)
+        assert whole.converged and again.converged and again.reason == whole.reason and again.info == whole.info
+
+
+def test_a_finished_design_goes_on_if_it_is_asked_for_more(tmp_path):
+    """The tolerance may change between runs. A design that is finished for a loose one is not for a strict one."""
+    f = tmp_path/"run.npz"
+    loose, strict = (model(constraints={"max_stress": 14}, settings={"tolerance": t}) for t in (0.05, 0.001))
+    first = optimize(loose, quick=True, checkpoint=f, log=quiet)
+    more = optimize(strict, quick=True, checkpoint=f, log=quiet)
+    assert first.converged and len(more.history) > len(first.history)
+    straight = optimize(strict, quick=True, log=quiet)
+    assert straight.converged and more.converged
+
+
+def test_a_run_that_was_cut_off_ends_with_the_same_design(tmp_path):
+    """Cut off in the first stage, right after a stage began, and at the last iteration: the same numbers to the last bit."""
+    whole = optimize(model(constraints={"max_stress": 14}), quick=True, log=quiet)
+    began = next(h["iteration"] for h in whole.history if h["beta"] == 2)
+    for cut in (7, began, began + 6, len(whole.history) - 1):
+        f = tmp_path/f"run{cut}.npz"
+        with pytest.raises(PowerCut):
+            optimize(model(constraints={"max_stress": 14}), quick=True, checkpoint=f, log=cut_at(cut))
+        again = optimize(model(constraints={"max_stress": 14}), quick=True, checkpoint=f, log=quiet)
+        assert len(again.history) == len(whole.history), cut
+        assert np.array_equal(again.rho, whole.rho) and np.array_equal(again.nodal, whole.nodal), cut
+
+
 def test_a_checkpoint_of_another_problem_is_not_used(tmp_path):
     f = tmp_path/"run.npz"
     optimize(model(constraints={"max_stress": 14}, settings={"max_iterations": 3}), checkpoint=f, log=quiet)

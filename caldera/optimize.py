@@ -84,8 +84,9 @@ def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, lo
     start : (ne,) array, optional
         Design to start from (a warm start), used with `beta_start`.
     checkpoint : path, optional
-        Saved every few iterations. If the file exists and belongs to the same problem,
-        the run continues from it.
+        Saved every few iterations and at the end. If the file exists and belongs to the same problem,
+        the run continues from it, and ends with the same design as a run in one go. A design that was
+        finished stays as it is, unless the tolerance is stricter now.
     quick : bool
         Preview: shorter stages and a looser tolerance.
     """
@@ -117,8 +118,24 @@ def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, lo
         else:
             log(f"{Path(checkpoint).name} belongs to a different problem, so this run starts from the beginning")
 
+    def settled():
+        """Does the design hardly change any more, to the tolerance and to twice the tolerance? And in words, why."""
+        change, recent = history[-1]["change"], [h["objective"] for h in history[-10:]]
+        moved = np.ptp(recent)/max(abs(recent[-1]), 1e-300)          # the work of a force that the heat pushes back is negative
+        steady = in_stage >= 10 and moved < 0.1*s.tolerance
+        still = lambda limit: change < limit and moved < limit/3     # one step alone proves nothing: GCMMA may have cut it short
+        return still(tol) or steady, still(2*tol) or steady, "the design stopped changing" if still(tol) else "the objective stopped improving"
+
+    def finished():
+        """Was the last iteration the end of the run? Asked of the history alone, so that a run that is started again gives the same answer as the one
+        that saved it, and does not do one more iteration (finding 57)."""
+        return bool(history) and chain.proj.beta >= s.beta_max and in_stage >= last and history[-1]["violation"] <= FEASIBLE and settled()[0]
+
     e, converged, reason = None, False, ""
-    while len(history) < s.max_iterations:
+    if finished():
+        converged, reason = True, settled()[2]
+        log("this design was finished already")
+    while not converged and len(history) < s.max_iterations:
         e = responses.evaluate(rho)
         # MMA works best when slopes are of order 1; here they are about 1 / (number of
         # elements). Dividing a function and its slopes by one number changes nothing else.
@@ -137,16 +154,11 @@ def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, lo
         log(_line(history[-1]))
         rho = rho_new
 
-        met = e.f[worst] <= FEASIBLE
-        recent = [h["objective"] for h in history[-10:]]
-        moved = np.ptp(recent)/max(abs(recent[-1]), 1e-300)          # the work of a force that the heat pushes back is negative
-        steady = in_stage >= 10 and moved < 0.1*s.tolerance
-        still = lambda limit: change < limit and moved < limit/3     # one step alone proves nothing: GCMMA may have cut it short
         if chain.proj.beta >= s.beta_max:
-            if in_stage >= last and met and (still(tol) or steady):
-                converged, reason = True, "the design stopped changing" if still(tol) else "the objective stopped improving"
+            if finished():
+                converged, reason = True, settled()[2]
                 break
-        elif in_stage >= (first if chain.proj.beta == 1 else each) or (in_stage >= 10 and met and (still(2*tol) or steady)):
+        elif in_stage >= (first if chain.proj.beta == 1 else each) or (in_stage >= 10 and e.f[worst] <= FEASIBLE and settled()[1]):
             # A sharper projection takes material away wherever rho is below 1/2. So keep what rho stands for, not the number.
             meant = chain.proj.forward(rho)
             chain.proj.beta = min(2*chain.proj.beta, s.beta_max)
