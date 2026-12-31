@@ -77,7 +77,7 @@ def skin(vtu, *fields):
 
 def home(run):
     """The results folder of a run. The upright of the race car was no run for a film, so it has its own place."""
-    return RESULTS/"gt3"/"run1" if run == "gt3_upright" else RUNS/run
+    return RESULTS/"gt3"/"run2" if run == "gt3_upright" else RUNS/run
 
 
 def summary(run):
