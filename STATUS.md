@@ -1,6 +1,6 @@
 # Status of CALDERA
 
-Branch `content` (on top of `print-ready`), 30 December 2026. `release-1` is in `main` (PR 18). Every number here is calculated, not tested: nothing has been printed or loaded yet.
+Branch `content`, 31 December 2026. `release-1` (PR 18) and `print-ready` (PR 19) are in `main`. Every number here is calculated, not tested: nothing has been printed or loaded yet.
 The reports, one page each: [SIDE_LOADS_REPORT.md](SIDE_LOADS_REPORT.md), [HEAT_REPORT.md](HEAT_REPORT.md), and the older [NIGHT_REPORT_2.md](NIGHT_REPORT_2.md) and [DAY_REPORT.md](DAY_REPORT.md).
 
 How each part got there, the comparison with the phase scripts and the findings 1 to 58 (code and documents name them by number) are in [docs/HISTORY.md](docs/HISTORY.md).
@@ -67,7 +67,7 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 
 ## Left, in this order
 
-1. **Read and merge the pull request of `print-ready` (PR 19) into `main`**, then the one of `content`, which sits on top of it. PR 18 (`release-1`) is merged. PR 10 (the plate's cure) is not in it and stays a draft.
+1. **Read and merge the pull request of `content` into `main`.** PR 18 (`release-1`) and PR 19 (`print-ready`) are merged. PR 10 (the plate's cure) is not in it and stays a draft.
 2. **Your own upright**, planned for 5 to 10 January: put its STEP file, loads, material and hub limit into `examples/upright.yaml`. `check` names what does
    not fit within seconds.
 3. **Print one part, load it, measure it.** One measured number is worth more than another mesh study. The upright is the right part for it. For real loads on a GE bracket it is `ge_tilt5`. For the resin test print the filled `ge_tilt5` and GE's winner: predictions, orientation and reasons are in [PRINT_TEST_2026-12-30.md](break-testing/PRINT_TEST_2026-12-30.md), the files in `results/print-ready/`.
