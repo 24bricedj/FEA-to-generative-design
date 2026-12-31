@@ -47,3 +47,15 @@ def test_the_film_starts_with_the_block_and_ends_with_the_design(shapes):
     assert t[0] == 0 and np.isclose(t[-1], len(shapes.steps) - 1) and (np.diff(t) > 0).all()
     X, F, _, _ = shapes.at(0)
     assert np.isclose(trimesh.Trimesh(X, F, process=False).volume, 40*24*4, rtol=1e-3)
+
+
+def test_what_has_gone_does_not_come_back(shapes):
+    """Otherwise the part flickers. Early on whole regions have nearly the same density, and a small change moves the surface far."""
+    shapes, seen, back = shapes[1], None, []
+    for t in pace(shapes, 60):
+        f, mass = shapes.between(t)
+        on = shapes.pieces(f, shapes.level(f, mass)[0])[0]
+        if seen is not None:
+            back.append((on & ~seen).mean())
+        seen = on
+    assert max(back) < 0.01, np.round(back, 3)

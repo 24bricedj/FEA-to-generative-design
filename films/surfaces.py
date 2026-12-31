@@ -77,6 +77,8 @@ class Shapes:
             with np.load(f) as z:
                 self.steps.append(dict(nodal=self.finer(z["nodal"].astype(float)), mass=float(z["mass"]), beta=float(z["beta"]),
                                        temperature=self.finer(z["temperature"].astype(float)) if "temperature" in z.files else None))
+        for one, after in zip(self.steps[-2::-1], self.steps[:0:-1]):            # from the last step back
+            one["nodal"] = (1 - AHEAD)*one["nodal"] + AHEAD*after["nodal"]
         self.solid = self.V.sum()
         self.heavier = {}
 
@@ -120,18 +122,21 @@ class Shapes:
             level = lo
         return level, self.volume(f, level)/want - 1
 
-    def at(self, t, field=None):
-        """The surface at step t (a number between two steps too): vertices, triangles, the field at the vertices, mass."""
+    def between(self, t, key="nodal"):
+        """The values at the nodes and the mass at step t, a number between two steps too."""
         i = min(int(t), len(self.steps) - 1)
         a, b, s = self.steps[i], self.steps[min(i + 1, len(self.steps) - 1)], t - i
-        mix = lambda k: (1 - s)*a[k] + s*b[k]
-        f, mass = mix("nodal"), mix("mass")
+        return (1 - s)*a[key] + s*b[key], (1 - s)*a["mass"] + s*b["mass"]
+
+    def at(self, t, field=None):
+        """The surface at step t (a number between two steps too): vertices, triangles, the field at the vertices, mass."""
+        f, mass = self.between(t)
         level, more = self.level(f, mass)
         self.heavier[round(float(t), 3)] = more
         on, _ = self.pieces(f, level)
         g = np.maximum(np.where(on, f, np.minimum(f, level - EDGE)), level + self.lift)
         self.grid.point_data["f"] = g - level
-        self.grid.point_data["field"] = np.zeros(len(g)) if field is None else mix(field)
+        self.grid.point_data["field"] = np.zeros(len(g)) if field is None else self.between(t, field)[0]
         solid = self.grid.clip_scalar(scalars="f", invert=False, value=0.0)
         skin = solid.extract_surface(algorithm="dataset_surface").triangulate().clean(tolerance=1e-7)
         skin = skin.compute_normals(cell_normals=True, point_normals=False, split_vertices=False, consistent_normals=True, auto_orient_normals=True)      # the cut leaves triangles that face inward
@@ -142,6 +147,7 @@ class Shapes:
         return smoothed(X, F, cut & ~out, rounds), F, np.asarray(skin.point_data["field"]), mass
 
 
+AHEAD = 0.8                 # how much of a picture comes from the steps after it. Early on whole regions have nearly the same density: without this, parts go and come back
 EDGE = 0.02                 # by how much a node of a solid zone counts as inside: little, so that the surface runs along the edge of the zone
 
 

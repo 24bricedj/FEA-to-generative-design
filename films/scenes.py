@@ -181,7 +181,7 @@ def mount_loads():
             write(folder, f"{case}{q:02d}", X, F, color(stress[i]*q/levels, 0, top, "turbo"))
         for a in share:
             shapes.append(f"{case}{round(a*levels):02d}.npz")
-            arrows.append({"from": (middle + 13*way).tolist(), "way": way.tolist(), "length": 45*size/30e3*a} if a > 0.02 else None)
+            arrows.append({"from": (middle + 13*way).tolist(), "way": way.tolist(), "length": 33*size/30e3*a} if a > 0.02 else None)
         text.append(words(f"{case}: {size/1e3:.0f} kN", (0.5, 0.79), 54, i*each, (i + 1)*each, color=(1.0, 0.62, 0.35), row=4))
     p, r = part("mount", m.nodes, "y")
     p["shapes"] = shapes

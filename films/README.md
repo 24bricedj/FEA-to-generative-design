@@ -20,7 +20,8 @@ python films/glb.py                                     # the engine mount in 20
 
 What a picture shows, and what it does not:
 
-- **The shape weighs what the number says**, as long as it hangs together that way. Early steps are half dense everywhere. If the part would fall into pieces, the surface moves outward until it is one piece again, and the shape is then heavier than the number. `scenes.py` prints by how much.
+- **The shape between the block and the design is not the optimizer's step itself.** Early steps are half dense everywhere, and whole regions have nearly the same density. Drawn as they are, large parts vanish and come back within a few pictures. So every picture also takes from the steps after it (`AHEAD` in `surfaces.py`: 80% from the next step, which itself has 80% from the one after it, and so on). The first step, the block, and the last one, the design, are not changed by this.
+- **The shape weighs what the number says**, as long as it hangs together that way. If the part would fall into pieces, the surface moves outward until it is one piece again, and the shape is then heavier than the number. `scenes.py` prints by how much.
 - **While a design grows, grams and temperatures are those of the optimizer**, on its coarse mesh. The finished part at the end has its own, from the check. The optimizer reads warmer, so the colors go over within half a second.
 - **Everything is calculated, and nothing has been printed or measured.** The clips with words say so. The clips without words need that sentence in their description.
 - The fonts come from Windows (Segoe UI), so `film.py` needs Windows as it is.

@@ -15,7 +15,7 @@ import trimesh
 from scenes import CONTENT, EXAMPLES, RUNS, rounds, skin, summary
 from surfaces import Shapes, pace, zone_of
 
-STEPS, TRIANGLES, MOST = 20, 20_000, 10e6                       # files, triangles in each, bytes in all
+STEPS, TRIANGLES, MOST = 20, 16_000, 10e6                       # files, triangles in each, bytes in all
 
 
 def small(X, F, middle):
