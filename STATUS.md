@@ -1,6 +1,6 @@
 # Status of CALDERA
 
-Branch `print-ready` (on top of `release-1`), 30 December 2026. Every number here is calculated, not tested: nothing has been printed or loaded yet.
+Branch `print-ready`, 30 December 2026. `release-1` is in `main` (PR 18). Every number here is calculated, not tested: nothing has been printed or loaded yet.
 The reports, one page each: [SIDE_LOADS_REPORT.md](SIDE_LOADS_REPORT.md), [HEAT_REPORT.md](HEAT_REPORT.md), and the older [NIGHT_REPORT_2.md](NIGHT_REPORT_2.md) and [DAY_REPORT.md](DAY_REPORT.md).
 
 How each part got there, the comparison with the phase scripts and the findings 1 to 58 (code and documents name them by number) are in [docs/HISTORY.md](docs/HISTORY.md).
@@ -57,7 +57,7 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 ## Also true now
 
 - `caldera run problem.yaml` turns a problem file into a closed part and a report with a checked peak stress. It stops at a sharp inside corner of the drawing that no design can win against, and names the edge. How to write a problem file: [examples/README.md](examples/README.md).
-- **The tests:** what the full fast suite says on this computer and on GitHub (Windows and Linux) is written in the pull request of `release-1`, failures first.
+- **The tests:** what the full fast suite says on this computer and on GitHub (Windows and Linux) is written in the pull requests of `release-1` (PR 18) and `print-ready`, failures first.
 - **The three heated parts** were designed and checked again from nothing on 30 December. The numbers moved a little and no verdict did. No commit was the cause: with the old number of threads and the old restarts the old files come out again, byte for byte. Old and new: [HEAT_REPORT.md](HEAT_REPORT.md).
 - One check can need 26 of the 31 GB of memory, for a few minutes at a sharp inside corner. Close other programs first.
 - **Heat:** the optimizer knows it, with the gradient that Dexter derived (`caldera/coupled.py`), and `caldera run` takes limits on temperature and stress together. Such a part is **checked, not verified**: the verifier does not know heat, and `verify` refuses it. Evidence and numbers: [HEAT_REPORT.md](HEAT_REPORT.md). The piston: [docs/PISTON.md](docs/PISTON.md).
@@ -65,7 +65,7 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 
 ## Left, in this order
 
-1. **Read and merge the pull request of `release-1` into `main`.** It replaces PR 3 to 9 and PR 12 to 17, which can be closed after that. Then the one of `print-ready`, which sits on top of it. PR 10 (the plate's cure) is not in it and stays a draft.
+1. **Read and merge the pull request of `print-ready` into `main`.** PR 18 (`release-1`) is merged. PR 10 (the plate's cure) is not in it and stays a draft.
 2. **Decide what the miss of the filled `ge_tilt5` means.** In resin it can be printed as it is. For a part in titanium the frozen verifier says no, and the second look says that it is probably wrong there. Only you can change the verifier.
 3. **Your own upright**, planned for 5 to 10 January: put its STEP file, loads, material and hub limit into `examples/upright.yaml`. `check` names what does
    not fit within seconds.
