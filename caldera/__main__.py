@@ -5,15 +5,16 @@ The command line.
     caldera preview problem.yaml            a coarse design, not verified
     caldera run     problem.yaml            the finished, verified part
     caldera verify  part.stl problem.yaml   judge a part that was made elsewhere
+    caldera fill    part.stl problem.yaml   before printing: fill the flat pits of a finished part. Verify it again afterwards
 
-Exit code: 0 everything is fine, 1 a finished part misses a limit or a printing check,
+Exit code: 0 everything is fine, 1 a finished part misses a limit or a printing check, or a pit could not be filled,
 2 the problem could not be solved, with the reason.
 """
 import argparse
 import sys
 
 from . import __version__
-from .pipeline import KNOWN, check, run, verify_stl
+from .pipeline import KNOWN, check, fill, run, verify_stl
 
 
 def main(argv=None):
@@ -24,9 +25,10 @@ def main(argv=None):
     ap.add_argument("--version", action="version", version=f"caldera {__version__}")
     sub = ap.add_subparsers(dest="command", required=True, metavar="command")
     for name, text in (("check", "validate a problem file and show what was understood"), ("preview", "a coarse design in a fraction of the time, not verified"),
-                       ("run", "problem file -> finished, verified part"), ("verify", "judge an STL by the loads and limits of a problem file")):
+                       ("run", "problem file -> finished, verified part"), ("verify", "judge an STL by the loads and limits of a problem file"),
+                       ("fill", "fill the flat pits of a finished part, before it is printed; `run` never does this")):
         p = sub.add_parser(name, help=text, description=text)
-        if name == "verify":
+        if name in ("verify", "fill"):
             p.add_argument("stl", help="closed surface, in the same coordinates as the geometry file")
         p.add_argument("problem", help="problem file (.yaml)")
         if name != "check":
@@ -44,6 +46,8 @@ def main(argv=None):
         if a.command == "preview":
             run(a.problem, a.out, preview=True)
             return 0
+        if a.command == "fill":
+            return 0 if fill(a.problem, a.stl, a.out)[2] else 1
         r = run(a.problem, a.out, rounds=a.rounds, design=a.design) if a.command == "run" else verify_stl(a.problem, a.stl, a.out)
         return 0 if r.ok else 1
     except KNOWN as err:

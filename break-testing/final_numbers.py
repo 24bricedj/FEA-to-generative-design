@@ -46,6 +46,7 @@ PARTS = {                                                   # name -> (problem f
     "ge_254g_walls": (EXAMPLES/"ge_bracket.yaml", "ge_254g/work/result2.npz"),
     "ge_side5": (EXAMPLES/"ge_bracket_side5.yaml", "ge_bracket_side5/work"),
     "ge_tilt5": (EXAMPLES/"ge_bracket_tilt5.yaml", "ge_bracket_tilt5/work"),
+    "ge_tilt5_filled": (EXAMPLES/"ge_bracket_tilt5.yaml", "print-ready/work/ge_tilt5_filled.npz"),           # made by print_ready.py
     "ge_winner": (WINNER/"winner.yaml", None),
 }
 

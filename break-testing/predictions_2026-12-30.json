@@ -1,0 +1,57 @@
+{
+ "saved": "2026-12-30",
+ "before_any_test": true,
+ "load": "straight up at the pin, full size, Clear Resin V5, 5 min cure at room temperature, feet clamped",
+ "material": {
+  "E_MPa": [
+   2100,
+   2575,
+   2750
+  ],
+  "nu_assumed": 0.38,
+  "crack_stress_MPa": {
+   "low": 35,
+   "likely": 51,
+   "high": 115
+  }
+ },
+ "brackets": {
+  "ge_tilt5_filled": {
+   "clamped": {
+    "stiffness_N_per_mm": [
+     734,
+     1282
+    ],
+    "first_crack_N": {
+     "low": 2080.0,
+     "likely": 3040.0,
+     "high": 6850.0
+    },
+    "tension_MPa_per_kN": 16.8,
+    "at_mm": [
+     -82.3,
+     -25.8,
+     36.9
+    ]
+   },
+   "tilting": {
+    "stiffness_N_per_mm": [
+     458,
+     599
+    ],
+    "first_crack_N": {
+     "low": 450.0,
+     "likely": 660.0,
+     "high": 1480.0
+    },
+    "tension_MPa_per_kN": 77.8,
+    "at_mm": [
+     -5.7,
+     -31.1,
+     8.0
+    ]
+   }
+  }
+ },
+ "winner": "unchanged: predictions_2026-12-25.json"
+}

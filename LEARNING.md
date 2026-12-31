@@ -655,3 +655,18 @@ wall every reading was up to 1% too low, however fine the ball was.
 **Hint.** `s_angle = 2 f`, `s_r = 2 f + f''`, `shear = -f'`.
 
 **Where.** `caldera/heat_check.py`: `where_read`, `only_pressure`. Tests: `test_gate_the_stress_at_the_inner_wall_of_a_tube_under_pressure`, `test_where_a_pressure_ends_the_stress_does_not_rise`.
+
+## 34. Filling a flat pit
+
+**What it does.** The stress at the point of a pit has no end, however flat the pit is. Before a part is printed, `caldera fill` moves the nodes around the point outward until the bottom is round. It looks for the surface whose curvature changes least from node to node, and it may only add material.
+
+**Derive.** Let w(r) be the height of the surface over the plane through the bottom, and small slopes, so that the curvature is H = w'' + w'/r (twice the mean curvature).
+1. H of a round hollow with the radius R, `w = r^2/(2R)`, and of a cone that rises by the angle a, `w = r tan a`. What happens to each at r = 0?
+2. A cone that rises by 15 degrees gets a round bottom that touches it at the distance c = 2.34 mm from the middle (two mesh edges). How large is the radius R of the ball, and how thick is the filling in the middle? No small slopes here.
+3. One method makes the integral of H^2 as small as possible, another one the integral of |grad H|^2. A round hollow ends at a sharp outside edge that must not move, while the slope there is free. Which of the two leaves the hollow as it is? (What does each demand at a free end?)
+4. Every corner of a triangle with the normal N goes by u_i >= 0 along its own direction n_i. When is it certain that no material is taken away? Which nodes may therefore not move?
+5. The finder calls a node a pit by the angles at which its neighbours stand: `sin(angle_j) = (x_j - x_v) . n_v/r_j`. How does this sine change if v goes by u_v and j by u_j? Why does it help that the answer is linear?
+
+**Hint.** For 2: ball and cone have the same slope where they touch. For 3: vary the surface by a small v with v = 0 at the edge but a free slope, and integrate by parts.
+
+**Where.** `caldera/pits.py`: `points`, `roundest`, `_slopes`, `_fill`. Tests: `tests/test_pits.py`.

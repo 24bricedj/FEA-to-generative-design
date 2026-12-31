@@ -19,6 +19,7 @@ did this by hand, for one part.)
 import hashlib
 import json
 import re
+import shutil
 import time
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
@@ -39,6 +40,7 @@ from .model import EMPTY, build_model, check_targets
 from .optimize import fingerprint, given, optimize
 from .overhang import STEEP, hanging, islands, least_support
 from .part import LOOK, PartError, adopt, hollows, make_part, part_size, read_stl, straight_through, thin_cad_wall, wanted_gap, write_stl
+from .pits import fill_pits
 from .problem import ProblemError, load_problem
 from .regions import RegionError, as_written
 from .solver import SolveError, installed_memory_gb
@@ -756,6 +758,30 @@ def verify_stl(source, stl, out=None, log=print):
         raise
     finally:
         say.file.close()
+
+
+def fill(source, stl, out=None, log=print):
+    """The finishing step before printing, by itself and never part of `run`: fill the flat pits of a finished part (pits.fill_pits), write filled.stl and fill.json.
+    A part without pits is copied, byte for byte. Nothing is judged here: a filled part is another part, so `verify_stl` has to look at it."""
+    problem = load_problem(source)
+    out = Path(out) if out else Path("results")/(Path(stl).stem + "-filled")
+    model = build_model(problem, load_geometry(problem.geometry, problem.regions))
+    old = adopt(model, *read_stl(stl))
+    new, places = fill_pits(model, old)
+    out.mkdir(parents=True, exist_ok=True)
+    if new is old:
+        shutil.copyfile(stl, out/"filled.stl")
+    else:
+        write_stl(out/"filled.stl", new.vertices, new.triangles)
+    left = [p for p in places if not p["filled"]]
+    log(f"{Path(stl).name}: " + (f"{len(places)} flat pit{'s'*(len(places) != 1)}" if places else "no flat pits, so the file is copied as it is"))
+    for p in places:
+        log(f"  {as_written(p['x'])}: a cone of {p['cone']:.1f} degrees, " + (f"filled with {p['added']:.3g} mm^3, up to {p['raised']:.2g} mm thick, {p['left']:.1f} degrees left" if p["filled"]
+            else "NOT filled: it cannot be cured without moving a drawn face, a hole or a sharp edge"))
+    if new is not old:
+        log(f"mass {old.mass:.5g} g before, {new.mass:.5g} g after. This is another part now, and it is not checked: caldera verify {out/'filled.stl'} {source}")
+    (out/"fill.json").write_text(json.dumps(_plain(dict(stl=Path(stl).name, problem_file=problem.source.name, mass_before_g=old.mass, mass_after_g=new.mass, places=places)), indent=1), encoding="utf-8")
+    return new, places, not left
 
 
 def _printable(problem, part):

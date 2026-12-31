@@ -47,6 +47,35 @@ def test_a_part_is_kept_when_its_verification_breaks_off(tmp_path, monkeypatch):
     assert r.checked.peak > 0 and np.isclose(r.part.mass, r.part.checks["volume"]*2.7e-3)
 
 
+def test_a_run_that_is_started_again_gives_the_same_part(tmp_path, monkeypatch):
+    """Finding 57, through the whole pipeline: cut off after the design was finished but before its part was saved, and later in the check of round 1. The same file comes out, byte for byte."""
+    class PowerCut(Exception):
+        pass
+
+    def breaks(*a, **k):
+        raise PowerCut
+
+    limits, stl = {"max_stress": 14}, []
+    monkeypatch.setattr("caldera.pipeline._deliver", lambda r, *a: stl.append((r.part.vertices.tobytes(), r.part.triangles.tobytes(), r.part.nodes.tobytes(), r.part.tets.tobytes())))
+    real = pipeline.optimize
+    monkeypatch.setattr("caldera.pipeline.optimize", lambda *a, **k: real(*a, **{**k, "quick": True}))         # shorter stages, the same code
+    judged = lambda problem, nodes, tets, regions, *a, **k: SimpleNamespace(rising={}, limits=[("max_stress", 10.0, 14.0, True)], peak=10.0, compliance={}, notes=[])
+    monkeypatch.setattr("caldera.pipeline.verify", judged)
+    save = store.save
+    monkeypatch.setattr("caldera.pipeline.store.save", lambda f, key, what: save(f, key, (*what[:2], None)))       # the stand-in for the verdict is no class that can be saved
+    (tmp_path/"a").mkdir()
+    (tmp_path/"b").mkdir()
+    run(write_problem(tmp_path/"a", constraints=limits), tmp_path/"a"/"out", rounds=0, log=quiet)
+    source = write_problem(tmp_path/"b", constraints=limits)
+    for step in ("make_part", "make_part", "verify"):
+        with monkeypatch.context() as m:
+            m.setattr(f"caldera.pipeline.{step}", breaks)
+            with pytest.raises(PowerCut):
+                run(source, tmp_path/"b"/"out", rounds=0, log=quiet)
+    run(source, tmp_path/"b"/"out", rounds=0, log=quiet)
+    assert len(stl) == 2 and stl[0] == stl[1]
+
+
 def plate_with_a_hole(m, **k):
     """In place of the optimizer: always the same design, a round hole of 6 mm radius."""
     d = design(m, hole)

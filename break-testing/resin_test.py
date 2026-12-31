@@ -70,38 +70,41 @@ def printing(part):
     return rows
 
 
+def predict(name, problem, model, part):
+    """Stiffness, highest tension, size and orientations of one part."""
+    steel = problem.load_cases["vertical"][0]
+    resin = dataclasses.replace(problem, material=Material("Clear V5", E, NU, RHO),
+                                load_cases={"up": [Load(steel.region, np.array([0, 0, LOAD]), np.zeros(3), 0.0, steel.spread)]})
+    walls = walls_only(part)[0]                                                # both brackets are held the same way
+    bolts, pin = walls["bolts"], walls["pin"]
+    each = holes(bolts, len(part.nodes))
+    assert len(each) == 4, len(each)
+    rows = {}
+    for hold in ("clamped", "tilting"):
+        p, regions = resin, walls
+        if hold == "tilting":
+            p = dataclasses.replace(resin, supports=[Support(h.name, (0, 1, 2), "ball") for h in each],
+                                    stress=dataclasses.replace(resin.stress, joints=[]))
+            regions = {"pin": pin} | {h.name: h for h in each}
+        w = WholePart(p, part.nodes, part.tets, regions, model.exclude)
+        tension, vm = principal(p, w)
+        ok = w.zones(w.X)[0]
+        i = np.where(ok)[0][tension[ok].argmax()]
+        rows[hold] = dict(deflection_mm=w.compliance["up"]/LOAD, stiffness_N_per_mm=LOAD**2/w.compliance["up"], tension_MPa=float(tension[i]),
+                          von_mises_MPa=float(vm[ok].max()), at=w.X[i].round(1).tolist())
+        print(name, hold, json.dumps(rows[hold]), flush=True)
+    sizes = {}
+    for h in each + [pin]:
+        fit = fit_cylinder(part.nodes, h.faces)
+        sizes[h.name] = [np.round(np.asarray(q, float), 2).tolist() for q in fit]
+    out = dict(volume_cm3=part.checks["volume"]/1000, resin_g=part.checks["volume"]*RHO, size=np.ptp(part.vertices, axis=0).round(1).tolist(),
+               holes=sizes, holds=rows, printing=printing(part))
+    print(name, json.dumps({k: v for k, v in out.items() if k != "holds"}), flush=True)
+    return out
+
+
 def main():
-    out = {}
-    for name in ("ours", "winner"):
-        problem, model, part = the_part(name)
-        steel = problem.load_cases["vertical"][0]
-        resin = dataclasses.replace(problem, material=Material("Clear V5", E, NU, RHO),
-                                    load_cases={"up": [Load(steel.region, np.array([0, 0, LOAD]), np.zeros(3), 0.0, steel.spread)]})
-        walls = walls_only(part)[0]                                                # both brackets are held the same way
-        bolts, pin = walls["bolts"], walls["pin"]
-        each = holes(bolts, len(part.nodes))
-        assert len(each) == 4, len(each)
-        rows = {}
-        for hold in ("clamped", "tilting"):
-            p, regions = resin, walls
-            if hold == "tilting":
-                p = dataclasses.replace(resin, supports=[Support(h.name, (0, 1, 2), "ball") for h in each],
-                                        stress=dataclasses.replace(resin.stress, joints=[]))
-                regions = {"pin": pin} | {h.name: h for h in each}
-            w = WholePart(p, part.nodes, part.tets, regions, model.exclude)
-            tension, vm = principal(p, w)
-            ok = w.zones(w.X)[0]
-            i = np.where(ok)[0][tension[ok].argmax()]
-            rows[hold] = dict(deflection_mm=w.compliance["up"]/LOAD, stiffness_N_per_mm=LOAD**2/w.compliance["up"], tension_MPa=float(tension[i]),
-                              von_mises_MPa=float(vm[ok].max()), at=w.X[i].round(1).tolist())
-            print(name, hold, json.dumps(rows[hold]), flush=True)
-        sizes = {}
-        for h in each + [pin]:
-            fit = fit_cylinder(part.nodes, h.faces)
-            sizes[h.name] = [np.round(np.asarray(q, float), 2).tolist() for q in fit]
-        out[name] = dict(volume_cm3=part.checks["volume"]/1000, resin_g=part.checks["volume"]*RHO, size=np.ptp(part.vertices, axis=0).round(1).tolist(),
-                         holes=sizes, holds=rows, printing=printing(part))
-        print(name, json.dumps({k: v for k, v in out[name].items() if k != "holds"}), flush=True)
+    out = {name: predict(name, *the_part(name)) for name in ("ours", "winner")}
     (OUT/"resin.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
 
 

@@ -25,6 +25,9 @@ desktop.ini
 
 # SimJEB / GE data (licensed; not redistributed)
 phase8-ge-benchmark/data/
+# shapes made inside GE's design space stay out as well. Only ge_bracket_254g.stl is public, with its warning
+phase8-ge-benchmark/*.stl
+!phase8-ge-benchmark/ge_bracket_254g.stl
 
 # results written by the caldera package
 results/

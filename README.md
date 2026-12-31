@@ -14,7 +14,7 @@ You give CALDERA a text file: the space a part may use, where it is held, the lo
 |:---|:---:|:---:|:---|
 | Engine mount | 97.7 g | 271.9 MPa (300) | passes |
 | [GE bracket](#two-sound-parts), contest version | 284.5 g, 17% less than GE's winner | 650.6 MPa (706) | passes if the bolts hold the hole walls and the rings around them. Walls only: misses by 5% near the bolts |
-| [GE bracket for real loads](#brackets-for-pulls-that-are-not-quite-straight), `ge_tilt5` | 297.9 g, 13% less than the winner | 679.2 MPa (706) | passes, also with its loads tilted by up to 6° |
+| [GE bracket for real loads](#brackets-for-pulls-that-are-not-quite-straight), `ge_tilt5` | 297.9 g, 13% less than the winner | 679.2 MPa (706) | passes, also with its loads tilted by up to 6°. The filled version for printing is [not shown to pass](break-testing/PRINT_TEST_2026-12-30.md) |
 | GE bracket for a side force, `ge_side5` | 296.9 g | **711.3 MPa** (706) | **misses by 0.7%**, and stays a miss |
 | Suspension upright | 428.4 g | no bound at one sharp corner (120) | **does not pass** |
 | [Small bracket](HEAT_REPORT.md) for force and heat | 40.4 g | 127.3 MPa (140), 46.7 °C (50) | meets its limits. Checked on two meshes, not verified |
@@ -47,6 +47,7 @@ caldera check   examples/engine_mount.yaml       # complete? possible at all? (s
 caldera preview examples/engine_mount.yaml       # a coarse design in a minute or two, not verified
 caldera run     examples/engine_mount.yaml       # the real thing: results/engine_mount/report.html, part.stl
 caldera verify  part.stl problem.yaml            # judge a part that was made elsewhere
+caldera fill    part.stl problem.yaml            # before printing: fill its flat pits, then verify it again
 caldera run     problem.yaml --design rho.npy    # make a verified part from a density that exists already
 ```
 
@@ -816,7 +817,7 @@ A density field is not a part. To compare fairly, the result is turned into geom
 1. density sampled onto a 0.75 mm voxel grid, zero outside the envelope (so the surface always closes)
 2. marching cubes at the iso-level that encloses **exactly 77,102 mm³** — equal mass by construction
 3. Taubin smoothing (alternating shrink and inflate steps, so the surface smooths without losing volume)
-4. a watertight STL — a printable file: [`ge_smooth.stl`](phase8-ge-benchmark/ge_smooth.stl) (GitHub renders it in 3D)
+4. a watertight STL — a printable file. It follows GE's design space, so it is no longer in this repository; `rescore_smooth.py` makes it again from GE's data
 5. re-meshed with 411k quality tets (TetGen, ~1 mm) and re-solved with the validated loads and supports
 ![From envelope to printable part](images/ge_pipeline.png)
  
@@ -1108,7 +1109,7 @@ It's the Richardson extrapolation plus a 25% safety factor on the extrapolated e
 | Winner (design 566) | 345 g | 847 MPa on one 1 mm mesh ([nested: 1,229 MPa](#the-winner-under-the-same-check)) | 1 |
 | **Phase 10** | **254 g** | 696 MPa computed, upper bound 760 MPa (force-loaded cuts; limit 706) | 0.71 / 1.02 / 0.85 / 1.13 |
 
-The part is watertight, a single body with no degenerate triangles: [ge_bracket_254g.stl](phase8-ge-benchmark/ge_bracket_254g.stl), with a 30,000-triangle copy for CAD ([ge_bracket_254g_light.stl](phase8-ge-benchmark/ge_bracket_254g_light.stl)).
+The part is watertight, a single body with no degenerate triangles: [ge_bracket_254g.stl](phase8-ge-benchmark/ge_bracket_254g.stl). `check_stl.py` makes a 30,000-triangle copy of it for CAD (`--light 30000`).
 
 ![Phase 10 GE bracket](images/ge_phase10_part.png)
 

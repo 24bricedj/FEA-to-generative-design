@@ -51,6 +51,8 @@ The second verifier failed `ge_tilt5`, because it saw the stress rise at one pla
 
 So `ge_tilt5` passes, as planned and tilted by 5°. All these places are far below 706 MPa. The highest value *anywhere* in the ball climbs a little longer than at the fixed points, because a finer mesh has more points to find it with: that misled the second verifier. The five looks used a small ball (2.5 elements, the verifier takes 4.5), because five meshes in the large one do not fit into the memory.
 
+**The filled `ge_tilt5` (30 December):** with its three flat pits filled it stays below both limits when tilted by 5° to any side (696.6 of 706 and 548.1 of 600 MPa, nothing rises). But as planned it misses, because of one place that counts as rising and settles on a second look. Finding 58 in `docs/HISTORY.md`.
+
 ---
 
 # The study of 24 December

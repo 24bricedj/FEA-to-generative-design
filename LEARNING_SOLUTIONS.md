@@ -757,3 +757,17 @@ At 90 degrees the shear is `-f' = -(b - 2d) = -p/pi`. Along the loaded side `s_a
 
 **5.** The four equations have the determinant `8 sin w (sin w - w cos w)`. It is zero at 180 degrees, where the pressure happens to fit, and at `tan w = w`, 257.5 degrees. There a term with `r^2 ln r` is needed, and the stress grows with ln r. But for every w above 180 degrees the corner has an infinite stress anyway, with or without a pressure (section 27).
 The check finds sharp inside corners by their fold, reads them by themselves, and gives them no bound if they rise.
+
+## 34. Filling a flat pit
+
+**1.** Round hollow: `1/R + 1/R = 2/R`, the same everywhere, also at the bottom. Cone: `0 + tan a/r`, without end at r = 0. So the change of H between neighbours is zero in the hollow and large at the point.
+
+**2.** The ball has the slope a at the distance `R sin a` from its axis, so `R = c/sin a = 2.34/0.2588 = 9.0 mm`. There the cone is `c tan a` high, and the bottom of the ball lies `R (1 - cos a)` lower: `R (sin a tan a - 1 + cos a) = R (1/cos a - 1) = 9.0 x 0.0353 = 0.32 mm`.
+The pit of 15 degrees in `ge_tilt5` got 0.18 mm. It is no cone on a flat face, and up to 2.5 degrees may be left.
+
+**3.** The second one. For the first, integration by parts leaves the term `H dv/dn` at the edge. It has to vanish for every slope `dv/dn`, so H = 0 there: the hollow gets flattened from the edge inward. For the second one the free slope demands `dH/dn = 0`, and a round hollow has that. Its `|grad H|^2` is zero
+as well, so it is already the best surface. (The first method was tried on `ge_tilt5` and made new points at the border of what it moved.)
+
+**4.** If `n_i . N > 0` at all three corners: then every point of the triangle moves by a mix of the three ways, each with a part along +N. So a node may only move if all its triangles look less than 90 degrees away from its direction (the code takes 60). Nodes at sharp outside edges fail that. Nodes of drawn faces stay for another reason: something has to fit there.
+
+**5.** To first order by `(u_j n_j . n_v - u_v)/r_j`. The cone is a fixed weighted mean of these sines, so "no cone above 1.25 degrees" becomes one linear condition per node. Linear conditions, a sum of squares and bounds on u: such a problem has no second-best minimum to get stuck in.
