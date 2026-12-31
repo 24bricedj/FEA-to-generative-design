@@ -2,7 +2,7 @@
 
 Found on 24 December 2026 while `caldera/verify.py` was frozen. **Flaws 1, 2 and 3 were fixed on 25 December**, each with tests that failed before the fix
 (`tests/test_verify.py`, `tests/test_pipeline.py`, `tests/test_report.py`). Flaw 4 is as it was. Below each flaw: what it was, then what was changed.
-**Flaw 5 was found on 27 December and is fixed on the branch `verifier-2`, flaws 6 to 14 are fixed on the branch `verifier-3`.** Flaws 8 and 9 came out when the rules for the third verifier were tested on shapes with a known answer, flaws 10 to 14 when a second reader tried to break it. **Open are flaws 15 to 20.** Flaws 16 to 19 come from a second attack on the frozen file. Among them are sharp corners that are called settled, and for that case Dexter's rule is to stop and report. So none of them is repaired.
+**Flaw 5 was found on 27 December and is fixed on the branch `verifier-2`, flaws 6 to 14 are fixed on the branch `verifier-3`.** Flaws 8 and 9 came out when the rules for the third verifier were tested on shapes with a known answer, flaws 10 to 14 when a second reader tried to break it. **Open are flaws 15 to 20.** Flaw 19 has a case on a real part since 30 December. Flaws 16 to 19 come from a second attack on the frozen file. Among them are sharp corners that are called settled, and for that case Dexter's rule is to stop and report. So none of them is repaired.
 
 **The third frozen verifier, 27 December: commit `3209b09`, fingerprint `c64a0c045416`.** Its numbers go to `results/verifier-3/`, and `old_and_new.py` puts them beside those of the second one. All numbers here are calculated, not tested.
 On shapes whose exact stress is known (`known_shapes.py`, 53 shapes on two random meshes each). GitHub's Linux computers made other meshes of the same shapes, two of each sharp one and one of each smooth one:
@@ -310,6 +310,10 @@ the ball and loses none, so the wall pays too little. So a bound can be about 1%
 
 - A fillet of 1.4 mm, and 2.5 mm beside it a step without a fillet that carries hardly any stress: 86, 94, 98, 101 MPa, "rises", exact 100. Near a sharp fold the steps have to get smaller by 0.71, and there is no fifth mesh.
 - A round hole of 1.5 mm with 10 facets. They fold by 36°, and from 35° on a fold counts as sharp.
+- **On a real part, 30 December: the filled `ge_tilt5`,** diagonal load, at (−82.3, −43.6, 28.6). The highest value in the ball reads 500, 503, 506, 508, 512 MPa and counts as rising, so the part does not pass. At fixed points in a smaller ball (`second_look.py`) the stress settles at 525.5 MPa, and at 525.8 in the unfilled part.
+  That one passes, although its surface is the same within 4 mm. No inside edge within 2.5 mm folds by more than 11.2°. So this is probably a false alarm, and which places and meshes the search happens to take decides whether it comes. *Why* the readings in the large ball do not get closer together is not shown.
+
+**For a later version** (Dexter, 30 December): the verifier stays frozen, and the filled `ge_tilt5` stays "not shown to pass". A later verifier should hold such a place against the stress at fixed points before it calls it rising, and has to keep every sharp corner of the known shapes rising.
 
 What held in the second attack: fewer load cases never gave a worse verdict, and thin plates held on both faces, graded meshes and drilled pits of 118 to 140° were judged rightly.
 

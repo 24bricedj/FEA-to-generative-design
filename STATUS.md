@@ -7,7 +7,7 @@ How each part got there, the comparison with the phase scripts and the findings 
 
 ## What does not pass
 
-- **The filled `ge_tilt5`, the version to print** (finding 58). Its three flat pits are filled, and the frozen verifier does not pass it: at one place, (−82.3, −43.6, 28.6), the stress reads 500 to 512 MPa on five meshes and counts as rising. All highest stresses are below their limits (673.3 of 706 MPa). At fixed points the stress settles there, at 525.5 MPa, and at 525.8 in the unfilled part, which passes. So it is probably a false alarm. It stays a miss.
+- **The filled `ge_tilt5`, the version to print** (finding 58). Its three flat pits are filled, and the frozen verifier does not pass it: at one place, (−82.3, −43.6, 28.6), the stress reads 500 to 512 MPa on five meshes and counts as rising. All highest stresses are below their limits (673.3 of 706 MPa). At fixed points the stress settles there, at 525.5 MPa, and at 525.8 in the unfilled part, which passes. So it is probably a false alarm (flaw 19 in `break-testing/VERIFIER_FLAWS.md`). **It stays a miss: not shown to pass in titanium** (your decision).
 - **All three verifiers call some sharp corners settled** that have no end to their stress. So "passes" means below that no sharp corner was seen: see the next section. The third one has judged every part again, and it is the one in this branch.
 - **The GE bracket for a side force, `ge_side5`,** by 0.7%: at most 711.3 of 706 MPa, without any tilt (third verifier). `ge_tilt5` passes with at most 679.2, and with its loads tilted by up to 6°. Every place that made this verdict friendlier settles on a second look. **`ge_side5` stays a miss, `ge_tilt5` is the bracket for real loads** (your decision).
 - **The 505.5 g piston without the oil on its inside:** 106% of the yield stress at its temperature with the pressure alone, 102% with the heat (one mesh, PR 17). It was designed for the pressure alone.
@@ -49,7 +49,7 @@ All from 28 to 30 December and from the third frozen verifier (`caldera/verify.p
 | Repaired 254 g design, walls only | 268.4 g | 690.4 (706) | **686.2** | misses by 14% near the bolts |
 | GE bracket for a 5% side force, walls only | 296.9 g | **711.3** (706) | 548.3 | **misses by 0.7%** |
 | GE bracket for 5° of tilt, walls only | 297.9 g | 679.2 (706) | 550.3 | passes, tilt up to 6° |
-| The same with its pits filled | 297.9 g | 673.3 (706), no bound at one place | 562.9 | **misses**, probably a false alarm |
+| The same with its pits filled | 297.9 g | 673.3 (706), no bound at one place | 562.9 | **not shown to pass**, probably a false alarm |
 | GE's winner, walls only | 343.3 g | **1,229 computed** (706). No bound at 61 places | **737.0** | misses |
 
 The model is linear and static, with perfectly rigid supports or free ball joints. Read a peak as good to about 3%. That is why designs keep a margin of 5%.
@@ -66,11 +66,10 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 ## Left, in this order
 
 1. **Read and merge the pull request of `print-ready` into `main`.** PR 18 (`release-1`) is merged. PR 10 (the plate's cure) is not in it and stays a draft.
-2. **Decide what the miss of the filled `ge_tilt5` means.** In resin it can be printed as it is. For a part in titanium the frozen verifier says no, and the second look says that it is probably wrong there. Only you can change the verifier.
-3. **Your own upright**, planned for 5 to 10 January: put its STEP file, loads, material and hub limit into `examples/upright.yaml`. `check` names what does
+2. **Your own upright**, planned for 5 to 10 January: put its STEP file, loads, material and hub limit into `examples/upright.yaml`. `check` names what does
    not fit within seconds.
-4. **Print one part, load it, measure it.** One measured number is worth more than another mesh study. The upright is the right part for it. For real loads on a GE bracket it is `ge_tilt5`. For the resin test print the filled `ge_tilt5` and GE's winner: predictions, orientation and reasons are in [PRINT_TEST_2026-12-30.md](break-testing/PRINT_TEST_2026-12-30.md), the files in `results/print-ready/`.
-5. **The piston with heat.** Details and sources: `docs/PISTON.md`. Nothing is designed until the first two are there:
+3. **Print one part, load it, measure it.** One measured number is worth more than another mesh study. The upright is the right part for it. For real loads on a GE bracket it is `ge_tilt5`. For the resin test print the filled `ge_tilt5` and GE's winner: predictions, orientation and reasons are in [PRINT_TEST_2026-12-30.md](break-testing/PRINT_TEST_2026-12-30.md), the files in `results/print-ready/`.
+4. **The piston with heat.** Details and sources: `docs/PISTON.md`. Nothing is designed until the first two are there:
    - **Yours:** the inertia and the side force of the rod, by hand. **Decided on 30 December:** at most 300 °C for the whole piston, as a concept (PR 15). A lower limit for the ring grooves is wanted later. Without the oil on the inside the solid piston has 257 °C and the 505.5 g one 288 °C.
    - A finished part is calculated both ways, with that oil and without. For the 505.5 g piston neither covers the other: 149 MPa and 73% of the yield stress with it, 117 MPa and 102% without it.
    - A stress limit that falls with the temperature (a new term in the gradient, yours by hand first). Without the oil the pressure alone brings the crown surface of the 505.5 g piston to 106% of its yield stress. Since PR 15 the heat check reads the stress there, against one fixed limit.
@@ -97,6 +96,7 @@ A part that gets printed goes through both steps, in this order. Only `ge_tilt5`
 - **30 December.** S = 1 in your hand problem of the coupled gradient is a spring beside the element, as `heat-3` has it. The piston may have 300 °C at most, all of it, as a concept. A lower limit for the ring grooves is wanted later.
 - **30 December, later.** `ge_side5` stays a miss, and there is no new round. `ge_tilt5` is the bracket for real loads. Everything comes together in `release-1`. The plate keeps its limit of 7.78 g, as a known open point. When a check changes, every published number that came from it is calculated again before it is merged.
 - **30 December, evening.** `ge_bracket_254g_light.stl`, `ge_smooth.stl` and `ge_stress_smooth.stl` leave git. The history is not rewritten, so they stay in the old commits. Flat pits get filled by a command of its own that is off by default.
+- **30 December, night.** The miss of the filled `ge_tilt5` stays. It is not shown to pass in titanium, and the verifier stays frozen. This kind of false alarm is on the list for a later version (flaw 19).
 - **Always.** You merge, nobody else, and nothing is pushed to `main`.
 
 ## Where things are

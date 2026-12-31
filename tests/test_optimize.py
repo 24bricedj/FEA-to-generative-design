@@ -167,7 +167,7 @@ def test_a_finished_design_does_not_change_when_it_is_started_again(tmp_path):
 def test_a_finished_design_goes_on_if_it_is_asked_for_more(tmp_path):
     """The tolerance may change between runs. A design that is finished for a loose one is not for a strict one."""
     f = tmp_path/"run.npz"
-    loose, strict = (model(constraints={"max_stress": 14}, settings={"tolerance": t}) for t in (0.05, 0.001))
+    loose, strict = (model(constraints={"max_stress": 14}, settings={"tolerance": t}) for t in (0.05, 0.003))
     first = optimize(loose, quick=True, checkpoint=f, log=quiet)
     more = optimize(strict, quick=True, checkpoint=f, log=quiet)
     assert first.converged and len(more.history) > len(first.history)
