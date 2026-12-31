@@ -1,0 +1,26 @@
+# The bracket of heat_bracket.yaml, designed for its force alone, as if nobody had thought of the heat. Every number in it is an ASSUMPTION. NOT FOR USE.
+#
+#   caldera run examples/heat_bracket_cold.yaml
+
+name: bracket for the force alone
+geometry:
+  file: heat_bracket.step                 # drawn by make_heat_parts.py
+  mesh_size: 2
+material: 6061-T6
+
+regions:
+  bolts: {cylinder: {axis: y, radius: 4}}
+  seat: {cylinder: {axis: y, radius: 6}}
+supports:
+  - {region: bolts, fix: xyz}
+load_cases:
+  start: [{region: seat, force: [0, 0, -8 kN], spread: bearing}]
+
+keep:
+  - {around: bolts, thickness: 3}
+  - {around: seat, thickness: 3}
+objective: mass
+constraints: {max_stress: 140 MPa, margin: 5%}
+stress: {exclude: 3}
+manufacturing: {min_wall: 2}
+settings: {part_mesh_size: 2}

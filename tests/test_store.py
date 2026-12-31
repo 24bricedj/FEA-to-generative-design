@@ -46,3 +46,13 @@ def test_results_of_an_older_version_are_made_again(tmp_path, monkeypatch, new):
     assert load(tmp_path/"r.npz", "key")[0].name == "pin"
     monkeypatch.setitem(store.CLASSES, "Region", make_dataclass("Region", [f.name for f in fields(Region)] + [new]))
     assert load(tmp_path/"r.npz", "key") is None
+
+
+def test_the_rounds_of_earlier_runs_can_still_be_read():
+    """The final numbers are calculated from parts that earlier runs have stored. With one more field in a class none of them can be read any more, and
+    every part would have to be designed again. So this list only changes on purpose."""
+    from dataclasses import fields
+    from caldera.store import CLASSES
+    assert {name: " ".join(f.name for f in fields(c)) for name, c in CLASSES.items() if name in ("Check", "Verification")} == {
+        "Check": "x why case zone limit levels h finest estimate upper rate growing",
+        "Verification": "peak finest estimate whole bounded checks limits compliance displacement stiffness_error linear_error size stress allowed U places rise needed rising forces notes"}

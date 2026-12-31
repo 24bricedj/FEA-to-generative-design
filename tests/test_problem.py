@@ -86,7 +86,7 @@ def test_the_mesh_size_of_the_finished_part_is_a_length():
 
 def test_a_known_material_needs_only_its_name():
     p = load_problem(variant(material="7075-T6", constraints__max_stress=400))
-    assert (p.material.E, p.material.yield_stress) == (71700, 503)
+    assert (p.material.E, p.material.yield_stress) == (71700, 462)
 
 
 @pytest.mark.parametrize("changes, message", [

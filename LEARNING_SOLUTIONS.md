@@ -553,6 +553,207 @@ and it has no inside any more that a mesher could fill. The third common neighbo
 **2.** Everything below `0.92/1.11 = 83%` of the limit, or below `0.92/1.4 = 66%`. In the engine mount that is the difference between 9 places and about 80. Most of them take two or three small meshes each,
 so the longer search costs minutes, and only a part that meets its limits gets it.
 
-**3.** If the elements do not see the cavity at all, the whole part reads the stress of the bar, S, and the truth is 2 S. The rule looks there as long as `1.4 S` is above the peak, so for every
+**3.** The highest number of a smaller set is never higher than that of the whole set. So with fewer load cases the worst v(c) stays the same or gets better, whatever v does. It would even hold if v itself made mistakes.
+
+With one highest bound for all load cases, the answer for c depends on the others. Take a limit of 706 MPa. In load case a, one place has a bound of 668 MPa after two meshes, but its stress would keep rising on the third
+and fourth. In load case b, another place has settled at 671. Together, 668 lies below 671, so the first place is dropped after two meshes, nothing rises, and the part passes. Without b the first place is the hottest one. The
+search goes on, sees it rise, finds no bound, and the part fails. Fewer loads, a worse answer. These are the numbers of the bracket `ge_tilt5` (`test_fewer_load_cases_never_give_a_worse_verdict`).
+
+**4.** If the elements do not see the cavity at all, the whole part reads the stress of the bar, S, and the truth is 2 S. The rule looks there as long as `1.4 S` is above the peak, so for every
 peak up to 1.4 S. Between 1.4 S and 2 S it is missed. No factor is safe for a detail that the elements do not see. Its size is: where the surface has a radius smaller than about one element, the reading is not to be
 trusted, whatever it says. In a part of this package no hollow is sharper than half of `min_gap`, unless the geometry file has one.
+
+## 22. Heat through a surface
+
+**1.** With `T = sum of N_j T_j` the term becomes
+
+    integral of N_i h (T_inf - T) dA = h T_inf A/3 - sum over j of (h * integral of N_i N_j dA) T_j
+
+The first part is known and stays on the right side, a third on each corner, like a flux of `h T_inf`. The second part contains the unknown T_j, so it moves to the left side and adds to K:
+
+    h A/12 [[2, 1, 1], [1, 2, 1], [1, 1, 2]]
+
+Its rows add up to `h A/3`. So with T = T_inf everywhere both sides are equal, and no heat flows. The rows of `B^T B k V` add up to zero instead: without this matrix and without a known temperature, any constant could be
+added to T. One surface with convection is enough to hold the temperature.
+
+**2.** Through the ring at radius r goes `Q' = -k 2 pi r dT/dr` per metre, so the metal has a drop of `Q' ln(b/a)/(2 pi k)`. At a wall `Q' = 2 pi r h (T_fluid - T_wall)`. The three resistances are
+
+    inside    1/(2 pi 0.01 3000)   = 0.005305 m K/W
+    metal     ln(2)/(2 pi 50)      = 0.002206
+    outside   1/(2 pi 0.02 2000)   = 0.003979        together 0.011490
+
+So `Q' = 80/0.011490 = 6962 W` per metre. The inner wall has `100 - 6962*0.005305 = 63.1 °C`, the outer one `20 + 6962*0.003979 = 47.7 °C`. Only 15 of the 80 degrees are in the metal: a metal that conducts better would
+change little.
+
+## 23. Stress from heat
+
+**1.** The strains of a linear tet are constant, so B is, and D too. Only the temperature changes inside, and it stands there as a factor:
+
+    f_th = B^T D [1, 1, 1, 0, 0, 0] alpha * integral of (T - T_ref) dV
+
+Every shape function has the integral V/4, so that integral is `V ((T1 + T2 + T3 + T4)/4 - T_ref) = V dT`. The load is the same, and so is the displacement. Only the stress differs: `D [1, 1, 1, 0, 0, 0]` is
+`E/(1 - 2 nu)` in the three normal directions, so with the linear T it would change inside the tet by `-E alpha (T - average)/(1 - 2 nu)`. But `B u` is constant there and cannot follow. The average is the stress in the middle
+of the tet, and the rest gets smaller with the elements.
+
+**2.** All three stresses are the same, and no direction may stretch: `0 = (sigma - 2 nu sigma)/E + alpha dT`, so `sigma = -E alpha dT/(1 - 2 nu)`. The bar is free at its sides, so its two other stresses are zero and
+`0 = sigma/E + alpha dT`. In the block the walls at the sides press too, and that pushes along the bar as well. For 6061-T6 (nu = 0.33) the factor is 1/0.34 = 2.94: 4.78 MPa per degree instead of 1.63.
+
+The von Mises stress of the block is zero, because it is pressed the same from all sides and does not change its shape. For the yielding of a metal that is right, but `check` does not show such a pressure. The bar has the full
+`E alpha dT`, and 6061-T6 reaches its 276 MPa after 170 degrees.
+
+## 24. A temperature that changes inside a tet
+
+**1.** With `u_i = alpha ((g . x) x_i - g_i |x|^2/2)`:
+
+    du_i/dx_j = alpha (g_j x_i + (g . x) delta_ij - g_i x_j)
+
+The first and the last term change their sign when i and j are swapped, so they are a rotation and drop out of the strain. What is left is `eps_ij = alpha (g . x) delta_ij`, which is the thermal strain. So `sigma = D (eps - eps_th) = 0`
+everywhere, and a free body with a linear temperature has no stress. The displacement is quadratic. A quadratic tet can follow it exactly on any mesh, a linear one cannot on any.
+
+For g along the thickness, the middle surface moves by `-alpha |g| (x^2 + y^2)/2` in that direction: a bowl with the radius `1/(alpha |g|) = 1/(12e-6 * 10) = 8333 mm`. A block that something keeps flat does get stress.
+
+**2.** `D eps_th = E alpha/(1 - 2 nu) (T - T_ref) [1, 1, 1, 0, 0, 0]`: the same push in all directions. The row of B^T for node a and direction i has `dN_a/dx_i` in the column of the normal strain i, and its other entries meet the zeros.
+By the chain rule `dN_a/dx_i = sum over j of dN_a/dL_j dL_j/dx_i`, and dL_j/dx_i is constant in a tet. So only `dN_a/dL_j` times `L_k` has to be averaged:
+
+    corner a:    M[a, a, k] = mean of (4 L_a - 1) L_k = 4/10 - 1/4 =  0.15 for k = a,  4/20 - 1/4 = -0.05 for the others
+    edge ij:     M[a, i, k] = mean of 4 L_j L_k       = 0.4 for k = j, 0.2 for the others        (and the same with i and j swapped)
+
+With the same temperature at all corners the numbers of a corner add up to `0.15 - 3 * 0.05 = 0`. A quadratic tet that is heated evenly gets no load at its corners at all. The midpoints of the edges carry everything.
+
+**3.** `B u` is then right at every point, `alpha (T - T_ref)`, and the average leaves `-E alpha/(1 - 2 nu) (average - T)` too much in all three directions. In a tet whose corners are 100 degrees apart that is up to
+`+-600 * 0.75 = 450 MPa` of pure pressure or pull with E = 200 GPa and nu = 0.3. The von Mises stress does not see it, because it is the same in all directions. So the displacement alone would not have been enough. In section 23 it was the
+other way round: there the strain is constant, so the average is the best temperature that fits it.
+
+## 25. Pressure and heat together
+
+a) K u = F is linear, so the displacements of two loads add, and with them the strains and the stresses. The von Mises stress is a root of squares of the components. It is not linear, like the length of a vector: the lengths of two
+vectors do not add either.
+
+b) 60 and 20 MPa. Together (-40, 0, 0), so 40 MPa: less than the pressure alone, because the heat pulls where the pressure pushes. With (-20, 0, 0) it is (-80, 0, 0), so 80 MPa, the sum of both.
+
+c) Take the mean stress away from each state: s = sigma - mean. Then the von Mises stress is sqrt(3/2) times the length of s, and the s of a sum is the sum of the s. For lengths |s1 + s2| <= |s1| + |s2|, which gives the claim. They are equal
+only if both states point the same way, as in the second case of b).
+
+d) What counts is stress divided by yield stress at the temperature of that place. 50 MPa at 250 °C, where 90 MPa are allowed, is 56%. 80 MPa at 150 °C, where it is 201 MPa, is only 40%.
+
+## 26. The edge of a ball, and the slivers behind it
+
+**1.** Mesh k reads `s_edge - g d_k`. All `d_k` go to 0, so it settles to the stress at the edge, which is finite. The steps are `g (d_0 - d_1)` and `g (d_1 - d_2)`. The second one is larger if `d_0 + d_2 < 2 d_1`. In units of h, `d_0` and
+`u = 2 d_1` lie between 0 and 1, and `d_2` between 0 and 1/4. For a fixed `d_2` the chance of `d_0 + d_2 < u` is `(1 - d_2)^2/2`. The average over `d_2` is `4 (1 - (3/4)^3)/6 = 37/96 = 39%`. So at the edge of a ball the question
+"is the last step the largest?" is hardly better than a coin. (Nested meshes keep their nodes, so there `d_k` never grows, but the order of magnitude stays.) A corner is different: there the reading itself goes to infinity.
+
+**2.** To the hotter place outside. The smaller ball sits on the old edge and reads what comes behind it. If that settles, the first place was cleared by its neighbour. This happened: at a round cavity a place was given "at most 92.7 MPa" where the exact
+stress is 100. A ball with its highest value inside has read everything around it, and every other value in it is lower.
+
+**3.** `h^2/(8R)` in the middle of the face, and two thirds of that on average, call it e. Pulled: `e/t`. Bent: `3e/t`, because the stiffness goes with `t^3`. Pulled, the strain of the cut is too small by `e/t`, and so is the stress. Bent, the curvature is too small by
+`3e/t`. The stress of the ball is `E t/2` times that curvature, with the right t, so it is too low by `3e/t` as well.
+
+**4.** (energy in the sliver) / (energy in the wall). Pulled, both have the same energy density, which gives `e/t`. Bent, the energy density at the surface is three times its average over the thickness, because the average of `y^2` is `t^2/12` and at the surface it is
+`t^2/4`. That gives `3e/t`. All this holds if the wall has to carry a given force or moment. In a thick part the material around the hollow is hardly changed by the sliver and keeps the cut where it is, so less is missing. Measured: bent necks of 2 to 3 elements miss 0.4 to
+1.0% (the fraction says 0.6 to 0.75%, and the error of the stiffness is added anyway), grooves in thick blocks 0 to 0.2% (the fraction says 0.2 to 0.3%).
+
+**5.** With given displacements at the cut and no other load, the solution is the one with the least energy among all fields that a mesh can describe. Every finer mesh contains the one before, so it can only find less (the better surface makes no difference to this, as long as it takes
+steel away). The energy is half of force times displacement, and the displacement is given, so the force through the ball goes down by the same share: `F_1/F_k = E_1/E_k`. But the wall has to carry the force of the whole part, not the smaller one. So everything in the ball has to grow by `E_1/E_k`, and
+the stress that it reads is too low by `E_1/E_k - 1`. For a wall in bending read moment and rotation instead of force and displacement. The energy on the finest mesh is still a little too high itself, so the verifier multiplies the share by 1.25. Measured in the arm of a block: 97.7 MPa without it, 100.6 with it, 99.7 exact.
+
+## 27. Where the stress has no end
+
+**1.** The readings are `c h^-a (1, 2^a, 4^a)`, and the steps `c h^-a (2^a - 1)` and `2^a` times that. So each step is larger than the one before, by `2^a`, between 1 and 1.41. At a smooth place the error `e h^q` gives steps with the ratio `2^-q`: 1/2 for q = 1 and 1/4 for q = 2. The border has to lie
+between 0.5 and 1. 0.71 is `2^-0.5`, the rate p = 0.5, and 0.87 is `2^-0.2`. What is missing is `d (r + r^2 + ...) = d r/(1 - r)`. The band is `3.02 d`, so it is too small as soon as `r/(1 - r) > 3.02`, from r = 0.75 on. So between 0.71 and 0.87 the verifier takes
+`1.25 d r/(1 - r)` instead, which is the same formula with the rate that was read. Closer to 1 a small error in r changes the result without limit, and there it gives no bound.
+
+**2.** `2^(3/2) = 2.83`.
+
+**3.** `w = 213 degrees = 3.718`. At p = 0.734: `sin(2.729) = 0.401` and `-0.734 sin(3.718) = 0.400`. So a = 0.266, and at 0.01 mm the stress is `100 * 100^0.266 = 340 MPa`. The verifier had said "at most 215".
+
+**4.** The wall and the axis enclose 59 degrees, so it rises by 31 degrees around the point. A chord of length h in a circle of radius R rises by `asin(h/(2R))` against the tangent. That is 18 degrees at `R = h/(2 sin 18) = 1.6 h`. But every neighbour has to lie that high, so
+the nearest one decides, at about 0.7 h, and that gives `R = 1.1 h`. A cavity with a radius of one element is not resolved by the mesh anyway. A round groove never counts as a pit, because along the groove its surface does not rise at all.
+
+## 28. Heat in the gradient
+
+**1.** `rho^3 = 1/8`. `T = Q/(rho^3 k0) = 2`. `F_th = rho^3 A0 T = 0.75` and `K = rho^3 K0 + S = 2`, so `u = 1.75/2 = 0.875` and `s = 7 - 6 = 1`. `lam = K0/K = 4`. `A^T lam = rho^3 A0 lam = 1.5`, so `mu = (-A0 + 1.5)/(rho^3 k0) = -3`.
+With `p rho^2 = 0.75` the slope is `0.75 (lam A0 T - lam K0 u - mu k0 T) = 0.75 (24 - 28 + 24) = 15`. Without the spring K = 1, and then u = 1.75, s = 8, lam = 8, mu = 0 and the slope is -48. The first and the third term are both 18, so a code that leaves out one of them gives the same wrong -3, whichever it is.
+The check is short: `s(rho) = 14/(8 rho^3 + 1) - 3/(4 rho^3)`, and its derivative at 1/2 is `-21 + 36 = 15`.
+
+**2.** `D eps_th` is the same number in x, y and z, and no shear. The von Mises stress contains only differences of normal stresses, so it does not see it. Heat reaches it through u alone. For the largest principal stress it would be different.
+
+**3.** `K lam = F`, so lam is the displacement under the forces alone. It is u only in a cold case. Yes: a bar that is pushed from both ends and grows more than it is pressed together moves against its forces, and F.u < 0. So the objective is scaled with the compliance of the forces alone, which is never zero.
+
+**4.** The free rows are `(K_T T)_f = Q_f` with the whole T. Their derivative by rho_e is `K_ff dT_f/drho_e + (dK_T/drho_e T)_f = 0`, and the second part contains the given temperatures already. Multiplied by mu, which is zero at the given nodes, it is `k'(rho_e) mu_e.k_e0 T_e`, with all four corners in T_e.
+
+**5.** The highest temperature with the force only, because forces do not warm a part here. And the compliance with heat only, because it is the work of the forces, and there are none.
+
+## 29. The coolest part
+
+**1.** `2 Q.v - v.K v` is largest at `v = T`, where it is `Q.T`. If an element conducts less, `v.K v` gets smaller for every v, or stays. So the expression grows for every v, and so does its maximum.
+
+**2.** `Q.T/sum(Q)`, the average where the heat comes in, each place counted with its heat. For any design it is at least as high as for the solid part, and the hottest place is at least as hot as an average. All Q must be positive for that.
+
+**3.** Before: `T2 = 1`, `T1 = 2`, `T3 = 1.5`. After: `3 T2 - T1 - T3 = 0`, `T1 = T2 + 1` and `2 T3 - T2 = 1.5`, so `T2 = 1.167`, `T3 = 1.333` and `T1 = 2.167`. The hottest node got hotter, although something conducts more: the heat of node 3 now also goes through node 2.
+`Q.T` went from 4.25 to 4.17. So a solid part that is a little too hot is no proof, and there the code only warns.
+
+## 30. Two meshes and a grey edge
+
+**1.** `a = v + c h^p` and `b = v + c h^p/2^p`. So `a - b = c h^p (1 - 1/2^p)`, and `b - v = (a - b)/(2^p - 1)`.
+
+**2.** What is left is `|b - a|/(2^p - 1)`. One more step is enough if `2^p - 1 >= 1`, so for `p >= 1`: every mesh has to halve the error at least.
+For p = 2 a third of the step is left, and the bound is two thirds of a step too high. For p = 1/2 there are 2.41 steps left, and 1.41 of them are missing. At a sharp inside corner p is negative (section 27): every mesh adds more than the one before, and no number of steps is enough. That is why such a place gets no bound.
+
+**3.** None. The errors are -0.6 and +1.3 MPa: they change their sign and grow. The two meshes are not the same shape. The first one has flat triangles between its nodes, the second one has its new nodes on the smooth surface. The bound, 218.1 MPa, lies above the exact value all the same, but two readings cannot show that it always does. So the part is checked and not verified.
+
+**4.** Let the mass be 1 and the conductivity 1.
+(a) Solid area `1 - g`, grey area `g/rho`, which conducts `rho^3 g/rho = rho^2 g`. Together `1 - g (1 - rho^2) = 0.88`, so the bar gets 1/0.88 = 1.14 times as warm.
+(b) The solid piece has the length `1 - g` and the grey one `g/rho`, both with the area 1. Their resistances add up to `1 - g + g/rho^4 = 0.84 + 2.56 = 3.4`. The solid bar has the length `1 - g + g/rho = 1.16` and the area 1/1.16, so it resists 1.16^2 = 1.35. The bar with the slice gets 2.5 times as warm.
+The bracket has 40/30 = 1.33. That is closer to (a): most of its grey elements lie along the sides of its members, but some of its thin places are grey all the way through.
+
+**5.** In polar coordinates the heat equation is `T'' + T'/r + (d^2T/d angle^2)/r^2 = 0`. For `r^a sin(a angle)` the three terms are `a(a - 1)`, `a` and `-a^2` times `r^(a-2) sin(a angle)`, and they add up to 0 for every a. T is 0 at the angle 0. No heat crosses the surface at w if `cos(a w) = 0`, so `a w` is 90 degrees, or 270, 450 and so on. The smallest is `a = 90/w`: 1, 1/2 and 1/3.
+The flux goes with `r^(a-1)`. It is infinite at the edge for a < 1, so everywhere but at an outside edge of 90 degrees or less.
+With p = a in question 2, `1/(2^a - 1)` steps are left: 1, 2.41 and 3.85. Why that matters: a heated steel plate with a cooled strip gets 71.25 °C (very fine mesh in the plane). `b + |b - a|` said at most 70.96 °C with elements of 4 and 2 mm. With 2.41 steps it says 76.3 °C.
+Farther away from the edge the error goes with h^(2a), if the mesh is fine enough. Real meshes lie between the two: the boss of the tests (a = 1/3) has p = 0.47, 0.61 and 0.69 with elements of 4, 2 and 1 mm. Counting with a is on the safe side, and it has to be: with 2a the bound on the mesh of 2 mm would be 76.7 °C, and finer meshes reach 77.75 °C.
+If the second surface is held too, at T1, then `T = T1 angle/w`. That is r^0, so a = 0, and `1/(2^0 - 1)` steps are infinitely many: the temperature jumps, and no mesh is fine enough. The check says "no bound" there. A fluid that heats hard does nearly the same.
+
+**6.** For `T = r^a f` the part with r gives `(a(a - 1) + 2a) r^(a-2) f = a(a + 1) r^(a-2) f`, and the part with the direction gives `r^(a-2)` times the Laplace operator of f on the sphere. Both add up to 0, so f is an eigenfunction with the eigenvalue `a(a + 1)`. It is zero on the cold faces, and nothing flows through the insulated ones.
+The corner of a block: z is zero on the cold face and does not change along x or y, so no heat crosses the other two faces. a is 1, 2 and 3, and the eigenvalues are 2, 6 and 12.
+The corner of the pad: `a = -1/2 + sqrt(1/4 + 0.3845) = 0.297`. Morrison and Lewis found this number in 1976 for the electric charge at the corner of a square plate, which is the same problem. `1/(2^0.297 - 1) = 4.38` steps are left.
+On graded meshes every step at such a corner is 0.80 times the one before, down to elements of 0.0125 mm, and 2^-0.297 is 0.81. The stress ends at about 186 MPa. With 2.41 steps the check said at most 178 and 177 MPa on two different meshes. They agreed with each other, and both were wrong. With 4.38 steps it says 230 and 216 MPa.
+
+## 31. More digits than a double has
+
+**1.** One rounding of 39 N is `39 x 1.1e-16 = 4.3e-15 N`. 86,000 independent ones have the length `4.3e-15 x sqrt(86,000) = 1.3e-12 N`. That is `1.3e-12/0.045 = 2.8e-11` of the load. The solver got stuck at 4.1e-11.
+
+**2.** `sqrt(8) x 1/(1/2) = 5.7`. The next mesh has 1.6e-10, so it already misses 1e-10. The solver got stuck at 2.3e-10 there.
+
+**3.** Both heads are whole numbers of steps, with at most 26 digits each. Their product is a whole number with at most 52 digits, and a double holds 53.
+
+**4.** Count K in steps of `2^-26` of the largest row sum R, and x in steps of `2^-26` of its largest number X. Then the numbers |K_ij| of one row add up to at most 2^26 steps (rounding adds at most half a step for each of them), and every |x_j| is at most 2^26 steps. So every sum on the way, in any order, is a whole number below about 2^52. If the digits were counted from the largest K_ij alone, a row with many large numbers could pass 2^53.
+
+**5.** What is rounded is the tail of K times x, about `2^-26` of K x, and K times the small rest of x. The errors are smaller by about 2^26, or 7e7. Then the limit is no longer the digits but how often the solver goes: after two goes 6e-12 is left on the mesh that was stuck at 2.3e-10.
+
+## 32. Leaving out a cooled surface
+
+**1.** Inside `div(k grad w) = 0`. With n pointing outwards, convection says `-k dT/dn = h (T - T_f)`. On the other surfaces both temperatures obey it, so `-k dw/dn = h w`. Where nothing touches the part `dw/dn = 0`. On S `dT'/dn = 0`, so `k dw/dn = -k dT/dn = h (T - T_f)`.
+
+**2.** A solution of 1 has its smallest value on the surface, and there `dw/dn <= 0`. More exactly, `dw/dn < 0`, or w is constant. If that place lies on a surface with convection, `w = -(k/h) dw/dn >= 0`. It cannot lie on an insulated surface, where the slope is zero, and not on S, where the slope is `h (T - T_f)/k >= 0`.
+If w is constant, `h w = 0` on the other surfaces, so w = 0. So w >= 0 everywhere. The proof is for the exact temperatures. Linear tets with bad angles can miss it a little, so the study also counts the nodes that got cooler. There are none.
+
+**3.** If S has a place that is colder than its own oil. Then the oil heats the part there, and without it that place may get cooler. The pin bores with their 90 °C could do that to a part of S near them. In the solid piston the coldest place of S has 120 °C and in the 505.5 g one 110.6 °C, both above the 110 °C of the oil.
+For another shape it has to be looked at again.
+
+**4.** The difference across the wall is `q t/k = 0.3 x 5/0.1573 = 9.5 °C`. The wall is held flat, so half of the difference is held back on each side, in both directions: `E alpha dT/(2 (1 - nu)) = 74,900 x 22.8e-6 x 9.54/(2 x 0.67) = 12.2 MPa`, tension on the cooler side. Without the oil no heat crosses the wall any more. The difference is gone, and so is this stress.
+
+**5.** Both bars get the same length. The forces add up to zero, so the stresses are `-E alpha (T1 - T2)/2` and `+E alpha (T1 - T2)/2`. If the cooling is taken from the hotter bar, T1 - T2 grows and with it the stress. If it is taken from the cooler one, the difference shrinks and the stress too.
+So every place gets warmer, but the stress comes from differences, and they may go either way. For the temperature the simplification is safe, for the stress it has to be calculated both ways.
+
+## 33. Where a pressure ends
+
+**1.** At the inner wall. With `p a^2/(b^2 - a^2) = 20 MPa` the stresses there are -60 (radial), `20 (1 + 4) = 100` (around) and `2 nu 20 = 12` (along). Von Mises: `sqrt((160^2 + 88^2 + 72^2)/2) = 138.8 MPa`. The check reads 138.6 and 139.9 MPa on its two meshes and compares 141.2 with the limit. Before, the first place it read was 1.7 mm deeper.
+
+**2.** Second derivatives of `r^2 f` do not depend on r, so the stress is the same all the way to the edge: it does not rise. At 0: `2 f = -p` and `f' = 0`, so `a + c = -p/2` and `b + 2d = 0`. At w: `f = 0` and `f' = 0`.
+
+**3.** `f'(90) = b - 2d = 0`, so b = d = 0. `f(90) = a - c = 0`, so a = c = -p/4. Then `s_angle = -p cos^2`, `s_r = -p sin^2` and the shear is `-(p/2) sin(2 angle)`: that is the pressure p in one direction, everywhere. With the thickness held the third stress is `-nu p`, and von Mises is `p sqrt(1 - nu + nu^2) = 8.89 MPa`. The test reads 8.888 on every mesh.
+
+**4.** `f'(180) = b + 2d = 0` is the same equation as at 0, so one number stays free: c, a uniform stress along the surface that comes from the rest of the part. `f(180) = a + 180 b + c = 0` gives `b = p/(2 pi)` (angle in radians) and `d = -p/(4 pi)`.
+At 90 degrees the shear is `-f' = -(b - 2d) = -p/pi`. Along the loaded side `s_angle` is -p and along the free side 0, and r does not matter. So all values between them meet in one point. A finer mesh gives the node there the same average again: the test reads 8.58, 8.48 and 8.44 MPa beside it.
+
+**5.** The four equations have the determinant `8 sin w (sin w - w cos w)`. It is zero at 180 degrees, where the pressure happens to fit, and at `tan w = w`, 257.5 degrees. There a term with `r^2 ln r` is needed, and the stress grows with ln r. But for every w above 180 degrees the corner has an infinite stress anyway, with or without a pressure (section 27).
+The check finds sharp inside corners by their fold, reads them by themselves, and gives them no bound if they rise.

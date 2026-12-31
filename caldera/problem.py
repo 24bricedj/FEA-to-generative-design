@@ -4,7 +4,7 @@ The problem file: what the user writes, checked and converted to mm, N, MPa, g.
 A minimal file:
 
     geometry: {file: part.step, mesh_size: 2.5}
-    material: {name: Ti-6Al-4V, E: 113.8 GPa, nu: 0.342, density: 4.43 g/cm^3, yield: 880}
+    material: {name: Ti-6Al-4V, E: 113.8 GPa, nu: 0.342, density: 4.43 g/cm^3, yield: 827}
     regions:
       bolts: {cylinder: {axis: z, radius: 5.2, centers: [[0, 0], [74, 0]]}}
       pin:   {group: pin}
@@ -44,7 +44,14 @@ UNITS = {
     "mass": {"g": 1, "kg": 1e3, "mg": 1e-3, "lb": LB, "oz": LB/16},
     "area": {"mm^2": 1, "cm^2": 100, "m^2": 1e6, "in^2": IN**2},
     "volume": {"mm^3": 1, "cm^3": 1e3, "cc": 1e3, "m^3": 1e9, "in^3": IN**3},
+    # heat: mm, mW and degrees C. One W/(m K) is one mW/(mm K)
+    "temperature": {"°C": 1, "degC": 1, "K": 1, "°F": 5/9, "degF": 5/9},                  # the size of a degree; _Reader.temperature moves the zero
+    "conductivity": {"W/(m K)": 1, "W/m/K": 1, "W/(cm K)": 100, "W/(mm K)": 1e3},
+    "convection": {"W/(m^2 K)": 1e-3, "W/m^2/K": 1e-3, "W/(cm^2 K)": 10, "W/(mm^2 K)": 1e3},
+    "heat flux": {"W/m^2": 1e-3, "kW/m^2": 1, "MW/m^2": 1e3, "W/cm^2": 10, "W/mm^2": 1e3},
+    "expansion": {"1/K": 1, "/K": 1, "1/°C": 1, "/°C": 1, "1/°F": 1.8, "/°F": 1.8, "um/(m K)": 1e-6, "um/m/K": 1e-6, "ppm/K": 1e-6},
 }
+SI = {"convection": 1e-3, "heat flux": 1e-3}               # bare numbers of heat are in W and m, as in tables, whatever the units block says
 UNITS["moment"] = {f"{f}*{d}": a*b for f, a in UNITS["force"].items() for d, b in UNITS["length"].items()}
 UNITS["energy"] = {**UNITS["moment"], "J": 1e3, "mJ": 1.0, "kJ": 1e6}
 
@@ -56,6 +63,10 @@ def _find_unit(unit, kind):
         u = u.replace("-", "*")                                # lbf-in
         if u not in UNITS[kind] and u.count("*") == 1:
             u = "*".join(reversed(u.split("*")))               # in-lbf
+    if kind in ("temperature", "conductivity", "convection", "heat flux", "expansion"):
+        # W/(m K), W/(m*K), W/mK, W/m-K and W/m-°C are the same. There are two characters for micro
+        plain = lambda name: re.sub(r"[()*\-° ]", "", name).replace("C", "K").replace("µ", "u").replace("\u03bc", "u")
+        return {plain(name): factor for name, factor in UNITS[kind].items()}.get(plain(u))
     return UNITS[kind].get(u)
 
 
@@ -89,13 +100,18 @@ class Material:
     nu: float
     density: float               # g/mm^3
     yield_stress: float = None   # MPa
+    # Only heat needs these two. They are not in the text of a material, because saved steps and rounds are found by that text, and
+    # those without heat must still be found. With heat, optimize.fingerprint adds them.
+    conductivity: float = field(default=None, repr=False)      # W/(m K) = mW/(mm K)
+    expansion: float = field(default=None, repr=False)         # 1/K
 
 
-# Typical handbook values. A real part should use its supplier's data sheet.
+# At room temperature, with a source for every value in materials/README.md. The yield stress is a minimum (A or S basis) for plate up to 2 in, not a typical
+# value. Thicker plate is weaker, and a printed, cast or forged part is another material: a real part should use its supplier's data sheet.
 MATERIALS = {
-    "Ti-6Al-4V": Material("Ti-6Al-4V", 113_800, 0.342, 4.43e-3, 880),
-    "6061-T6": Material("6061-T6", 68_900, 0.33, 2.70e-3, 276),
-    "7075-T6": Material("7075-T6", 71_700, 0.33, 2.81e-3, 503),
+    "Ti-6Al-4V": Material("Ti-6Al-4V", 113_800, 0.342, 4.43e-3, 827, 6.7, 9.0e-6),
+    "6061-T6": Material("6061-T6", 68_900, 0.33, 2.70e-3, 241, 167, 23.4e-6),
+    "7075-T6": Material("7075-T6", 71_700, 0.33, 2.796e-3, 462, 130, 23.6e-6),
 }
 
 
@@ -141,6 +157,42 @@ class Load:
     spread: str = "area"         # area, equal or bearing
 
 
+ABSOLUTE_ZERO = -273.15          # degrees C
+
+
+@dataclass
+class HeatSurface:
+    """What happens to the heat on one region: its temperature is held, or a flux goes in, or a fluid touches it."""
+    region: str
+    temperature: float = None    # degrees C
+    flux: float = None           # mW/mm^2, into the part
+    convection: float = None     # the coefficient h, mW/(mm^2 K)
+    fluid: float = None          # its temperature, degrees C
+
+
+@dataclass
+class Heat:
+    surfaces: list               # [HeatSurface]; all other surfaces are insulated
+    reference: float = 20.0      # degrees C: at this temperature the part has no thermal stress
+    hot: list = field(default_factory=list)        # names of the load cases in which the part has this heat. In the others it is cold
+
+    @property
+    def given(self):
+        """Every temperature that the file gives a surface or a fluid. Without cooling fluxes, nothing gets colder than the lowest one."""
+        return [t for s in self.surfaces for t in (s.temperature, s.fluid) if t is not None]
+
+    @property
+    def held(self):
+        """The temperatures at which surfaces are held. No part stays below the warmest of them. A fluid is no such floor: it may be a hot gas."""
+        return [s.temperature for s in self.surfaces if s.temperature is not None]
+
+    @property
+    def zero(self):
+        """Where a temperature is counted from when it is compared with a limit, in degrees C, because 0 °C is no zero: the coldest one that is given. A cooling flux can make a part
+        colder than that, and then it is absolute zero."""
+        return ABSOLUTE_ZERO if not self.given or any((s.flux or 0) < 0 for s in self.surfaces) else min(self.given)
+
+
 @dataclass
 class DisplacementLimit:
     region: str
@@ -158,6 +210,7 @@ class Constraints:
     max_compliance: dict = field(default_factory=dict)       # load case -> N mm
     max_displacement: list = field(default_factory=list)     # [DisplacementLimit]
     max_overhang: float = None         # mm^2 of undersides that need support in the build direction (overhang.py)
+    max_temperature: float = field(default=None, repr=False)     # degrees C, anywhere. Out of the text for the same reason as in Material
 
 
 @dataclass
@@ -199,6 +252,7 @@ class Settings:
     p_norm: float = 8.0
     solver: str = "auto"               # auto, direct or multigrid
     part_mesh_size: float = None       # mm, elements of the finished part; None: see part.part_size
+    void_conductivity: float = 1e-6    # what empty elements conduct, as a share of the material. Only with heat
 
 
 @dataclass
@@ -218,6 +272,7 @@ class Problem:
     manufacturing: Manufacturing = field(default_factory=Manufacturing)
     settings: Settings = field(default_factory=Settings)
     source: Path = None
+    heat: Heat = None                  # None: the problem has no heat
 
 
 # ---------------------------------------------------------------------------- checking
@@ -264,7 +319,7 @@ class _Reader:
 
     def __init__(self, raw, folder):
         self.raw, self.folder = raw, folder
-        self.unit = {k: 1.0 for k in UNITS}
+        self.unit = {k: SI.get(k, 1.0) for k in UNITS}
         self.regions, self.cases = {}, {}
 
     # -- small converters
@@ -330,7 +385,7 @@ class _Reader:
         m = self.raw["material"]
         if isinstance(m, str):
             m = {"name": m}
-        _table(m, "material", (), ("name", "E", "nu", "density", "yield"))
+        _table(m, "material", (), ("name", "E", "nu", "density", "yield", "conductivity", "expansion"))
         name = str(m.get("name", "unnamed"))
         base = MATERIALS.get(name)
         if base is None and not {"E", "nu", "density"} <= set(m):
@@ -353,7 +408,48 @@ class _Reader:
                            if isinstance(bare, (int, float)) and 1e-5 <= bare*f <= 0.0226), None)
             raise ProblemError(f"material.density = {rho:g} g/mm^3 is outside anything solid (osmium, the densest, "
                                "is 0.0226)." + (f" Did you mean '{bare} {better}'?" if better else ""))
-        return Material(name, E, nu, rho, sy)
+        k, alpha = (self.pos(m[key], key, f"material.{key}") if key in m else getattr(base, key, None) for key in ("conductivity", "expansion"))
+        if alpha and alpha > 1e-3:
+            raise ProblemError(f"material.expansion = {alpha:g} per degree: nothing solid grows that much. Did you mean '{alpha:g} um/(m K)'?")
+        return Material(name, E, nu, rho, sy, k, alpha)
+
+    def temperature(self, value, where):
+        """Degrees C, from degrees C, K or °F."""
+        t = self.q(value, "temperature", where)
+        t -= {"K": 273.15, "F": 160/9}.get(value.strip()[-1], 0) if isinstance(value, str) else 0
+        if t < -273.15:
+            raise ProblemError(f"{where}: {t:g} °C is below absolute zero")
+        return t
+
+    def heat(self, material):
+        """What happens to the heat at the surfaces, and at which temperature the part has no thermal stress."""
+        h = _table(self.raw["heat"], "heat", ("surfaces",), ("reference",))
+        for key in ("conductivity", "expansion"):
+            if getattr(material, key) is None:
+                raise ProblemError(f"heat needs material.{key}, for example " + {"conductivity": "conductivity: 120 W/(m K)", "expansion": "expansion: 21 um/(m K)"}[key])
+        out = Heat([self.heat_surface(s, f"heat.surfaces[{i}]") for i, s in enumerate(_list(h["surfaces"], "heat.surfaces"))])
+        if "reference" in h:
+            out.reference = self.temperature(h["reference"], "heat.reference")
+        return out
+
+    def heat_surface(self, s, where):
+        """One region that is held at a temperature, takes up a flux, or is touched by a fluid."""
+        _table(s, where, ("region",), ("temperature", "flux", "convection", "fluid"))
+        region, given = self.region(s["region"], where), [k for k in ("temperature", "flux", "convection") if k in s]
+        if len(given) != 1:
+            raise ProblemError(f"{where}: give one of temperature, flux and convection. If two of them act on {region!r}, list it twice")
+        if "fluid" in s and "convection" not in s:
+            raise ProblemError(f"{where}: fluid belongs to convection. A surface at a known temperature is temperature: ...")
+        if "temperature" in s:
+            return HeatSurface(region, temperature=self.temperature(s["temperature"], where + ".temperature"))
+        if "flux" in s:
+            q = self.q(s["flux"], "heat flux", where + ".flux")
+            if not q:
+                raise ProblemError(f"{where}: the flux is zero. A surface that is not listed is insulated already")
+            return HeatSurface(region, flux=q)
+        if "fluid" not in s:
+            raise ProblemError(f"{where}: fluid, the temperature of the air or liquid, is missing")
+        return HeatSurface(region, convection=self.pos(s["convection"], "convection", where + ".convection"), fluid=self.temperature(s["fluid"], where + ".fluid"))
 
     def selector(self, s, where):
         """Check a region selector and convert its lengths to mm."""
@@ -437,7 +533,7 @@ class _Reader:
     def constraints(self, material):
         """The limits. A largest mass becomes a volume here, because with one material they are the same limit."""
         c = _table(self.raw.get("constraints") or {}, "constraints", (),
-                   ("max_stress", "margin", "max_mass", "max_volume", "volume_fraction", "max_compliance", "max_displacement", "max_overhang"))
+                   ("max_stress", "margin", "max_mass", "max_volume", "volume_fraction", "max_compliance", "max_displacement", "max_overhang", "max_temperature"))
         out, w = Constraints(), "constraints."
         if "max_stress" in c:
             out.max_stress = self.pos(c["max_stress"], "stress", w + "max_stress")
@@ -465,6 +561,10 @@ class _Reader:
                 raise ProblemError(f"constraints.volume_fraction must be between 0 and 1, got {out.volume_fraction:g}")
         if "max_overhang" in c:
             out.max_overhang = self.pos(c["max_overhang"], "area", w + "max_overhang")
+        if "max_temperature" in c:
+            out.max_temperature = self.temperature(c["max_temperature"], w + "max_temperature")
+            if "heat" not in self.raw:
+                raise ProblemError("constraints.max_temperature needs a heat block, which says what warms and what cools the part")
         if "max_compliance" in c:
             v = c["max_compliance"]
             v = v if isinstance(v, dict) else {name: v for name in self.cases}
@@ -511,12 +611,39 @@ class _Reader:
                     if isinstance(err, ProblemError):
                         raise
                     raise ProblemError(f"{w}: expected a number, got {v!r}") from err
+        if out.void_conductivity >= 1:
+            raise ProblemError(f"settings.void_conductivity = {out.void_conductivity:g}: it is a share of the conductivity of the material, such as 1e-6")
         return out
+
+    def load_case(self, given, where):
+        """The loads of one load case, and whether the part is hot in it (None: the file does not say).
+
+        A list of loads, or {state: hot, loads: [...]}. A hot load case may have no loads at all."""
+        if not isinstance(given, dict) or not {"state", "loads"} & set(given):
+            return [self.load(l, f"{where}[{i}]") for i, l in enumerate(_list(given, where))], None
+        _table(given, where, ("state",), ("loads",))
+        hot = _choice(given["state"], ("hot", "cold"), where + ".state") == "hot"
+        if hot and "heat" not in self.raw:
+            raise ProblemError(f"{where} is hot, but the file has no heat block that says what warms the part")
+        none = hot and not given.get("loads")
+        return [] if none else [self.load(l, f"{where}[{i}]") for i, l in enumerate(_list(given.get("loads"), where))], hot
+
+    def limits_with_heat(self, heat, c, objective):
+        """Whether the limits make sense together with the heat."""
+        if c.max_temperature is not None and heat.given:                          # without one, heat.held_nodes explains what is missing
+            coldest, hottest = heat.zero, max(heat.held, default=-np.inf)
+            if c.max_temperature <= coldest:
+                raise ProblemError(f"constraints.max_temperature = {c.max_temperature:g} °C: nothing in the heat block is colder than {coldest:g} °C, so no part can be")
+            if c.max_temperature < hottest:
+                raise ProblemError(f"constraints.max_temperature = {c.max_temperature:g} °C, but the heat block holds a surface at {hottest:g} °C")
+        for name, loads in self.cases.items():
+            if objective == "compliance" and not loads:
+                raise ProblemError(f"objective 'compliance': the load case {name!r} has no load, and compliance is the work of the loads")
 
     def read(self):
         """All blocks, in an order where each finds the names it refers to, and whether they make sense together."""
         top = ("name", "units", "geometry", "material", "regions", "keep", "void", "supports", "load_cases",
-               "objective", "constraints", "stress", "manufacturing", "settings")
+               "objective", "constraints", "stress", "manufacturing", "settings", "heat")
         _table(self.raw, "problem file", ("geometry", "material", "regions", "supports", "load_cases", "objective"), top)
         self.units()
         material = self.material()
@@ -526,18 +653,25 @@ class _Reader:
         supports = [self.support(s, f"supports[{i}]") for i, s in enumerate(_list(self.raw["supports"], "supports"))]
         if not isinstance(self.raw["load_cases"], dict) or not self.raw["load_cases"]:
             raise ProblemError("load_cases is empty: name at least one, such as vertical: [{region: pin, force: [0, 0, 1000]}]")
+        heat = self.heat(material) if "heat" in self.raw else None
         for name, ls in self.raw["load_cases"].items():
-            w = f"load_cases.{name}"
-            self.cases[name] = [self.load(l, f"{w}[{i}]") for i, l in enumerate(_list(ls, w))]
+            self.cases[name], hot = self.load_case(ls, f"load_cases.{name}")
+            if heat and hot is None:
+                raise ProblemError(f"load_cases.{name}: the file has a heat block, so every load case must say whether the part is hot or cold in it, for example "
+                                   f"{name}: {{state: hot, loads: [...]}}. A part that starts cold carries its loads without thermal stress, and that can be the worse case")
+            if hot:
+                heat.hot.append(name)
         objective = _choice(self.raw["objective"], ("mass", "volume", "compliance"), "objective")
         c = self.constraints(material)
         if objective == "compliance":
             if c.max_volume is None and c.volume_fraction is None:
                 raise ProblemError("objective 'compliance' needs a limit on material: constraints.max_mass, max_volume or "
                                    "volume_fraction. Without one the stiffest part is a solid block")
-        elif c.max_stress is None and not c.max_compliance and not c.max_displacement:
-            raise ProblemError(f"objective {objective!r} needs a limit to work against: constraints.max_stress, max_compliance "
-                               "or max_displacement. Without one the lightest part is no part at all")
+        elif c.max_stress is None and not c.max_compliance and not c.max_displacement and c.max_temperature is None:
+            raise ProblemError(f"objective {objective!r} needs a limit to work against: constraints.max_stress, max_compliance, "
+                               "max_displacement or max_temperature. Without one the lightest part is no part at all")
+        if heat:
+            self.limits_with_heat(heat, c, objective)
         m = _table(self.raw.get("manufacturing") or {}, "manufacturing", (), ("min_wall", "min_gap", "build_direction"))
         manufacturing = Manufacturing(
             self.pos(m["min_wall"], "length", "manufacturing.min_wall") if "min_wall" in m else None,
@@ -555,7 +689,7 @@ class _Reader:
             supports=supports, load_cases=self.cases, objective="compliance" if objective == "compliance" else "mass",
             constraints=c, stress=self.stress(), manufacturing=manufacturing, settings=self.settings(),
             keep=[self.zone(z, f"keep[{i}]") for i, z in enumerate(self.raw.get("keep") or [])],
-            void=void)
+            void=void, heat=heat)
 
 
 def is_shape(selector):

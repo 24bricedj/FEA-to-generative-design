@@ -1,0 +1,38 @@
+# A plate with 25 hot pins and one cold bolt: heat alone, no force. Our own example, and every number in it is an ASSUMPTION. NOT FOR USE.
+#
+#   caldera run examples/heated_plate.yaml
+#
+# In the literature the plate makes heat everywhere, and one small cold spot has to take it all. What comes out is a trunk that branches out over the plate, see [1], section 6.3,
+# and the sources in break-testing/heated_plate_study.py, which compares caldera with [1] on that plate itself. Such a plate is no part, because the heat of its empty places
+# would have to come from somewhere. Here the heat comes in at many places instead, and each of them has a surface that stays: the walls of 25 holes.
+#
+# [1] K. Liu, A. Tovar: An efficient 3D topology optimization code written in Matlab, Struct Multidisc Optim 50, 2014, doi:10.1007/s00158-014-1107-x
+
+name: plate with 25 hot pins and one cold bolt
+geometry:
+  file: heated_plate.step                 # drawn by make_heat_parts.py
+  mesh_size: 2
+material: 6061-T6
+
+regions:
+  pins: {cylinder: {axis: z, radius: 2.5}}         # all 25: only the radius is given
+  bolt: {cylinder: {axis: z, radius: 4}}
+supports:
+  - {region: bolt, fix: xyz}
+load_cases:
+  running: {state: hot}                   # nothing pushes or pulls: all of the stress comes from the heat
+
+heat:
+  reference: 20
+  surfaces:
+    - {region: bolt, temperature: 20}
+    - {region: pins, flux: 0.764 W/cm^2}  # 15 W in all, 0.6 W for every pin
+
+keep:
+  - {around: pins, thickness: 1.5}
+  - {around: bolt, thickness: 2.5}
+objective: mass
+constraints: {max_temperature: 80, max_stress: 140 MPa}
+stress: {exclude: 2.5}
+manufacturing: {min_wall: 1}             # below the 1.5 mm of the rings, or all 25 would get the reserve that thin walls get
+settings: {part_mesh_size: 2}

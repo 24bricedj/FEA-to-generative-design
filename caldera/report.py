@@ -9,6 +9,7 @@ import base64
 import html
 import json
 import platform
+from dataclasses import replace
 from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
 from io import BytesIO
@@ -16,6 +17,7 @@ from io import BytesIO
 import numpy as np
 
 from . import __version__
+from .heat_check import where_read
 from .loads import triangle_areas
 from .model import may_read
 from .overhang import STEEP, hanging, islands, least_support
@@ -126,7 +128,7 @@ def line_chart(x, y, unit, x_name, limit=None, breaks=(), from_zero=True, width=
     limit : (value, name) of a reference line. breaks : [(x, text)] thin upright lines."""
     x, y = np.asarray(x, float), np.asarray(y, float)
     left, right, top, bottom = 56, 120, 14, 30
-    marks = ticks(0 if from_zero else min(y.min(), limit[0] if limit else np.inf), max(y.max(), limit[0] if limit else -np.inf))
+    marks = ticks(min(0, y.min()) if from_zero else min(y.min(), limit[0] if limit else np.inf), max(y.max(), limit[0] if limit else -np.inf, 0 if from_zero else -np.inf))
     lo, hi = marks[0], marks[-1]
     px = lambda v: left + (width - left - right)*(v - x[0])/max(x[-1] - x[0], 1e-12)
     py = lambda v: height - bottom - (height - top - bottom)*(v - lo)/(hi - lo)
@@ -246,8 +248,7 @@ def _draw(r):
         F = np.asarray(boundary_faces(r.part.tets)[0])
         used, inv = np.unique(F, return_inverse=True)
         skin = solid(r.part.nodes[used], inv.reshape(-1, 3))
-        s = np.max([v[used] for v in r.checked.stress.values()], axis=0)
-        skin["stress"] = np.where(may_read(r.problem, r.part.regions, r.part.nodes[used], r.model.exclude, r.checked.size), s, np.nan)
+        skin["stress"] = highest_stress(r, used)
         top = r.problem.constraints.max_stress or float(np.nanmax(skin["stress"]))
         colours = LinearSegmentedColormap.from_list("ramp", RAMP)
 
@@ -256,6 +257,23 @@ def _draw(r):
                        ambient=0.55, diffuse=0.5, specular=0.0, **look)                   # little shading, so that the colours stay readable
         X = skin.points
         out += [("Highest stress in any load case", shot(stress, X, above)), ("Highest stress, from the other side", shot(stress, X, below))]
+        if _heat(r):
+            skin["temperature"] = r.checked.temperatures[used]
+
+            def warm(p):
+                p.add_mesh(skin, scalars="temperature", cmap=colours, show_scalar_bar=False, ambient=0.55, diffuse=0.5, specular=0.0, **look)
+            out += [("Temperature", shot(warm, X, above)), ("Temperature, from the other side", shot(warm, X, below))]
+    return out
+
+
+def highest_stress(r, nodes):
+    """The highest stress in any load case at these nodes of the part. nan where it is read in none. Next to a load it is not read, but only in the load case
+    that has this load: the verifier judges every load case as if it were the only one."""
+    out = np.full(len(nodes), np.nan)
+    for case, stress in r.checked.stress.items():
+        alone = replace(r.problem, load_cases={case: r.problem.load_cases[case]})
+        read = (where_read if _heat(r) else may_read)(alone, r.part.regions, r.part.nodes[nodes], r.model.exclude, r.checked.size)
+        out[read] = np.fmax(out[read], stress[nodes[read]])
     return out
 
 
@@ -270,18 +288,20 @@ def write_report(r, path):
 
 def _failed(r):
     from .part import wanted_gap
-    from .pipeline import printable
+    from .pipeline import may_go, printable
     man = r.problem.manufacturing
     out = [n for n, _, _, met in r.checked.limits if not met] if r.checked else []
-    return out + [n for n, _, ok in printable(r.part.checks, man.min_wall, wanted_gap(r.problem)) if not ok]
+    return out + [n for n, _, ok in printable(r.part.checks, man.min_wall, wanted_gap(r.problem), may_go(r.problem)) if not ok]
 
 
 def _head(r):
-    failed = _failed(r)
+    failed, only = _failed(r), "Checked, not verified: the verifier does not know heat" if _heat(r) else ""
     if r.preview:
         verdict = mark("warn") + "Preview: from a coarse mesh, not verified"
     elif failed:
-        verdict = mark("bad") + f"Fails {len(failed)} check{'s' if len(failed) > 1 else ''}: {esc(', '.join(failed))}"
+        verdict = mark("bad") + f"Fails {len(failed)} check{'s' if len(failed) > 1 else ''}: {esc(', '.join(failed))}" + (f". {only}" if only else "")
+    elif only:
+        verdict = mark("warn") + f"Meets every limit on two meshes and passes every printing check. {only}"
     else:
         verdict = mark("good") + "Meets every limit and passes every printing check"
     return (f"<header><h1>{esc(r.problem.name)}</h1><div class=dim>{datetime.now():%d %B %Y}, "
@@ -295,7 +315,10 @@ def _tiles(r):
     limit, sy = p.constraints.max_stress, p.material.yield_stress
     if v:
         what = f"limit {num(limit)} MPa" if limit else f"{num(sy/v.peak)} times below yield ({num(sy)} MPa)" if sy else "no limit was set"
-        tiles.append(("Peak stress, verified", f"≤ {num(v.peak, up=True)} MPa" if v.bounded else "not bounded", what))
+        if p.heat:
+            tiles.append(("Highest temperature", f"{num(_hottest(v), 4, up=True)} °C", f"limit {num(p.constraints.max_temperature, 4)} °C" if p.constraints.max_temperature is not None else "no limit was set"))
+        tiles.append(("Peak stress, checked on two meshes", f"{num(v.peak, up=True)} MPa" if v.bounded else "not bounded", what) if p.heat else
+                     ("Peak stress, verified", f"≤ {num(v.peak, up=True)} MPa" if v.bounded else "not bounded", what))
         tiles += [(f"Movement of {d.region}", f"{num(max(u.values())*(1 + v.stiffness_error))} mm", f"limit {num(d.limit)} mm")
                   for d, u in zip(p.constraints.max_displacement, v.displacement)]
     elif r.design.info["peak"]:
@@ -305,6 +328,11 @@ def _tiles(r):
         tiles.append(("Thinnest wall", f"{c['thinnest_wall']:.2f} mm", f"asked for {man:g} mm" if man else "no minimum was given"))
     return '<div class="tiles">' + "".join(f'<div class="tile"><span class=dim>{esc(a)}</span><b>{esc(b)}</b><span class=dim>{esc(t)}</span></div>'
                                            for a, b, t in tiles) + "</div>"
+
+
+def _hottest(v):
+    """The highest temperature with the last step in it, as it is compared with a limit (heat_check)."""
+    return v.highest
 
 
 def _looks(r):
@@ -320,21 +348,25 @@ def _looks(r):
         key = (f'<div class="key"><div><div class="bar" style="background:linear-gradient(90deg,{",".join(RAMP)})"></div>'
                f'<div class="ends"><span>0</span><span>{num(read)} MPa{" (limit)" if limit else ""}</span></div></div>'
                + (f'<div><i style="background:{ABOVE}"></i>above the limit</div>' if limit else "")
-               + f'<div><i style="background:{UNREAD}"></i>not read: closer than {num(r.model.exclude)} mm to a support or load</div></div>'
-               "<p class=dim>Colours show the whole-part model. The verified peak in the table below is higher, because it is computed on finer meshes.</p>")
+               + f'<div><i style="background:{UNREAD}"></i>not read: closer than {num(r.model.exclude)} mm to a support or {"a force" if _heat(r) else "load"}</div></div>'
+               + ("<p class=dim>Colours show the finest reading. The values in the tables below are higher, because they contain the change from mesh to mesh. "
+                  f"Temperature: from {num(float(r.checked.temperatures.min()), 4)} °C (light) to {num(float(r.checked.temperatures.max()), 4)} °C (dark).</p>" if _heat(r) else
+                  "<p class=dim>Colours show the whole-part model. The verified peak in the table below is higher, because it is computed on finer meshes.</p>"))
     return f'<section><h2>The part</h2><div class="pictures">{figures}</div>{key}</section>'
 
 
 def _limits(r):
+    from .pipeline import used
     if not r.checked:
         return ""
     up = r.checked.rising
     rows = [(f"<span>{mark('good' if met else 'bad')}{esc(n)}</span>", num(limit, 4), f"{num(up[n], 4)} and rising" if n in up else num(value, 4),
-             "not bounded" if n in up else f"{100*value/limit:.1f}%") for n, value, limit, met in r.checked.limits]
+             "not bounded" if n in up else f"{100*used(_heat(r), n, value, limit):.1f}%") for n, value, limit, met in r.checked.limits]
     if not rows:
         return ""
-    return ("<section><h2>Limits</h2><p class=dim>Values of the finished part. Stress is an upper estimate; compliance and displacement include the "
-            f"estimated error of the mesh ({100*r.checked.stiffness_error:.1f}%).</p>" + table(["Limit", "Allowed", "Found", "Used"], rows, (1, 2, 3)) + "</section>")
+    what = (f"Every value is the finest of two readings plus {_often(r.checked)} its change from one mesh to the next. The used share of a temperature counts from {_heat(r).zero:g} °C." if _heat(r) else
+            f"Stress is an upper estimate; compliance and displacement include the estimated error of the mesh ({100*r.checked.stiffness_error:.1f}%).")
+    return (f"<section><h2>Limits</h2><p class=dim>Values of the finished part. {what}</p>" + table(["Limit", "Allowed", "Found", "Used"], rows, (1, 2, 3)) + "</section>")
 
 
 def _overhang_note(r):
@@ -366,9 +398,9 @@ def _support(r):
 
 def _printing(r):
     from .part import wanted_gap
-    from .pipeline import printable
+    from .pipeline import may_go, printable
     man, c = r.problem.manufacturing, r.part.checks
-    rows = [(f"<span>{mark('good' if ok else 'bad')}{esc(a)}</span>", b) for a, b, ok in printable(c, man.min_wall, wanted_gap(r.problem))]
+    rows = [(f"<span>{mark('good' if ok else 'bad')}{esc(a)}</span>", b) for a, b, ok in printable(c, man.min_wall, wanted_gap(r.problem), may_go(r.problem))]
     if c["holes"] is not None:
         made = c["holes"] - c["cad_holes"]
         rows.append((f"{c['holes']} openings go all the way through", f"the design space has {c['cad_holes']}"
@@ -387,11 +419,19 @@ def _stress(r):
         return ""
     shown = [k for k in v.checks if k.upper > 0.5*min(v.peak, k.limit or np.inf)] or v.checks
     row = lambda k: (", ".join(f"{q:.1f}" for q in k.x), k.case + (f" (near {k.zone})" if k.zone else ""), " → ".join(num(q) for q in k.levels), num(k.estimate),
-                     num(k.upper, up=True), num(k.limit) if k.limit else "-", "does not settle" if k.growing else "settles" if len(k.levels) > 2 else "ruled out early")
+                     num(k.upper, up=True), num(k.limit) if k.limit else "-", "does not settle" if k.growing else "settles" if len(k.levels) > 2 else "two meshes" if _heat(r) else "ruled out early")
     head = ["Place (mm)", "Load case", "MPa on finer and finer meshes", "Extrapolated", "At most", "Limit", "Trend"]
     far = (f" At the hottest place left out, the stress would have to be at least {np.floor(100*v.needed)/100:.2f} times what the whole part reads there. "
            f"Among the places checked, the largest such factor was {np.ceil(100*v.rise)/100:.2f}.") if np.isfinite(v.needed) else ""
-    more = f"<details><summary>All {len(v.checks)} readings</summary>{table(head, map(row, v.checks), (3, 4, 5))}</details>" if len(v.checks) > 12 else ""
+    columns = [i for i in range(len(head)) if i != 3 or not _heat(r)]                       # two meshes are not enough to extrapolate
+    show = lambda checks: table([head[i] for i in columns], ([q[i] for i in columns] for q in map(row, checks)), range(3, len(columns) - 1))
+    more = f"<details><summary>All {len(v.checks)} readings</summary>{show(v.checks)}</details>" if len(v.checks) > 12 else ""
+    if _heat(r):
+        return (f"<section><h2>How sure are stress and temperature?</h2><p>Less sure than without heat. The verifier does not know heat, so this part was only solved twice: with {len(r.part.tets):,} "
+                f"quadratic elements of about {num(v.size, 2)} mm, and with 8 times as many of half that size. “At most” is the finest reading plus {_often(v)} its change from the first mesh to the second. That is "
+                f"enough if every finer mesh {'takes away what is expected at such an edge (see the notes)' if v.often >= 1.05 else 'at least halves the error'}. Two meshes cannot show that it does, so it is an assumption, and this is a check and not a verification.</p><p>"
+                f"Highest temperature: {num(v.hottest[0], 4)} °C on the first mesh, {num(v.hottest[1], 4)} °C on the second, at {', '.join(f'{q:.1f}' for q in v.where)} mm.</p>"
+                f"{show(shown[:12])}{more}</section>")
     return (f"<section><h2>How sure is the stress?</h2><p>One mesh reads peaks too low. So the whole part was solved with {len(r.part.tets):,} quadratic elements of about "
             f"{num(v.size, 2)} mm, and {v.places} hot places were cut out and solved again with elements half and a quarter that size, and finer still where that left a doubt. “At most” is the finest reading "
             "plus 1.25 times the change still expected (grid convergence index). It is an estimate with a safety factor, not a proof. Places were added until no "
@@ -428,16 +468,28 @@ def _iterations(r, steps):
     return "".join(out)
 
 
+def _heat(r):
+    """The heat block of the problem, if it has one."""
+    return getattr(getattr(r, "problem", None), "heat", None)
+
+
+def _often(v):
+    """How much of the last step from mesh to mesh is added to a reading, in words (heat_check.slowest)."""
+    return "all of" if v.often < 1.05 else f"{v.often:.1f} times"
+
+
 def _rounds(r):
     if len(r.rounds) < 2:
         return ""
     rows = [(k["round"], k["iterations"] or "-", num(k["design_mass"], 4), num(k["mass"], 4), f"{num(k['rising'], 4)} and rising" if k.get("rising") else num(k["peak"], 4), k["worst"][0] if k["worst"] else "-",
              f"<span>{mark('good' if k['ok'] else 'bad')}{k['verdict']}</span>") for k in r.rounds]
-    did = ["When the verified part missed a limit, the optimizer was told where its own numbers were off and by how much, and went on from its last design."
-           ] if any(not k["kept"] for k in r.rounds[1:]) else []
+    did = [f"When the {'checked' if _heat(r) else 'verified'} part missed a limit, the optimizer was told where its own numbers were off and by how much, and went on from its last design."
+           ] if any(not now["kept"] and not before["ok"] for before, now in zip(r.rounds, r.rounds[1:])) else []
+    did += ["A part that met every limit but was cooler than it had to be was optimized once more, and the best part that meets every limit is the result."
+            ] if _heat(r) and any(k["ok"] for k in r.rounds[:-1]) else []
     did += [f"Round {k['round']} kept the best layout so far, with {k['kept']}." for k in r.rounds if k["kept"]]
     return ("<h3>Rounds</h3><p class=dim>" + " ".join(did) + "</p>"
-            + table(["Round", "Iterations", "Design (g)", "Part (g)", "Verified peak (MPa)", "Tightest limit", "Limits"], rows, (1, 2, 3, 4)))
+            + table(["Round", "Iterations", "Design (g)", "Part (g)", "Checked peak (MPa)" if _heat(r) else "Verified peak (MPa)", "Tightest limit", "Limits"], rows, (1, 2, 3, 4)))
 
 
 def _notes(r):
@@ -447,11 +499,14 @@ def _notes(r):
 
 
 def _scope(r):
-    items = ["The analysis is linear and static. Fatigue, buckling, vibration, impact and temperature are not covered.",
+    warm = ["The analysis is linear and static, and the temperatures are the ones that stay when nothing changes any more. Warming up and cooling down can stress a part more than that.",
+            "Stiffness, strength, conductivity and expansion are the same at every temperature. Creep, fatigue, buckling, vibration and impact are not covered.",
+            "Every surface that is not in the heat block is insulated, also the ones that the optimizer made. No air and no radiation cools them."]
+    items = [*(warm if _heat(r) else ["The analysis is linear and static. Fatigue, buckling, vibration, impact and temperature are not covered."]),
              "The material is the same everywhere and in every direction. Printed metal has pores, a rough skin, residual stress, and depends on the build direction.",
              "Supports are perfectly rigid" + (" (ball joints turn without friction)" if any(s.joint == "ball" for s in r.problem.supports) else "")
              + " and loads are spread as the problem file says. Bolt preload and contact are not modelled.",
-             f"Stress closer than {num(r.model.exclude)} mm to a support or a load is not read: at a rigid edge the model’s stress is not real. Check those joints by hand."]
+             f"Stress closer than {num(r.model.exclude)} mm to a support or a {'force' if _heat(r) else 'load'} is not read: at a rigid edge the model’s stress is not real. Check those joints by hand."]
     return "<section><h2>What this does not tell you</h2><ul>" + "".join(f"<li>{esc(t)}</li>" for t in items) + "</ul></section>"
 
 
@@ -460,16 +515,20 @@ def _inputs(r):
     vec = lambda v: "[" + ", ".join(num(q, 4) if q else "0" for q in v) + "]"
     rows = [("material", f"{m.name}: E {num(m.E, 4)} MPa, Poisson {m.nu:g}, {num(m.density*1e3)} g/cm³" + (f", yield {num(m.yield_stress)} MPa" if m.yield_stress else "")),
             ("supports", "; ".join(f"{s.region} {'on a ball joint, ' if s.joint == 'ball' else ''}held in {', '.join('xyz'[k] for k in s.axes)}" for s in p.supports))]
+    if p.heat:
+        rows += [("heat", f"conductivity {m.conductivity:.4g} W/(m K), expansion {1e6*m.expansion:.4g} um/(m K), no thermal stress at {p.heat.reference:.4g} °C")]
+        rows += [(f"heat at {s.region}", f"held at {s.temperature:.4g} °C" if s.temperature is not None else f"flux of {s.flux/10:.4g} W/cm²" if s.flux is not None else
+                  f"convection, {1e3*s.convection:.4g} W/(m² K) and a fluid of {s.fluid:.4g} °C") for s in p.heat.surfaces]
     for case, loads in p.load_cases.items():
-        text = []
+        text = [] if loads else ["the heat alone"]
         for l in loads:
             text.append(f"{l.region}: " + ", ".join(t for t, on in ((f"force {vec(l.force)} N", np.any(l.force)), (f"moment {vec(l.moment)} N mm", np.any(l.moment)),
                                                                     (f"pressure {num(l.pressure)} MPa", l.pressure)) if on) + f", spread: {l.spread}")
-        rows.append((f"load case {case}", "; ".join(text)))
+        rows.append((f"load case {case}" + (f" ({'hot' if case in p.heat.hot else 'cold'})" if p.heat else ""), "; ".join(text)))
     rows.append(("design mesh", f"{len(r.model.tets):,} linear tets of about {num(r.model.mesh.size, 2)} mm"))
     if r.checked:
         rows.append(("mesh of the finished part", f"{len(r.part.tets):,} quadratic tets of about {num(r.checked.size, 2)} mm"))
-    rows.append(("computing time", f"{r.seconds/60:.1f} minutes"))
+    rows.append(("computing time" + (" since the last start" if _heat(r) else ""), f"{r.seconds/60:.1f} minutes"))
     rows.append(("software", f"caldera {__version__}, Python {platform.python_version()}, " + ", ".join(f"{n} {_version(n)}" for n in ("numpy", "scipy", "gmsh", "tetgen", "mmgpy", "manifold3d"))))
     text = p.source.read_text(encoding="utf-8") if p.source and p.source.exists() else None
     return ("<section><h2>Inputs</h2>" + table(["", ""], rows) + (f"<details><summary>The problem file</summary><pre>{esc(text)}</pre></details>" if text else "") + "</section>")

@@ -1,19 +1,19 @@
 """
 One table and one chart: the mass of every GE bracket against the tilt of its loads that it allows.
 
-    python break-testing/tilt_chart.py [picture.png]        needs results/tilt (tilt_study.py) and results/final (final_numbers.py)
+    python break-testing/tilt_chart.py [picture.png]        needs the numbers of tilt_study.py and final_numbers.py
 """
 import json
 import sys
 from math import ceil
-from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt                                                                   # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[1]
-TILT, FINAL = ROOT/"results"/"tilt", ROOT/"results"/"final"
+from folders import NUMBERS, ours                                                                 # noqa: E402
+
+TILT, FINAL = NUMBERS/"tilt", NUMBERS/"final"
 BRACKETS = {                                                     # name in final_numbers.py -> (what to call it, held at the walls of the bolt holes only)
     "ge_bracket": ("Contest version", False),
     "ge_bracket_walls": ("Contest version", True),
@@ -28,24 +28,30 @@ INK, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
 
 
 def collect(tilt=TILT, final=FINAL):
-    """One row per bracket whose numbers are there: name, mass, the angle that passes and the one that does not, and the verified stress at 0, 5 and 10 degrees."""
-    numbers, rows = json.loads((final/"numbers.json").read_text(encoding="utf-8")), []
+    """One row per bracket whose numbers are there: name, mass, the angle that passes and the one that does not, and the verified stress at 0, 5 and 10 degrees.
+    Numbers that any other verifier or other code has found are left out."""
+    read = lambda file: json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
+    numbers, rows = {n: v for n, v in read(final/"numbers.json").items() if ours(v)}, []
     for name, (title, walls) in BRACKETS.items():
-        file = tilt/f"allowed_{name}.json"
-        known = numbers.get(name)
-        if file.exists():
-            found = json.loads(file.read_text(encoding="utf-8"))
+        known, found, mass = numbers.get(name), read(tilt/f"allowed_{name}.json"), []
+        if ours(found):
+            mass.append(found["mass"])
         elif known and not all(q["met"] for q in known["limits"] if q["name"].startswith("max_stress")):
             found = dict(mass=known["mass"], passes=None, fails=0.0)          # it misses a limit with its loads as planned, so no tilt is allowed
         else:
             continue
         at = {}
         for angle in (0, 5, 10):
-            one = tilt/f"{name}_{angle}.json"
-            if one.exists():
-                at[angle] = json.loads(one.read_text(encoding="utf-8"))["stress"]
+            one = read(tilt/f"{name}_{angle}.json")
+            if ours(one):
+                at[angle] = one["stress"]
+                mass.append(one["mass"])
             elif angle == 0 and known:
                 at[0] = [(q["name"], q["value"], q["limit"], q["met"]) for q in known["limits"] if q["name"].startswith("max_stress")]
+        if known and name != "ge_winner":                                     # the tilt study fills GE's winner with larger elements, which adds 0.2 g
+            mass.append(known["mass"])
+        if mass and max(mass) - min(mass) > 1e-6*max(mass):
+            raise SystemExit(f"{name}: its numbers belong to parts of {min(mass):.1f} and {max(mass):.1f} g")
         rows.append(dict(name=name, title=title, walls=walls, mass=found["mass"], passes=found["passes"], fails=found["fails"], at=at))
     return rows
 
@@ -77,8 +83,9 @@ def chart(rows, file, title):
         color, x = HELD[r["walls"]][0], r["passes"] or 0.0
         fails = r["passes"] is None
         ax.plot(x, r["mass"], "o", ms=11, mfc="white" if fails else color, mec=color if fails else "white", mew=2, clip_on=False, zorder=3)
-        ax.annotate(r["title"], (x, r["mass"]), xytext=(11, 1), textcoords="offset points", va="bottom", color=INK, fontsize=11)
-        ax.annotate(f"{r['mass']:.0f} g, " + ("fails without any tilt" if fails else f"{x:.1f}°"), (x, r["mass"]), xytext=(11, -2), textcoords="offset points", va="top", color=MUTED, fontsize=10)
+        beside = any(0 < (q["passes"] or 0.0) - x < 2 and abs(q["mass"] - r["mass"]) < 3 for q in rows)       # another point stands where the title ends
+        ax.annotate(r["title"], (x, r["mass"]), xytext=(11, 7 if beside else 1), textcoords="offset points", va="bottom", color=INK, fontsize=11)
+        ax.annotate(f"{r['mass']:.0f} g" + ("" if fails else f", {x:.1f}°"), (x, r["mass"]), xytext=(11, -2), textcoords="offset points", va="top", color=MUTED, fontsize=10)
     ax.set_xlabel("Largest tilt of the loads that the bracket still passes, towards any side (degrees)", labelpad=8)
     ax.set_ylabel("Mass (g)", labelpad=8)
     ax.set_title(title, loc="left", fontsize=14, fontweight="semibold", pad=46)

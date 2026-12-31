@@ -12,13 +12,14 @@ from pathlib import Path
 
 import numpy as np
 
+from .heat_check import HeatCheck
 from .optimize import Design
 from .part import Part
 from .regions import Region
 from .surface import Repair
 from .verify import Check, Verification
 
-CLASSES = {c.__name__: c for c in (Design, Part, Region, Repair, Check, Verification)}
+CLASSES = {c.__name__: c for c in (Design, Part, Region, Repair, Check, Verification, HeatCheck)}
 SKIP = {"shape"}                     # the grid of Part.shape: 300 MB, and only needed while the part is made
 
 
