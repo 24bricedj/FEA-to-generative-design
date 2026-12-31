@@ -34,7 +34,7 @@ from caldera import heat_quadratic as hq                                        
 from caldera.element import add_midpoints, fix_orientation, mises, signed_volumes                # noqa: E402
 from caldera.heat_check import check_heat, solve, where_read                                                       # noqa: E402
 from caldera.geometry import load_geometry                                                      # noqa: E402
-from caldera.loads import hang, rigid_body_modes                                                # noqa: E402
+from caldera.loads import hang, piston_loads, rigid_body_modes                                                # noqa: E402
 from caldera.mesh import boundary_faces, typical_size                                                         # noqa: E402
 from caldera.model import build_model                                                           # noqa: E402
 from caldera.problem import Load, load_problem                                                        # noqa: E402
@@ -214,23 +214,18 @@ def crown(size):
     write("crown", done)
 
 
-CRANK, ROD, SPEED, PIN = 0.045, 0.140, 4300*2*np.pi/60, 0.150         # m, m, rad/s and kg: the engine of Dexter's derivation of 31 December, the masses of the pin and the piston are estimates
-PISTON = 0.506                                                          # kg, for the side force alone. The pin gets what the calculated part weighs
+ENGINE = dict(crank_radius=0.045, rod_length=0.140, rpm=4300, mass=0.506 + 0.150, bore=0.086)            # Dexter's example of 31 December. The masses of piston and pin are ESTIMATES
 
 
 def three_cases(mass, area):
     """Dexter's loads of 31 December for a piston of `mass` g and a crown of `area` mm^2, in N, MPa and m/s^2. z points up and the thrust side is +y.
 
-        a = -r w^2 (cos t + (r/L) cos 2t)        sin phi = r sin t / L        N = (F_gas - m |a|) tan phi
-
-    a is along the cylinder. The pin gives the piston what is left: mass times acceleration, minus the gas and the cylinder. Its own mass counts for N, but does not reach the bosses.
+    Acceleration and side force come from loads.piston_loads, his formulas. The pin gives the piston what is left: mass times acceleration, minus the gas and the cylinder.
+    That mass is the one of the calculated part, because the mass of the pin counts for the side force but does not reach the bosses.
     `gas alone` is the load case of the study of 28 December: firing without any inertia."""
     def case(degrees, bar, inertia=True):
-        t = np.radians(degrees)
-        a = -CRANK*SPEED**2*(np.cos(t) + CRANK/ROD*np.cos(2*t))*inertia
-        gas, tan = bar/10*area, np.tan(np.arcsin(CRANK*np.sin(t)/ROD))
-        side = np.array([0, -(gas - (PISTON + PIN)*abs(a))*tan, 0])
-        move = np.array([0, 0, a])
+        f = piston_loads(degrees, bar, **ENGINE)
+        gas, side, move = bar/10*area, np.array([0, -f["side"], 0]), np.array([0, 0, f["acceleration"]*inertia])
         return dict(pressure=bar/10, acceleration=move.tolist(), cylinder=side.tolist(), pin=(mass/1000*move + [0, 0, gas] - side).tolist())
     return {"gas alone": case(0, 150, inertia=False), "firing at the top": case(0, 150), "pull at the top": case(0, 0), "side force at 15 degrees": case(15, 120)}
 
