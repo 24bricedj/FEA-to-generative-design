@@ -15,11 +15,12 @@ import sys
 import numpy as np
 from folders import RESULTS, ROOT
 
-from caldera import store
-from caldera.loads import upright_loads
-from caldera.overhang import hanging
-from caldera.problem import Load, load_problem
-from caldera.verify import unsettled, verify
+sys.path.insert(0, str(ROOT))
+from caldera import store          # noqa: E402
+from caldera.loads import upright_loads          # noqa: E402
+from caldera.overhang import hanging          # noqa: E402
+from caldera.problem import Load, load_problem          # noqa: E402
+from caldera.verify import unsettled, verify          # noqa: E402
 
 FILE, RUN, READY = ROOT/"examples"/"gt3_upright.yaml", RESULTS/"gt3"/"run2", RESULTS/"print-ready"
 CAR = dict(mass=1250, wheelbase=2.507, track=1.70, height=0.45, front_share=0.42, wheel_radius=0.34, caliper_radius=0.165, grip=1.5, downforce=5300)

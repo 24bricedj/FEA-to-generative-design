@@ -191,12 +191,13 @@ def mount_loads():
 
 def gt3_loads():
     """The finished upright: cornering, braking, a kerb and steering. The load of the inner wheel is a tenth of that and not shown."""
-    loads("gt3_loads", "gt3_upright", "bearing", "z", 160, (30, 150/26e3, 6.5), "Loads rest on estimates. Calculated, not printed yet", scale=1.08, look_down=14, first=-62, last=30, skip=("inner",), small=38)
+    loads("gt3_loads", "gt3_upright", "bearing", "z", 160, (75, 150/20e3, 6.5), "Loads rest on estimates. Calculated, not printed yet", scale=1.08, look_down=14, first=-62, last=30, skip=("inner",), small=38, turning={"steering": 900})
 
 
-def loads(film, run, where, stand, top, arrow, line, scale, look_down, first, last, skip=(), small=44):
+def loads(film, run, where, stand, top, arrow, line, scale, look_down, first, last, skip=(), small=44, turning={}):          # noqa: B006
     """A finished part: its loads pull one after the other. The model is linear, so half the load means half the stress. The arrows are as long as the forces are large.
-    arrow: how far from the middle of the region `where` it starts (mm), mm for every N, half its thickness. top: the stress limit, MPa."""
+    arrow: how far from the middle of the region `where` it starts (mm), mm for every N, half its thickness. top: the stress limit, MPa.
+    turning: {case: N m}, a moment that no arrow shows but that decides the case."""
     folder, (_, m) = fresh(film), zone_of(EXAMPLES/f"{run}.yaml")
     each, levels, gentle = 120, 40, lambda t: t*t*(3 - 2*t)
     share = np.r_[gentle(np.linspace(0, 1, 36)), np.ones(50), gentle(np.linspace(1, 0, 24)), np.zeros(10)]
@@ -212,7 +213,7 @@ def loads(film, run, where, stand, top, arrow, line, scale, look_down, first, la
         for a in share:
             shapes.append(f"{case}{round(a*levels):02d}.npz")
             arrows.append({"from": (middle + arrow[0]*way).tolist(), "way": way.tolist(), "length": arrow[1]*size*a} if a > 0.02 else None)
-        text.append(words(f"{case}: {size/1e3:.0f} kN", (0.5, 0.79), 54, i*each, (i + 1)*each, color=(1.0, 0.62, 0.35), row=4))
+        text.append(words(f"{case}: {size/1e3:.0f} kN" + (f" and {turning[case]} N·m" if case in turning else ""), (0.5, 0.79), 54, i*each, (i + 1)*each, color=(1.0, 0.62, 0.35), row=4))
     p, r = part(run, m.nodes, stand)
     p["shapes"] = shapes
     n = len(shapes)
