@@ -137,7 +137,7 @@ def _verdict(s):
         return "none", "NOT CHECKED", "This is a coarse preview. Its strength was not checked, so it is no result."
     why = _why(s)
     if why or not s["ok"]:
-        return "miss", "DOES NOT PASS", "The part misses " + ("a check" if len(why) < 2 else f"{len(why)} checks") + ": " + ("; ".join(why) or "see the full report") + "."
+        return "miss", "DOES NOT PASS", "The part does not meet what was asked: " + ("; ".join(why) or "see the full report") + "."
     top = max(peak["checks"], key=lambda c: c["upper"]/c["limit"] if c["limit"] else 0) if peak["checks"] else None
     room = f": at the tightest place the stress is at most {num(top['upper'], 4, up=True)} of the {num(top['limit'], 4)} MPa that are allowed" if top and top["limit"] else ""
     return "pass", "PASSES", f"The part meets every limit that was given{room}." + ("" if s.get("verified") else " It was checked with its heat, by a simpler check than the verifier.")

@@ -6,6 +6,17 @@
 # Not derived yet, an extension: the moments from the offsets of the tire (45 mm) and the disc (35 mm) from the bearing.
 # Plain assumptions: the trail (30 mm), the kerb (3 times the static wheel load) and the steering case (900 N*m).
 name: gt3 upright
+about:                                   # for `caldera report`. Nothing is calculated with it
+  customer: nobody yet, this is a study
+  loads_from: Dexter, derived by hand on 31 December 2026
+  estimates:
+    - "track 1.70 m, height of the center of mass 0.45 m, 42% of the weight in front, disc radius 0.165 m, grip of the tires 1.5"
+    - "downforce of 5.3 kN: Porsche states it for a road car, the 911 GT3 with the Manthey kit, not for the race car"
+    - "offsets of tire (45 mm) and disc (35 mm) from the bearing: the moments from them are not derived yet"
+    - "trail of 30 mm, a kerb with 3 times the static wheel load, 900 N·m of steering: assumptions"
+    - "all measures of the upright itself"
+  load_cycles: not known. A race car corners and brakes some thousand times in one long race
+  made_by: laser printing in Scalmalloy, heat treated
 geometry: {file: gt3_upright.step, mesh_size: 7}
 material: {name: Scalmalloy, E: 70 GPa, nu: 0.33, density: 2.67 g/cm^3, yield: 475}      # printed, 325 °C / 4 h: materials/README.md. 160 MPa for endless load cycles needs a turned or shot-peened surface
 regions:
