@@ -8,7 +8,7 @@ import pytest
 from caldera.problem import MATERIALS
 
 FOLDER = Path(__file__).resolve().parents[1]/"materials"
-ALLOYS = "ti-6al-4v", "alsi10mg", "6061-t6", "7075-t6", "inconel-718"
+ALLOYS = "ti-6al-4v", "alsi10mg", "6061-t6", "7075-t6", "inconel-718", "scalmalloy"
 
 
 def rows(name):

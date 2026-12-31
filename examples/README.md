@@ -7,6 +7,7 @@ material and the goal. These are in this folder:
 |---|---|
 | `engine_mount.yaml` | an engine mount from a STEP file: the lightest part that stays below 300 MPa in three load cases |
 | `upright.yaml` | a suspension upright from a STEP file: lightest part with a stress limit and a displacement limit |
+| `gt3_upright.yaml` | a race car front upright from a STEP file, with five load cases. Its loads come from Dexter's hand derivation, but many inputs are estimates: not for use |
 | `ge_bracket.yaml` | the GE bracket of Phases 8 to 10. Its geometry is licensed and not in this repository |
 | `heat_bracket.yaml`, `heat_bracket_cold.yaml` | a small bracket with a warm bearing, designed for its force and its heat together, and for the force alone. Every number in it is an assumption |
 | `heated_plate.yaml` | a plate with 25 hot pins and one cold bolt: heat alone, no force |
@@ -14,7 +15,7 @@ material and the goal. These are in this folder:
 | `ge_bracket_side5.yaml`, `ge_bracket_tilt5.yaml` | the same bracket for pulls that are not quite straight: with a side force of 5% of each pull along the pin, and with each pull tilted by 5°. The bolts hold only the walls of their holes, as on GE's winner |
 
 `ge_winner.py` turns the winner of GE's challenge into a problem for `caldera verify`, from data that is not here either.
-The `make_*.py` scripts draw the design spaces of the first two, of the piston and of the parts with heat.
+The `make_*.py` scripts draw the design spaces of the engine mount, of both uprights, of the piston and of the parts with heat.
 
 ```bash
 caldera check   examples/engine_mount.yaml     # is everything there, and possible at all? (seconds)
