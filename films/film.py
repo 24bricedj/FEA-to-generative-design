@@ -111,6 +111,7 @@ def studio(samples, high):
         except TypeError:
             pass
     s.cycles.samples, s.cycles.use_denoising, s.cycles.use_adaptive_sampling = samples, True, True
+    s.cycles.denoiser, s.cycles.denoising_use_gpu = "OPENIMAGEDENOISE", s.cycles.device == "GPU"          # on the processor it takes 3 s for every picture
     s.cycles.max_bounces = 6
     s.render.use_persistent_data = True
     s.render.resolution_x, s.render.resolution_y, s.render.resolution_percentage, s.render.fps = WIDE, HIGH, 100, RATE
