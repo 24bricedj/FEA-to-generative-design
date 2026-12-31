@@ -21,61 +21,13 @@ from scipy.spatial import cKDTree                                               
 from caldera.curved import triangle_normals, twins                                              # noqa: E402
 from caldera.mesh import boundary_faces                                                         # noqa: E402
 from caldera.part import straight_through                                                       # noqa: E402
-from caldera.verify import FOLD, POINT, SHALLOW, SHARP, sharp, turns                            # noqa: E402
+from caldera.pits import CONE, normals_at, pits                                                 # noqa: E402
+from caldera.verify import POINT, SHALLOW, SHARP, sharp, turns                                  # noqa: E402
 
-CONE = 5.0              # degrees: how steeply the surface has to rise from a point to be listed, on the average of all sides. The verifier marks a point from 18 on, on its flattest side
 THIN = 1.5              # a wall is "about one element thick" if it is thinner than so many edges of the triangles on it, or if a mesh edge leads straight from one side to the other
 PARTS = {               # name: the stored check, the stored round with the surfaces, the problem file (GE's design space is only in the main folder)
     "ge_tilt5": ("verifier-3/final/ge_tilt5", "ge_bracket_tilt5/work/result1.npz", RESULTS.parent/"examples"/"ge_bracket_tilt5.yaml"),
     "piston": ("piston", "piston/work/result2.npz", RESULTS/"worktrees"/"piston-1"/"examples"/"piston_pressure.yaml")}
-
-
-def normals_at(X, F):
-    """The outward direction at every node, as the verifier takes it: the mean of the normals of its triangles."""
-    n = np.zeros((len(X), 3))
-    np.add.at(n, F.ravel(), np.repeat(triangle_normals(X, F), 3, axis=0))
-    return n/np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-300)
-
-
-def points(X, F):
-    """How much of a point every node of a surface is: (rise, cone), both in degrees.
-
-    rise: how steeply the surface goes up from the node along the flattest of its edges. That is what the verifier looks at.
-    cone: how much of its hollow is a point and not a round one, on the average of all sides. At the distance r from the bottom of a round hollow the surface stands at sin(angle) = r/2R:
-          nothing at the bottom itself, and more with the distance. On the flank of a cone the angle is the same everywhere. So over three rings of nodes around each one
-
-              sin(angle) = sin(cone) (1, cos 2x, sin 2x) + a tilt of the normal (cos x, sin x) + r (curvature: 1, cos 2x, sin 2x)        x: the direction
-
-          is fitted by least squares, and what is left at r = 0 is the cone. Only for nodes that rise by at least 2 degrees on all sides, else 0. Nodes whose surface looks more than 60 degrees another
-          way belong to another face, behind an outside edge, and do not count."""
-    n = triangle_normals(X, F)
-    rise, up, cone = turns(X, F, n)[1], normals_at(X, F), np.zeros(len(X))
-    E = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
-    A = coo_matrix((np.ones(2*len(E)), (np.r_[E[:, 0], E[:, 1]], np.r_[E[:, 1], E[:, 0]])), (len(X), len(X))).tocsr() + identity(len(X), format="csr")
-    low = np.where(rise > 2)[0]
-    around = (A[low] @ A @ A).tocsr()
-    for k, v in enumerate(low):
-        near = around.indices[around.indptr[k]:around.indptr[k + 1]]
-        near = near[(near != v) & (up[near] @ up[v] > 0.5)]
-        d = X[near] - X[v]
-        r, z = np.linalg.norm(d, axis=1), up[v]
-        if len(near) < 12:
-            cone[v] = np.degrees(np.arcsin(np.clip((d @ z/r).mean(), -1, 1))) if len(near) else rise[v]
-            continue
-        e = np.cross(z, np.eye(3)[np.abs(z).argmin()])
-        e /= np.linalg.norm(e)
-        x, one = np.arctan2(d @ np.cross(z, e), d @ e), np.ones(len(r))
-        M = np.stack([one, np.cos(2*x), np.sin(2*x), np.cos(x), np.sin(x), r, r*np.cos(2*x), r*np.sin(2*x)], axis=1)
-        cone[v] = np.degrees(np.arcsin(np.clip(np.linalg.lstsq(M, d @ z/r, rcond=None)[0][0], -1, 1)))
-    return np.where(rise > -90, rise, 0), cone
-
-
-def pits(X, F, size):
-    """The flat pits: nodes from which the surface goes up like a cone by at least CONE degrees, and that the verifier does not mark as sharp. [(node, rise, cone)]"""
-    rise, cone = points(X, F)
-    at, _ = sharp(X, F)
-    seen = cKDTree(at).query(X, distance_upper_bound=FOLD*size)[0] < np.inf if len(at) else np.zeros(len(X), bool)
-    return [(int(v), float(rise[v]), float(cone[v])) for v in np.where((cone >= CONE) & ~seen)[0]], rise, cone, seen
 
 
 def walls(X, T, F):
