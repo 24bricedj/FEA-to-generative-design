@@ -43,7 +43,10 @@ def test_the_list_of_jobs_has_no_slip(script):
     q, before = script("overnight"), set()
     for name, folder, args, fine, needs in q.JOBS:
         assert name not in before and set(needs) <= before and 0 in fine, name
-        assert folder != q.ROOT or (q.ROOT/args[0]).is_file(), name
+        if args[0] == "-m":                                                    # caldera run problem.yaml ...
+            assert (q.ROOT/args[1]/"__main__.py").is_file() and (q.ROOT/args[3]).is_file(), name
+        else:
+            assert folder != q.ROOT or (q.ROOT/args[0]).is_file(), name
         assert fine == (0,) or name in q.PROOF, name
         before.add(name)
     assert set(q.PROOF) | set(q.AGAIN) <= before

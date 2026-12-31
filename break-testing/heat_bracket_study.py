@@ -4,6 +4,7 @@ One small bracket, designed twice: for its force alone, and for its force and it
     python -m caldera run examples/heat_bracket_cold.yaml -o results/heat_bracket_cold
     python -m caldera run examples/heat_bracket.yaml -o results/heat_bracket
     python break-testing/heat_bracket_study.py          -> results/heat_bracket_study/ (study.json, bracket.npz)
+    python break-testing/heat_bracket_study.py FOLDER   both runs are in FOLDER, and so is the study
 
 If one of the two results is missing, it is made first. That takes some minutes.
 
@@ -38,13 +39,14 @@ def numbers(part, c):
                 limits=[dict(name=n, value=v, limit=l, met=m) for n, v, l, m in c.limits], elements=[len(part.tets), 8*len(part.tets)], element_size=[c.size, c.size/2])
 
 
-def study(out=ROOT/"results"/"heat_bracket_study", log=print):
+def study(folder=ROOT/"results", log=print):
+    out = Path(folder)/"heat_bracket_study"
     out.mkdir(parents=True, exist_ok=True)
     warm = load_problem(ROOT/"examples"/"heat_bracket.yaml")
     exclude = build_model(warm, load_geometry(warm.geometry, warm.regions)).exclude
     result, fields = {}, {}
     for name, what in NAMES.items():
-        r = run(ROOT/"examples"/f"{name}.yaml", ROOT/"results"/name, log=lambda *a: None)
+        r = run(ROOT/"examples"/f"{name}.yaml", Path(folder)/name, log=lambda *a: None)
         c = check_heat(warm, r.part.nodes, r.part.tets, r.part.regions, exclude, log=log)
         result[what] = {**numbers(r.part, c), "its own limits are met": bool(r.ok), "rounds": len(r.rounds)}
         fields.update({f"{name} {k}": v for k, v in dict(X=r.part.nodes, T=r.part.tets, temperature=c.temperatures, **{f"stress {s}": np.where(np.isnan(c.allowed[:, i]), np.nan, q) for i, (s, q) in enumerate(c.stress.items())}).items()})
@@ -57,4 +59,4 @@ def study(out=ROOT/"results"/"heat_bracket_study", log=print):
 
 
 if __name__ == "__main__":
-    study()
+    study(*sys.argv[1:2])

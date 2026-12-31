@@ -76,7 +76,7 @@ def start_design(model):
     return np.where(model.keep, 1.0, np.clip(r_max, 0.05, 1.0))
 
 
-def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, log=print):
+def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, log=print, frames=None):
     """Find the best design of a model.
 
     Parameters
@@ -89,6 +89,8 @@ def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, lo
         finished stays as it is, unless the tolerance is stricter now.
     quick : bool
         Preview: shorter stages and a looser tolerance.
+    frames : frames.Frames, optional
+        Gets every step, and writes it to disk. It only looks, so the design is the same with and without it.
     """
     s, t0 = model.problem.settings, time.time()
     radius = filter_radius(model)
@@ -131,12 +133,16 @@ def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, lo
         that saved it, and does not do one more iteration (finding 57)."""
         return bool(history) and chain.proj.beta >= s.beta_max and in_stage >= last and history[-1]["violation"] <= FEASIBLE and settled()[0]
 
+    if frames:
+        frames.begin(len(history))
     e, converged, reason = None, False, ""
     if finished():
         converged, reason = True, settled()[2]
         log("this design was finished already")
     while not converged and len(history) < s.max_iterations:
         e = responses.evaluate(rho)
+        if frames:
+            frames.save(len(history), chain.proj.beta, chain.filt.nodal(rho), responses.last[2:], e.info["mass"])
         # MMA works best when slopes are of order 1; here they are about 1 / (number of
         # elements). Dividing a function and its slopes by one number changes nothing else.
         g0 = max(np.abs(e.df0).mean(), 1e-30)
@@ -172,6 +178,8 @@ def optimize(model, start=None, checkpoint=None, quick=False, beta_start=1.0, lo
         _save(checkpoint, key, rho, history, in_stage, chain, responses, mma)
     responses.freeze = True
     final = responses.evaluate(rho)                        # the design that is handed over, not the one before it
+    if frames:
+        frames.save(len(history), chain.proj.beta, chain.filt.nodal(rho), responses.last[2:], final.info["mass"])
     if not converged:
         over = [f"{n} is {100*v:.1f}% over its limit" for n, v in zip(final.names, final.f) if v > FEASIBLE]
         reason = f"stopped after {len(history)} iterations; " + (", ".join(over) or "all limits are met but the design was still changing")

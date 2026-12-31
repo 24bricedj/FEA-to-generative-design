@@ -1,6 +1,6 @@
 """
-The two steps before printing, for ge_tilt5, one job after the other, without Claude: fill its flat pits, judge the filled part with the third frozen verifier, predict
-its resin print (print_ready.py). The list of the last queue, with all final numbers, the piston and the tilt study, is in the history of this file.
+The recordings for the films, one job after the other, without Claude: three of our own examples with every step of the optimizer (caldera run --frames), and what the
+heat does to the bracket that was designed for its force alone. Then the films themselves (films/). No shape of GE or SimJEB is in here. The lists of older queues are in the history of this file.
 
     .venv/Scripts/python break-testing/overnight.py             run everything that is not done yet
     .venv/Scripts/python break-testing/overnight.py --list      only show the list and what is done
@@ -8,7 +8,7 @@ its resin print (print_ready.py). The list of the last queue, with all final num
 Run it in its own window. It keeps the computer awake (not with the lid closed). Stop it with Ctrl+C. Started again, it goes on
 where it was: finished jobs are skipped, and a design run continues from its last stored step. Tables and the chart are made again every time.
 
-Writes results/print-ready/queue/summary.txt (read this first) and one log per job. It stops if the code changes in between, so that
+Writes results/content/queue/summary.txt (read this first) and one log per job. It stops if the code changes in between, so that
 all numbers come from the same code. Build new code in another git worktree, not in this folder.
 """
 import ctypes
@@ -23,19 +23,20 @@ from pathlib import Path
 
 from folders import RESULTS, ROOT
 
-OUT = RESULTS/"print-ready"/"queue"
-NUMBER, STUDY, READY = "break-testing/final_numbers.py", "break-testing/tilt_study.py", "break-testing/print_ready.py"
+OUT, FILMS = RESULTS/"content"/"queue", RESULTS/"content"/"recordings"
+record = lambda name: ["-m", "caldera", "run", f"examples/{name}.yaml", "-o", str(FILMS/name), "--frames"]
 
 JOBS = [                                                    # name, folder, arguments, exit codes that count as finished, jobs it needs
-    ("fill", ROOT, [READY, "fill"], (0,), []),
-    ("ge_tilt5_filled", ROOT, [NUMBER, "ge_tilt5_filled"], (0,), ["fill"]),                    # as planned, and tilted by 5 degrees along the pin
-    ("tilt_ge_tilt5_filled", ROOT, [STUDY, "ge_tilt5_filled", "0", "5"], (0,), ["fill"]),      # towards any side
-    ("resin", ROOT, [READY, "resin"], (0,), ["fill"]),
-    ("table", ROOT, [READY, "table"], (0,), ["ge_tilt5_filled", "tilt_ge_tilt5_filled"]),
+    *((name, ROOT, record(name), (0,), []) for name in ("heated_plate", "heat_bracket_cold", "heat_bracket")),
+    ("heat_bracket_study", ROOT, ["break-testing/heat_bracket_study.py", str(FILMS)], (0,), ["heat_bracket_cold", "heat_bracket"]),
+    ("engine_mount", ROOT, record("engine_mount"), (0,), []),
+    ("glb", ROOT, ["films/glb.py"], (0,), ["engine_mount"]),
+    *((name, ROOT, ["films/make.py", name], (0,), [needs]) for name, needs in (("plate_grows", "heated_plate"), ("mount_grows", "engine_mount"), ("mount_loads", "engine_mount"),
+                                                                                  ("brackets", "heat_bracket_study"))),
 ]
 
 PROOF = {}                                                  # name: a file that a job must have written to count, if it may also end with exit 1 (as a crash does)
-AGAIN = ("table",)                                          # made again at every start. It takes seconds, and the last time a number may have been missing
+AGAIN = ()                                                  # made again at every start
 
 
 def fingerprint(folder=ROOT):
