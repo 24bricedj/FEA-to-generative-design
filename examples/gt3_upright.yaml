@@ -1,0 +1,38 @@
+# GT3-style front upright, left side. x forward, y outboard, z up, mm, wheel bearing at the origin.
+# Loads: Dexter's hand derivation of 31 December 2026 with 5.3 kN downforce. Many inputs are ESTIMATES. NOT FOR USE.
+# Estimates: track 1.70 m, height of the centre of mass 0.45 m, front share 0.42, caliper radius 0.165 m, grip 1.5.
+# The downforce, 540 kg, is what Porsche states for the road-going 911 GT3 with the Manthey kit, not for the race car:
+#   https://newsroom.porsche.com/en_AE/2025/products/porsche-gt3-manthey-kit-track-specialist-41144.html
+# Not derived yet, an extension: the moments from the offsets of the tire (45 mm) and the disc (35 mm) from the bearing.
+# Plain assumptions: the trail (30 mm), the kerb (3 times the static wheel load) and the steering case (900 N*m).
+name: gt3 upright
+geometry: {file: gt3_upright.step, mesh_size: 7}
+material: {name: Scalmalloy, E: 70 GPa, nu: 0.33, density: 2.67 g/cm^3, yield: 475}      # printed, 325 °C / 4 h: materials/README.md. 160 MPa for endless load cycles needs a turned or shot-peened surface
+regions:
+  bearing: {cylinder: {axis: y, radius: 52}}
+  bearing_bolts: {cylinder: {axis: y, radius: 5.25}}
+  upper: {cylinder: {axis: x, radius: 8, centers: [[-75, 152]]}}
+  lower: {cylinder: {axis: z, radius: 16, centers: [[15, -35]]}}
+  link: {cylinder: {axis: z, radius: 6, centers: [[-130, -60]]}}
+  caliper: {cylinder: {axis: x, radius: 6, centers: [[-6, -100], [-6, 100]]}}
+supports:
+  - {region: lower, fix: xyz, joint: ball}
+  - {region: upper, fix: xy, joint: ball}
+  - {region: link, fix: y, joint: ball}
+load_cases:     # moments are about the middle of the bore, 38 mm inboard of the origin
+  cornering: [{region: bearing, force: [0, -9925, 6617], moment: [-2826 N*m, 0, 298 N*m]}]
+  inner: [{region: bearing, force: [0, 1139, 759], moment: [450 N*m, 0, 0]}]
+  braking: [{region: bearing, force: [-9079, 0, 24760], moment: [1868 N*m, 0, 754 N*m]}, {region: caliper, force: [0, 0, -18708], moment: [-767 N*m, 992 N*m, 0]}]
+  kerb: [{region: bearing, force: [-3000, 0, 7725], moment: [642 N*m, 0, 249 N*m]}]
+  steering: [{region: bearing, force: [0, 0, 6617], moment: [549 N*m, 0, -900 N*m]}]
+keep:
+  - {around: bearing, thickness: 9}
+  - {around: bearing_bolts, thickness: 6}
+  - {around: upper, thickness: 9}
+  - {around: lower, thickness: 10}
+  - {around: link, thickness: 9}
+  - {around: caliper, thickness: 9}
+objective: mass
+constraints: {max_stress: 160, margin: 5%}      # designed for 152 MPa, the finished part is judged by 160
+stress: {exclude: 14}
+settings: {filter_radius: 25}

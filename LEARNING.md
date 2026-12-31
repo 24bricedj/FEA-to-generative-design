@@ -670,3 +670,17 @@ wall every reading was up to 1% too low, however fine the ball was.
 **Hint.** For 2: ball and cone have the same slope where they touch. For 3: vary the surface by a small v with v = 0 at the edge but a free slope, and integrate by parts.
 
 **Where.** `caldera/pits.py`: `points`, `roundest`, `_slopes`, `_fill`. Tests: `tests/test_pits.py`.
+
+## 35. The loads of a piston and of an upright
+
+**What it does.** Two functions turn the numbers of an engine and of a car into forces. The formulas are Dexter's own derivation of 31 December 2026, used as they are.
+
+**Derive.**
+1. A piston hangs on a rod of length L and a crank of radius r. Write its position over the crank angle t, keep the first term in r/L, and derive `a = -r w^2 (cos t + (r/L) cos 2t)`.
+2. At which angles does the acceleration point down, and at which up? Draw the free body of the piston for both. In which of them is the force in the rod `F_gas - m |a|`, and what is it in the other?
+3. A car corners with a = mu (m g + D)/m. Take the moments about the wheels on the inside and find the load on the outer front wheel. Which assumption hides in the factor f?
+4. Not derived yet: the tire touches the road 45 mm outside the bearing, and the brake disc sits 35 mm off its middle. Which moments about x and z does each of them add to the bearing and to the caliper? Compare with `examples/gt3_upright.yaml`.
+
+**Hint.** For 1: `cos phi = sqrt(1 - (r/L)^2 sin^2 t)`, about `1 - (r/L)^2 sin^2 t/2`. For 3: half of the transfer of a whole axle would need the roll stiffness.
+
+**Where.** `caldera/loads.py`: `piston_loads`, `upright_loads`. Tests: `tests/test_loads.py`.

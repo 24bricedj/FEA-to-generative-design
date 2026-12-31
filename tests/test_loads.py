@@ -127,3 +127,44 @@ def test_free_motions_needs_little_memory():
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
     assert found == [] and peak < 20e6
+
+
+# ---------------------------------------------------- the loads of a piston and of an upright, derived by Dexter by hand
+GT3 = dict(crank_radius=0.045, rod_length=0.140, rpm=4300, mass=0.656, bore=0.086)
+
+
+def test_the_piston_is_pulled_back_at_the_top_and_pushed_up_at_the_bottom():
+    assert loads.piston_loads(0, 0, **GT3)["acceleration"] == pytest.approx(-12057, abs=1)
+    assert loads.piston_loads(180, 0, **GT3)["acceleration"] == pytest.approx(6192, abs=1)
+
+
+def test_firing_at_the_top():
+    p = loads.piston_loads(0, 150, **GT3)
+    assert p["gas"] == pytest.approx(87.1e3, abs=50) and p["rod"] == pytest.approx(79.2e3, abs=50) and p["side"] == 0
+
+
+def test_the_side_force_at_15_degrees():
+    p = loads.piston_loads(15, 120, **GT3)
+    assert p["rod_angle"] == pytest.approx(4.77, abs=0.005) and p["side"] == pytest.approx(5.20e3, abs=5)
+
+
+def test_without_gas_the_piston_pulls_on_the_rod():
+    assert loads.piston_loads(0, 0, **GT3)["rod"] == pytest.approx(-7.91e3, abs=5)
+
+
+CAR = dict(mass=1250, wheelbase=2.507, track=1.70, height=0.45, front_share=0.42, wheel_radius=0.34, caliper_radius=0.165, grip=1.5)
+
+
+@pytest.mark.parametrize("downforce, g, Fy, Fz, M, Fx, Fz_brake, Fc", [
+    (0, 1.5, 6930, 4620, 2356, 6339, 4226, 13062), (5300, 2.15, 9925, 6617, None, 9079, 6052, 18708)])
+def test_the_loads_of_a_front_upright(downforce, g, Fy, Fz, M, Fx, Fz_brake, Fc):
+    u = loads.upright_loads(**CAR, downforce=downforce)
+    assert u["acceleration"]/9.81 == pytest.approx(g, abs=0.005)
+    c, b = u["cornering"], u["braking"]
+    assert (c["side"], c["wheel"]) == pytest.approx((Fy, Fz), abs=1)
+    assert M is None or c["moment"] == pytest.approx(M, abs=1)
+    assert (b["brake"], b["wheel"], b["caliper"]) == pytest.approx((Fx, Fz_brake, Fc), abs=1)
+
+
+def test_without_a_word_there_is_no_downforce():
+    assert loads.upright_loads(**CAR) == loads.upright_loads(**CAR, downforce=0)
