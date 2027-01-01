@@ -82,7 +82,7 @@ main{max-width:184mm;margin:0 auto}h1{font-size:19pt;margin:0}h2{font-size:12.5p
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm}.tiles div{border:1px solid #ccc;border-radius:2mm;padding:2.5mm 4mm}.tiles b{display:block;font-size:16pt}
 .pictures{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin-top:3mm}img{width:100%}figure{margin:0}figcaption{font-size:9pt;color:#555}
 table{border-collapse:collapse;width:100%}th{text-align:left;color:#555}th,td{padding:1.1mm 3mm 1.1mm 0;border-bottom:1px solid #ddd;vertical-align:top}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
-.bad{color:#b3191b;font-weight:700}ul{margin:1mm 0;padding-left:5mm}li{margin:.6mm 0}.second{break-before:page}
+.bad{color:#b3191b;font-weight:700}ul{margin:1mm 0;padding-left:5mm}li{margin:.6mm 0}h2{break-after:avoid}tr,li{break-inside:avoid}
 @media screen{body{padding:8mm}}
 """
 
@@ -199,7 +199,7 @@ def write_customer_report(folder, about=None, out=None):
             f'<div class="verdict {kind}"><b>{"&#10003;" if kind == "pass" else "&#10007;" if kind == "miss" else "?"} {head}</b>{esc(sentence)}{"<br>" + rests if rests else ""}</div></header>'
             + '<div class="tiles">' + "".join(f"<div><b>{esc(a)}</b>{esc(b)}</div>" for a, b in tiles) + "</div>"
             + '<div class="pictures">' + "".join(f'<figure><img src="{d}" alt="{esc(c)}"><figcaption>{esc(c)}</figcaption></figure>' for d, c in shown) + "</div>"
-            + table(["", ""], facts) + '<section class="second"><h2>The loads</h2>' + _loads(p) + ("<h2>What the part feels</h2>" + _stresses(s, p) if peak else "")
+            + table(["", ""], facts) + '<section><h2>The loads</h2>' + _loads(p) + ("<h2>What the part feels</h2>" + _stresses(s, p) if peak else "")
             + "<h2>Numbers that are estimates</h2>" + listed + "<h2>What was NOT checked</h2>" + table(["", ""], [(f"<b>{a}</b>", b) for a, b in skipped])
             + f'<p class="dim">Stress right beside a support or a load is not read, check those joints by hand. CALDERA {esc(s["caldera"])}, problem file {esc(s["problem_file"])}. The full report is report.html.</p></section>')
     path = Path(out) if out else Path(folder)/"customer.html"
