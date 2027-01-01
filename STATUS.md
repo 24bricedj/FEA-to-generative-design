@@ -21,7 +21,7 @@ How each part got there, the comparison with the phase scripts and the findings 
 - **The same problem file does not always give the same part.** The number of threads changes it (finding 41), and until 30 December starting a run again did too (finding 57). The heated bracket weighs 39.9 to 40.4 g that way, always within its limits. The restart is repaired: a run that is started again gives the same part now, to the last bit. That is shown for the direct solver, not for the one that takes over when PARDISO is missing. The threads are not repaired.
 - **The small bracket designed for the force alone, under force and heat:** 204.1 of 140 MPa and 51.6 of 50 °C (30 December, final code). That is what it is there to show.
 
-- **The GT3 upright if the tires grip with 1.7 instead of the estimated 1.5:** 174.6 of 160 MPa. Its first run missed too, at a sharp tip in the lower cup. [docs/GT3_UPRIGHT.md](docs/GT3_UPRIGHT.md)
+- **The GT3 upright if the tires grip with 1.7 instead of the estimated 1.5:** 174.7 of 160 MPa. Its first run missed too, at a sharp tip in the lower cup. [docs/GT3_UPRIGHT.md](docs/GT3_UPRIGHT.md)
 
 ## What the verifier does not see
 
@@ -52,7 +52,7 @@ All from 28 to 30 December and from the third frozen verifier (`caldera/verify.p
 | GE bracket for a 5% side force, walls only | 296.9 g | **711.3** (706) | 548.3 | **misses by 0.7%** |
 | GE bracket for 5° of tilt, walls only | 297.9 g | 679.2 (706) | 550.3 | passes, tilt up to 6° |
 | The same with its pits filled | 297.9 g | 673.3 (706), no bound at one place | 562.9 | **not shown to pass**, probably a false alarm |
-| **GT3 upright** (loads rest on estimates) | 2547 g | 149.1 (160) | – | passes. **Misses with grip 1.7:** 174.6 |
+| **GT3 upright** (loads rest on estimates) | 2547 g | 149.1 (160) | – | passes. **Misses with grip 1.7:** 174.7 |
 | GE's winner, walls only | 343.3 g | **1,229 computed** (706). No bound at 61 places | **737.0** | misses |
 
 The model is linear and static, with perfectly rigid supports or free ball joints. Read a peak as good to about 3%. That is why designs keep a margin of 5%.
@@ -68,7 +68,7 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 
 - **Films:** `caldera run --frames` saves every step of the optimizer, and `films/` makes vertical clips and GLB files from it ([films/README.md](films/README.md)). Only our own examples, never a shape of GE or SimJEB. The part is the same to the last bit with and without it. The clips are in `results/content/`, on this computer only.
 
-- **GT3 upright (31 December, jobs 1 and 2):** `caldera/loads.py` has Dexter's formulas for piston and upright. The part passes with 2547 g and at most 149.1 of 160 MPa, and filled with the same.
+- **GT3 upright (31 December, jobs 1 and 2):** `caldera/loads.py` has Dexter's formulas for piston and upright. The part passes with 2547 g and at most 149.1 of 160 MPa, and filled with 149.2.
   Of the estimates the grip matters most: the limit is reached near 1.59. With 0.40 or 0.50 m of height, grip 1.3, no downforce, or cornering and braking at 70% each it passes.
   Open: the moments from the offsets (Dexter, by hand), real inputs, and fatigue: 160 MPa needs a peened or machined surface.
 - **Ready to print (job 3):** full size and 60.7% for a Form 4, 258 g of resin. Saved prediction: 1,040 to 1,820 N/mm and a first crack at 1.3 to 4.2 kN with clamped joints ([PRINT_TEST_GT3.md](break-testing/PRINT_TEST_GT3.md)). Open: print it.

@@ -18,9 +18,9 @@ The frozen verifier passes it: **2547 g, at most 149.1 of 160 MPa.** The design 
 | Load case | Force on the wheel | Highest stress, at most | Computed | Where |
 |---|---|---|---|---|
 | Cornering, outer wheel | 11.9 kN | **149.1 MPa** | 148.1 | front of the leg to the lower ball joint, (18, −72, −63) |
-| Cornering, inner wheel | 1.4 kN | 30.5 MPa | 28.4 | under the bearing |
-| Braking | 10.9 kN | **147.3 MPa** | 141.0 | under the bearing, (−23, 2, −66) |
-| Kerb, 3 times the static wheel load (assumed) | 8.3 kN | 108.0 MPa | 106.5 | at the lower cup |
+| Cornering, inner wheel | 1.4 kN | 30.6 MPa | 28.4 | under the bearing |
+| Braking | 10.9 kN | **147.4 MPa** | 141.0 | under the bearing, (−23, 2, −66) |
+| Kerb, 3 times the static wheel load (assumed) | 8.3 kN | 108.1 MPa | 106.5 | at the lower cup |
 | Steering, 900 N·m (assumed) | 6.6 kN | 137.1 MPa | 135.2 | near the lower bolt of the bearing, (−29, −93, −59) |
 
 The limit is 160 MPa, and the design aimed at 152 (margin of 5%). The yield stress is 475 MPa. The thinnest wall is 2.15 mm, near the steering arm at (−108, −56, −74). One piece, no closed cavities.
@@ -31,13 +31,13 @@ The finished part, checked again with other inputs, without a new design. The ke
 
 | Changed input | Cornering | Inner wheel | Braking | Steering | Verdict |
 |---|---|---|---|---|---|
-| *As designed* | 149.1 | 30.5 | 147.3 | 137.1 | passes |
-| No downforce | 104.1 | 21.3 | 102.8 | 135.0 | passes |
-| Center of mass at 0.40 m | 141.7 | 43.7 | 140.9 | 136.7 | passes |
-| Center of mass at 0.50 m | 156.4 | 17.5 | 153.7 | 137.4 | passes |
-| Grip 1.3 | 126.8 | 39.5 | 121.2 | 136.7 | passes |
-| **Grip 1.7** | **174.6** | 15.9 | **173.3** | 137.5 | **misses by 9%** |
-| Cornering and braking together, 70% each | 134.8 | | | | passes |
+| *As designed* | 149.1 | 30.6 | 147.4 | 137.1 | passes |
+| No downforce | 104.1 | 21.4 | 102.9 | 135.0 | passes |
+| Center of mass at 0.40 m | 141.8 | 43.7 | 140.9 | 136.8 | passes |
+| Center of mass at 0.50 m | 156.5 | 17.5 | 153.7 | 137.5 | passes |
+| Grip 1.3 | 126.9 | 39.5 | 121.2 | 136.7 | passes |
+| **Grip 1.7** | **174.7** | 16.0 | **173.3** | 137.5 | **misses by 9%** |
+| Cornering and braking together, 70% each | 134.9 | | | | passes |
 
 **The grip of the tires matters most.** With 1.7 instead of 1.5 the part misses in cornering and in braking. On a straight line between the two, cornering reaches 160 MPa at a grip of about 1.59. So a real number for the grip is worth more than anything else on the list.
 The height of the center of mass moves the stress by about 5% for every 5 cm. Without downforce the stress falls by a third in cornering and braking, and then steering decides, which is a plain assumption.
@@ -49,8 +49,8 @@ The track, the share of the weight in front and the radius of the brake disc are
 
 | At most, MPa | Cornering | Inner wheel | Braking | Kerb | Steering | Mass | Verdict |
 |---|---|---|---|---|---|---|---|
-| As designed | 149.1 | 30.5 | 147.3 | 108.0 | 137.1 | 2547.1 g | passes |
-| Filled, the version to print | 149.1 | 31.1 | 147.9 | 108.9 | 138.1 | 2547.1 g | passes |
+| As designed | 149.1 | 30.6 | 147.4 | 108.1 | 137.1 | 2547.1 g | passes |
+| Filled, the version to print | 149.2 | 31.2 | 147.9 | 108.9 | 138.2 | 2547.1 g | passes |
 
 The estimates above were checked on the unfilled part. For a print in resin the largest size on a Form 4 is 60.7%.
 
