@@ -9,8 +9,9 @@ Dexter derived the two missing loads by hand (`loads.piston_loads`, LEARNING.md,
 
 **What fails first**
 
-@@FINISHED_FAILS@@
-- **The pin bores are still no result.** They read up to 94 MPa on the solid piston and rise with every finer mesh. A real answer needs contact.
+- **The 505.5 g piston goes past its yield stress without the oil on its inside:** 103% in firing with the forces alone, 102% with the stress of the heat (one mesh). This was known for the gas alone (105 and 102% here). The inertia helps by 2% at most and does not save it.
+- **With that oil it stays below:** at most 72% of the yield stress in the three load cases.
+- **The pin bores are still no result.** They read up to 94 MPa on the solid piston and up to 114 MPa on the 505.5 g one, and rise with every finer mesh. A real answer needs contact.
 - **The mass of the pin (150 g) and that of the piston (506 g) in the formula are estimates**, and so are the crank (45 mm), the rod (140 mm) and the place where the cylinder pushes: the skirt within 45° of the thrust side and 16 mm of the pin.
 
 | Load case | Gas | Acceleration | What the bosses get from the pin | Skirt |
@@ -20,7 +21,7 @@ Dexter derived the two missing loads by hand (`loads.piston_loads`, LEARNING.md,
 | Side force at 15° | 120 bar, 69.7 kN | 11,353 m/s² downwards | 64.0 kN for 506 g, and 5.2 kN sideways | **5.20 kN** |
 | *For comparison: the gas alone* | 150 bar | none | 87.1 kN | – |
 
-The solid piston weighs 750 g, so its own inertia is larger: 9.0 kN in the pull. The code takes the mass of the part that it calculates, so the forces balance and the supports carry at most 24 N on the finest mesh.
+The solid piston weighs 750 g, so its own inertia is larger: 9.0 kN in the pull. The code takes the mass of the part that it calculates, so the forces balance and the supports carry at most 24 N on the finest mesh of the solid piston.
 
 **The solid piston with the gallery**, finest mesh (2 mm), in brackets 4, 3 and 2 mm. "Hot" has the stress of the heat in it. "Forces alone on the hot piston" leaves it out, but the metal is as weak as at its temperature.
 
@@ -31,12 +32,21 @@ The solid piston weighs 750 g, so its own inertia is larger: 9.0 kN in the pull.
 | Side force at 15° | 52 MPa, 25% (26, 22, 25) | 38%, without the oil 43% | 43 MPa at 207 °C, 31% (33, 30, 31) | 57 MPa at 204 °C, 41% (38, 40, 41) |
 | *The gas alone* | 68 MPa, 32% (34, 29, 32) | 49%, without the oil 56% | 59 MPa at 207 °C, 43% (44, 39, 43) | 74 MPa at 196 °C, 49% (47, 45, 49) |
 
-@@FINISHED@@
+**The 505.5 g piston**, one mesh only (1.4 mm, 615,000 quadratic tets), up to 239 °C with the oil inside and 288 °C without it. It was designed for the gas alone, without heat.
 
-**Which case decides: firing.** The acceleration makes it milder, because a part of the gas force only moves the piston and never reaches the pin: 64 instead of 68 MPa. So the gas alone is the safe way to calculate it, and it is also what happens when the engine turns slowly.
-The pull is small: a piston carries its own mass easily. Most of the stress in it comes from the heat (14 MPa cold, 27 to 44 MPa hot). But it turns the load on the pin bores around with every turn of the crank, and that matters for fatigue, which is not calculated.
+| Share of the yield stress | Cold, at 20 °C | Forces alone on the hot piston | Hot, with the oil inside | Hot, without it |
+|---|---|---|---|---|
+| **Firing at the top** | 86 MPa, 41% | 66%, without the oil **103%** (67 MPa at 288 °C) | **146 MPa at 126 °C, 72%** | **78 MPa at 271 °C, 102%** |
+| Pull at the top | 24 MPa, 11% | 12%, without the oil 13% | 73 MPa at 131 °C, 36% | 58 MPa at 280 °C, 82% |
+| Side force at 15° | 82 MPa, 39% | 53%, without the oil 83% | 136 MPa at 126 °C, 67% | 67 MPa at 273 °C, 89% |
+| *The gas alone* | 89 MPa, 42% | 68%, without the oil 105% | 148 MPa at 126 °C, 73% | 78 MPa at 271 °C, 102% |
 
-`python break-testing/piston_study.py loads` (5 minutes) and `loads finished` repeat this. A load case takes an `acceleration: [x, y, z]` in m/s² now, for the check of a part with heat only.
+The place named is the one with the largest share, and not always the one with the most MPa: without the oil the highest stress in firing is 115 MPa at a cooler place. The supports carry at most 270 N, 0.3% of the gas force and 4% of the pull.
+
+**Which case decides: firing, for both pistons, with the oil and without it.** The acceleration makes it milder, because a part of the gas force only moves the piston and never reaches the pin: 64 instead of 68 MPa in the solid piston and 86 instead of 89 MPa in the other one. So the gas alone is the safe way to calculate it, and it is also what happens when the engine turns slowly.
+The pull alone is small: a piston carries its own mass easily. Most of the stress in it comes from the heat (14 MPa cold and 27 to 44 MPa hot in the solid piston, 24 and 58 to 73 MPa in the other one). But it turns the load on the pin bores around with every turn of the crank, and that matters for fatigue, which is not calculated.
+
+`python break-testing/piston_study.py loads` (5 minutes) and `loads finished` (12 minutes, 12 GB) repeat this. A load case takes an `acceleration: [x, y, z]` in m/s² now, for the check of a part with heat only.
 
 ### What the optimizer still needs for a new piston
 

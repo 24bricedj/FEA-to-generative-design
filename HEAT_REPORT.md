@@ -79,5 +79,5 @@ The subagent could not break the gradient, its gates, the results without heat o
 
 ## The piston
 
-Not designed. [docs/PISTON.md](docs/PISTON.md) has the problem file that it will need and what is missing: the inertia and the side force (yours), their load cases, a temperature limit, a stress limit that falls with the temperature, and cooling on surfaces
+Not designed. [docs/PISTON.md](docs/PISTON.md) has the problem file that it will need and what is missing: the gradient of the acceleration load (inertia and side force are derived since 31 December), a temperature limit, a stress limit that falls with the temperature, and cooling on surfaces
 that the design itself makes. Without that last one, every surface that a fluid touches stays solid, and on this piston that is every surface.

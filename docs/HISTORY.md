@@ -622,3 +622,11 @@ And the lines about the plate, the branches and the pull requests, as they stood
    PR 12 (`heat-3`, the coupled gradient) goes into `piston-1`, PR 13 (`heat-4`, parts designed for heat) into `heat-3`, PR 14 (`piston-2`, the piston without the oil on its inside) into `heat-4`,
    PR 15 (`pressure-read`, the heat check reads the stress under a pressure) into `piston-2`, PR 17 (`piston-505`) into `pressure-read`.
    **Into `verifier-3`, possible now:** PR 8 (`linux-test`) and PR 9 (`pits-and-walls`). PR 10 (`plate-cure`) stays a draft, because the plate is parked.
+
+## Moved here from STATUS.md on 31 December 2026
+
+- **The tests:** what the full fast suite says on this computer and on GitHub (Windows and Linux) is written in the pull requests of `release-1` (PR 18) and `print-ready`, failures first.
+- **The three heated parts** were designed and checked again from nothing on 30 December. The numbers moved a little and no verdict did. No commit was the cause: with the old number of threads and the old restarts the old files come out again, byte for byte. Old and new: [HEAT_REPORT.md](../HEAT_REPORT.md).
+- None of the three parts was close to buckling (finding 34), but that was checked once, with a separate script and slightly lighter versions of them.
+- **23 December.** GE's and SimJEB's files, and shapes made from them, stay out of git. The smallest gap in the GE bracket stays 2.54 mm. The upright keeps its placeholder loads until you set your own. The claim of 682 MPa for the 254 g part is withdrawn, and Phase 10's chain is not run again.
+- **26 December.** The upright is not repaired. Heat in 3D is built up to thermal stress (H1, H2). The coupled gradient waits until you have derived it.
