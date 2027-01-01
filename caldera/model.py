@@ -12,11 +12,11 @@ from functools import cached_property
 
 import numpy as np
 
-from .element import iso_D_3d, precompute_3d_fast, tet_B, von_mises
+from .element import iso_D_3d, precompute_3d_fast, signed_volumes, tet_B, von_mises
 from .curved import inside_corners
 from .loads import bearing_load, free_motions, nodal_areas, pressure_load, spread_load
 from .mesh import Mesh, MeshError, boundary_faces, check_mesh, typical_size
-from .problem import ABSOLUTE_ZERO, ProblemError, Zone
+from .problem import ABSOLUTE_ZERO, ProblemError, Zone, refuse_acceleration
 from .regions import Patch, direction, select
 from .solver import OnJoints, make_solver
 
@@ -104,7 +104,7 @@ def cut_mesh(mesh, keep):
 
 
 # ------------------------------------------------------- supports and loads, on any mesh
-def supports_and_loads(X, regions, problem, area=1.0):
+def supports_and_loads(X, regions, problem, area=1.0, accelerated=False):
     """(fixed DOFs, held averages, load vectors). Used for the design mesh and again for the
     finished part, whose regions were found on a completely different mesh.
 
@@ -115,7 +115,12 @@ def supports_and_loads(X, regions, problem, area=1.0):
     For quadratic tets, pass the middle quarter of every face as the region's faces, all nodes
     as its nodes, and area=4. A uniform pressure puts a third of a face's force on each edge
     midpoint and nothing on its corners, and that is what the rule for linear faces gives for
-    the middle quarter, times 4."""
+    the middle quarter, times 4.
+
+    An acceleration acts on the mass, and there are no elements here. Who adds it with `inertia` says so with accelerated=True, everybody else is refused: the
+    verifier is frozen and does not know it."""
+    if not accelerated:
+        refuse_acceleration(problem, "the verifier does not know it")
     ndof = 3*len(X)
     rigid = [3*regions[s.region].nodes + k for s in problem.supports if s.joint == "rigid" for k in s.axes]
     fixed = np.unique(np.concatenate(rigid)) if rigid else np.zeros(0, dtype=np.int64)
@@ -145,6 +150,17 @@ def supports_and_loads(X, regions, problem, area=1.0):
             except ValueError as err:
                 raise ProblemError(f"{where}: {err}") from err
     return fixed, np.reshape(means, (-1, ndof)), F
+
+
+def inertia(problem, X, T):
+    """The load of the mass on every node, (3 nodes, load cases): minus density times acceleration in every point of the part, for linear (4 columns) or quadratic tets (10).
+
+    The part is accelerated, and in its own frame its mass pulls the other way. The mean of the shape functions is 1/4 for a linear tet. For a quadratic one with straight
+    edges it is -1/20 at a corner and 1/5 at the middle of an edge. LEARNING.md, section 36."""
+    share = np.full(4, 1/4) if T.shape[1] == 4 else np.r_[np.full(4, -1/20), np.full(6, 1/5)]
+    a = np.array([problem.acceleration.get(c, np.zeros(3)) for c in problem.load_cases])           # m/s^2; g times m/s^2 is mN
+    mass = np.bincount(T.ravel(), np.outer(np.abs(signed_volumes(X, T[:, :4])), share).ravel(), len(X))*problem.material.density
+    return -np.einsum("i,ck->ikc", mass/1000, a).reshape(3*len(X), len(a))
 
 
 # -------------------------------------------------------------------------------- the model
@@ -231,7 +247,8 @@ def build_model(problem, mesh):
     faces, _ = boundary_faces(tets)
     regions = {name: select(name, s, mesh, faces) for name, s in problem.regions.items()}
 
-    fixed, means, F = supports_and_loads(X, regions, problem)
+    fixed, means, F = supports_and_loads(X, regions, problem, accelerated=True)
+    F += inertia(problem, X, tets)
     loose = free_motions(X, fixed, means)
     if loose:
         raise ProblemError(f"the part is not held, it can still move: {', '.join(loose)}. "

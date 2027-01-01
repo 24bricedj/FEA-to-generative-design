@@ -1,6 +1,6 @@
 # Status of CALDERA
 
-Branch `gt3-upright`, 31 December 2026. `release-1` (PR 18) and `print-ready` (PR 19) are in `main`. Every number here is calculated, not tested: nothing has been printed or loaded yet.
+Branch `piston-loads`, 31 December 2026. `release-1` (PR 18) and `print-ready` (PR 19) are in `main`. Every number here is calculated, not tested: nothing has been printed or loaded yet.
 The reports, one page each: [SIDE_LOADS_REPORT.md](SIDE_LOADS_REPORT.md), [HEAT_REPORT.md](HEAT_REPORT.md), and the older [NIGHT_REPORT_2.md](NIGHT_REPORT_2.md) and [DAY_REPORT.md](DAY_REPORT.md).
 
 How each part got there, the comparison with the phase scripts and the findings 1 to 58 (code and documents name them by number) are in [docs/HISTORY.md](docs/HISTORY.md).
@@ -60,18 +60,16 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 ## Also true now
 
 - `caldera run problem.yaml` turns a problem file into a closed part and a report with a checked peak stress. It stops at a sharp inside corner of the drawing that no design can win against, and names the edge. How to write a problem file: [examples/README.md](examples/README.md).
-- **The tests:** what the full fast suite says on this computer and on GitHub (Windows and Linux) is written in the pull requests of `release-1` (PR 18) and `print-ready`, failures first.
-- **The three heated parts** were designed and checked again from nothing on 30 December. The numbers moved a little and no verdict did. No commit was the cause: with the old number of threads and the old restarts the old files come out again, byte for byte. Old and new: [HEAT_REPORT.md](HEAT_REPORT.md).
 - One check can need 26 of the 31 GB of memory, for a few minutes at a sharp inside corner. Close other programs first.
 - **Heat:** the optimizer knows it, with the gradient that Dexter derived (`caldera/coupled.py`), and `caldera run` takes limits on temperature and stress together. Such a part is **checked, not verified**: the verifier does not know heat, and `verify` refuses it. Evidence and numbers: [HEAT_REPORT.md](HEAT_REPORT.md). The piston: [docs/PISTON.md](docs/PISTON.md).
-- None of the three parts was close to buckling (finding 34), but that was checked once, with a separate script and slightly lighter versions of them.
-
 - **Films:** `caldera run --frames` saves every step of the optimizer, and `films/` makes vertical clips and GLB files from it ([films/README.md](films/README.md)). Only our own examples, never a shape of GE or SimJEB. The part is the same to the last bit with and without it. The clips are in `results/content/`, on this computer only.
-
 - **GT3 upright (31 December, jobs 1 and 2):** `caldera/loads.py` has Dexter's formulas for piston and upright. The part passes with 2547 g and at most 149.1 of 160 MPa, and filled with 149.2.
   Of the estimates the grip matters most: the limit is reached near 1.59. With 0.40 or 0.50 m of height, grip 1.3, no downforce, or cornering and braking at 70% each it passes.
   Open: the moments from the offsets (Dexter, by hand), real inputs, and fatigue: 160 MPa needs a peened or machined surface.
 - **Ready to print (job 3):** full size and 60.7% for a Form 4, 258 g of resin. Saved prediction: 1,040 to 1,820 N/mm and a first crack at 1.3 to 4.2 kN with clamped joints ([PRINT_TEST_GT3.md](break-testing/PRINT_TEST_GT3.md)). Open: print it.
+- **Piston loads (job 4):** a load case can have an `acceleration`, for the check of a part with heat only. Calculated: firing at the top, pull at the top, side force at 15°. **Firing decides for both pistons.**
+  Of the yield stress, hot: solid piston 40% with the oil inside and 47% without (53% with the forces alone); 505.5 g piston 72% and **102% (103%), so it still fails without the oil**. Table: [docs/PISTON.md](docs/PISTON.md).
+  Open: the gradient of the acceleration, by hand (LEARNING.md, section 36), and the other points on the list in that document. No new piston is designed before that.
 
 ## Left, in this order
 
@@ -79,8 +77,8 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 2. **Your own upright**, planned for 5 to 10 January: put its STEP file, loads, material and hub limit into `examples/upright.yaml`. `check` names what does
    not fit within seconds.
 3. **Print one part, load it, measure it.** One measured number is worth more than another mesh study. The upright is the right part for it. For real loads on a GE bracket it is `ge_tilt5`. For the resin test print the filled `ge_tilt5` and GE's winner: predictions, orientation and reasons are in [PRINT_TEST_2026-12-30.md](break-testing/PRINT_TEST_2026-12-30.md), the files in `results/print-ready/`.
-4. **The piston with heat.** Details and sources: `docs/PISTON.md`. Nothing is designed until the first two are there:
-   - **Yours:** the inertia and the side force of the rod, by hand. **Decided on 30 December:** at most 300 °C for the whole piston, as a concept (PR 15). A lower limit for the ring grooves is wanted later. Without the oil on the inside the solid piston has 257 °C and the 505.5 g one 288 °C.
+4. **The piston with heat.** Details and sources: `docs/PISTON.md`. Nothing is designed until the first point and the stress limit are there:
+   - **Yours:** the gradient of the acceleration load, by hand. Inertia and side force are derived and checked (31 December). **Decided on 30 December:** at most 300 °C for the whole piston, as a concept (PR 15). A lower limit for the ring grooves is wanted later. Without the oil on the inside the solid piston has 257 °C and the 505.5 g one 288 °C.
    - A finished part is calculated both ways, with that oil and without. For the 505.5 g piston neither covers the other: 149 MPa and 73% of the yield stress with it, 117 MPa and 102% without it.
    - A stress limit that falls with the temperature (a new term in the gradient, yours by hand first). Without the oil the pressure alone brings the crown surface of the 505.5 g piston to 106% of its yield stress. Since PR 15 the heat check reads the stress there, against one fixed limit.
 
@@ -97,10 +95,8 @@ A part that gets printed goes through both steps, in this order. `ge_tilt5` and 
 
 ## Your decisions
 
-- **23 December.** GE's and SimJEB's files, and shapes made from them, stay out of git. The smallest gap in the GE bracket stays 2.54 mm. The upright keeps its placeholder loads until you set your own. The claim of 682 MPa for the 254 g part is withdrawn, and Phase 10's chain is not run again.
 - **24 December.** Parts are designed with a margin of 5% and judged by the full limits. If a part passes, it is final: no chasing the last gram. You derive fatigue, heat, contact and buckling by hand before anything is built. The old `ge_bracket_254g.stl` stays public with its warning.
 - **25 December.** The verifier is fixed and frozen. A change needs your yes, and then all final numbers are calculated again. The 284.5 g bracket stays the contest version, next to two new ones for side loads, held at the hole walls only. The saved print predictions (`break-testing/PRINT_TEST.md`) never change.
-- **26 December.** The upright is not repaired. Heat in 3D is built up to thermal stress (H1, H2). The coupled gradient waits until you have derived it.
 - **27 December.** The verifier is repaired once more: a place in doubt gets a new ball around its highest value, and the fifth mesh comes from the ball of the fourth. 7075-T6 gets 2.796 g/cm³. The piston's loads are approved for the study, not for a design with heat: you work out the inertia and the side force of the rod by hand.
 - **28 December.** The third verifier stays frozen as it is, with its extra rules, and gets no more repairs. The Linux test may demand the verdict and not the readings alone. The cure for the small plate was tried and failed. So the plate is parked until after the heat gradient, and PR 10 stays a draft. The five flat pits stay, and get filled before a part is printed.
 - **30 December.** S = 1 in your hand problem of the coupled gradient is a spring beside the element, as `heat-3` has it. The piston may have 300 °C at most, all of it, as a concept. A lower limit for the ring grooves is wanted later.
