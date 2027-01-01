@@ -75,13 +75,18 @@ def skin(vtu, *fields):
     return np.asarray(s.points), s.faces.reshape(-1, 4)[:, 1:], [np.asarray(s.point_data[f]) for f in fields]
 
 
+def home(run):
+    """The results folder of a run. The upright of the race car was no run for a film, so it has its own place."""
+    return RESULTS/"gt3"/"run2" if run == "gt3_upright" else RUNS/run
+
+
 def summary(run):
-    return json.loads((RUNS/run/"summary.json").read_text(encoding="utf-8"))
+    return json.loads((home(run)/"summary.json").read_text(encoding="utf-8"))
 
 
 def rounds(run):
     """The recordings that led to the part that was delivered."""
-    return sorted((RUNS/run/"frames").glob("round*"), key=lambda f: int(f.name[5:]))
+    return sorted((home(run)/"frames").glob("round*"), key=lambda f: int(f.name[5:]))
 
 
 def part(name, X, stand, place=(0, 0, 0)):
@@ -154,6 +159,19 @@ def mount_grows():
                 words(LINE, (0.5, 0.155), 44, color=GOLD, row=5)])
 
 
+def gt3_grows():
+    """The front upright of a race car: from the solid block to the finished part. Its loads rest on estimates."""
+    folder, (zone, m) = fresh("gt3_grows"), zone_of(EXAMPLES/"gt3_upright.yaml")
+    files, masses = grows(folder, "gt3_upright", "a", zone)
+    X, F, _ = skin(home("gt3_upright")/"part.vtu")
+    write(folder, "end", X, F)
+    p, r = part("upright", m.nodes, "z")
+    p["shapes"] = files + ["end.npz"]*HOLD
+    note(folder, pictures=GROW + HOLD, scale=0.98/r, look_down=14, turn=swing(-68, 32, GROW + HOLD), zoom=closer(1.12), parts=[p],
+         words=[*counting(masses, summary("gt3_upright")["mass_g"], (0.5, 0.86), 130, row=3), words("race car upright, five load cases", (0.5, 0.79), 44, color=GREY, row=4),
+                words("Loads rest on estimates. Calculated, not printed yet", (0.5, 0.155), 38, color=GOLD, row=5)])
+
+
 def plate_grows():
     """The heated plate: the branches grow, colored by temperature."""
     folder, (zone, m), scale = fresh("plate_grows"), zone_of(EXAMPLES/"heated_plate.yaml"), (20, 80, "plasma")
@@ -167,27 +185,40 @@ def plate_grows():
 
 
 def mount_loads():
-    """The finished engine mount: three loads pull one after the other. The model is linear, so half the load means half the stress. The arrows are as long as the forces are large."""
-    folder, (_, m), top = fresh("mount_loads"), zone_of(EXAMPLES/"engine_mount.yaml"), 300
+    """The finished engine mount with its three loads."""
+    loads("mount_loads", "engine_mount", "pin", "y", 300, (13, 33/30e3, 1.7), LINE, scale=1.14, look_down=18, first=-50, last=40)
+
+
+def gt3_loads():
+    """The finished upright: cornering, braking, a kerb and steering. The load of the inner wheel is a tenth of that and not shown."""
+    loads("gt3_loads", "gt3_upright", "bearing", "z", 160, (75, 150/20e3, 6.5), "Loads rest on estimates. Calculated, not printed yet", scale=1.08, look_down=14, first=-62, last=30, skip=("inner",), small=38, turning={"steering": 900})
+
+
+def loads(film, run, where, stand, top, arrow, line, scale, look_down, first, last, skip=(), small=44, turning={}):          # noqa: B006
+    """A finished part: its loads pull one after the other. The model is linear, so half the load means half the stress. The arrows are as long as the forces are large.
+    arrow: how far from the middle of the region `where` it starts (mm), mm for every N, half its thickness. top: the stress limit, MPa.
+    turning: {case: N m}, a moment that no arrow shows but that decides the case."""
+    folder, (_, m) = fresh(film), zone_of(EXAMPLES/f"{run}.yaml")
     each, levels, gentle = 120, 40, lambda t: t*t*(3 - 2*t)
     share = np.r_[gentle(np.linspace(0, 1, 36)), np.ones(50), gentle(np.linspace(1, 0, 24)), np.zeros(10)]
-    pin, shapes, arrows, text = m.regions["pin"], [], [], []
+    pin, shapes, arrows, text = m.regions[where], [], [], []
     middle = np.mean(pin.pieces(m.nodes), axis=0)
-    X, F, stress = skin(RUNS/"engine_mount"/"part.vtu", *(f"stress {c} (MPa)" for c in m.cases))
-    for i, case in enumerate(m.cases):
-        force = m.F[:, i].reshape(-1, 3).sum(axis=0)
+    shown = [c for c in m.cases if c not in skip]
+    X, F, stress = skin(home(run)/"part.vtu", *(f"stress {c} (MPa)" for c in shown))
+    for i, case in enumerate(shown):
+        force = m.F[:, list(m.cases).index(case)].reshape(-1, 3).sum(axis=0)
         size, way = np.linalg.norm(force), force/np.linalg.norm(force)
         for q in range(levels + 1):
             write(folder, f"{case}{q:02d}", X, F, color(stress[i]*q/levels, 0, top, "turbo"))
         for a in share:
             shapes.append(f"{case}{round(a*levels):02d}.npz")
-            arrows.append({"from": (middle + 13*way).tolist(), "way": way.tolist(), "length": 33*size/30e3*a} if a > 0.02 else None)
-        text.append(words(f"{case}: {size/1e3:.0f} kN", (0.5, 0.79), 54, i*each, (i + 1)*each, color=(1.0, 0.62, 0.35), row=4))
-    p, r = part("mount", m.nodes, "y")
+            arrows.append({"from": (middle + arrow[0]*way).tolist(), "way": way.tolist(), "length": arrow[1]*size*a} if a > 0.02 else None)
+        text.append(words(f"{case}: {size/1e3:.0f} kN" + (f" and {turning[case]} N·m" if case in turning else ""), (0.5, 0.79), 54, i*each, (i + 1)*each, color=(1.0, 0.62, 0.35), row=4))
+    p, r = part(run, m.nodes, stand)
     p["shapes"] = shapes
     n = len(shapes)
-    note(folder, pictures=n, scale=1.14/r, look_down=18, turn=swing(-50, 40, n), parts=[p], arrows=arrows, arrow_thick=1.7, bar=True,
-         words=[words(f"{summary('engine_mount')['mass_g']:.1f} g", (0.5, 0.86), 130, 0, n, bold=True, row=3), *text, words(LINE, (0.5, 0.155), 44, 0, n, color=GOLD, row=5),
+    note(folder, pictures=n, scale=scale/r, look_down=look_down, turn=swing(first, last, n), parts=[p], arrows=arrows, arrow_thick=arrow[2], bar=True,
+         words=[words(f"{summary(run)['mass_g']:.1f} g", (0.5, 0.86), 130, 0, n, bold=True, row=3), *text, words(line, (0.5, 0.155), small, 0, n, color=GOLD, row=5),
                 *[{**w, "to": n} for w in legend(folder, "turbo", "0", f"{top} MPa")]])
 
 
@@ -221,7 +252,7 @@ def brackets():
          words=[*text, words(LINE, (0.5, 0.055), 44, color=GOLD, row=9), *legend(folder, "plasma", "20 °C", "52 °C", line=1745)])
 
 
-FILMS = {f.__name__: f for f in (mount_grows, plate_grows, mount_loads, brackets)}
+FILMS = {f.__name__: f for f in (mount_grows, plate_grows, mount_loads, brackets, gt3_grows, gt3_loads)}
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or FILMS:

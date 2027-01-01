@@ -221,3 +221,14 @@ def test_the_second_look_takes_the_load_as_the_tilt_study_tilted_it(script, monk
     file.write_text(json.dumps(saved | dict(verifier="another one")), encoding="utf-8")
     with pytest.raises(SystemExit, match="another verifier"):
         look.leaning(problem, "ge_tilt5", "torsion", 5)
+
+
+def test_the_study_of_the_upright_starts_from_the_loads_of_the_problem_file(monkeypatch):
+    """It changes one estimate at a time. Without a change its formulas have to give the numbers that Dexter wrote into the file, to his rounding."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]/"break-testing"))
+    study = importlib.import_module("gt3_study")
+    p = load_problem(study.FILE)
+    for case, rows in study.cases().items():
+        for a, b in zip(p.load_cases[case], study.as_loads(rows), strict=True):
+            assert a.region == b.region and np.allclose(a.force, b.force, atol=1) and np.allclose(a.moment, b.moment, atol=1000)
+    assert len(study.variants()) == 21

@@ -21,7 +21,14 @@ nothing is guessed. These are the numbers of others, from documents that were op
 - No calculated stress changes, and no other mass. The program uses the yield stress to refuse a limit above it, and for the safety factor in the report.
 - Saved steps of earlier runs with a built-in material are not found again after this change, because their code contains the yield stress. Finished parts and their reports stay as they are.
 
-902 rows from 33 opened sources. Nothing is averaged, interpolated or extrapolated between sources. Gaps are in gaps.csv.
+
+## Scalmalloy, printed and heat-treated (325 C, 4 h), added on 31 December 2026
+
+- **Yield stress 475 MPa:** the lowest value of a maker's data sheet, 490 +- 15 (95% of the specimens, 95% confidence). A university measured 476 +- 2 upright and 490 +- 2 lying. Density 2.67 g/cm3.
+- **Fatigue depends on the surface.** Highest stress that 1e7 pulls from 10% to 100% do not break: about 90 MPa as printed, 193 turned, 209 shot peened (`scalmalloy.csv`, read from a curve, few specimens, high scatter).
+- So a limit of 160 MPa is far below yield, but for endless load cycles it needs a turned or shot-peened surface. Loads that change their direction are harder on the metal, and nobody tested that here. The program does not calculate fatigue.
+
+914 rows from 35 opened sources. Nothing is averaged, interpolated or extrapolated between sources. Gaps are in gaps.csv.
 
 ## How to read the tables
 - MIL-HDBK-5J gives hot yield and E in percent of the room temperature value. `original_value` is that percentage; `value` = percentage x ONE room temperature value, named in the note. For another product form, multiply the percentage by the value of that form.
