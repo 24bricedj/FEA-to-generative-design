@@ -45,6 +45,11 @@ The finished part, checked again with other inputs, without a new design. The ke
 The height of the center of mass moves the stress by about 5% for every 5 cm. Without downforce the stress falls by a third in cornering and braking, and then steering decides, which is a plain assumption.
 The track, the share of the weight in front and the radius of the brake disc are estimates too. They were not varied.
 
+## What downforce costs
+
+The same drawing, designed again without downforce (grip 1.5, estimate): **2467 g, at most 146.0 of 160 MPa**, passed by the frozen verifier after four rounds (116 minutes). The first three missed: 200.2 and 168.1 MPa, then one place without a bound.
+So 5.3 kN of downforce costs **81 g, 3%**. It is that little because steering (900 N·m) and the kerb stay the same, and because the solid layers around the joints and the bearing stay too. Highest stress: cornering 117.4, inner wheel 20.4, braking 146.0, kerb 118.8, steering 143.8 MPa.
+
 ## Filled, and ready to print
 
 `caldera fill` found two flat pits and filled them with 4.1 mm³. The frozen verifier judged that part again. **Both pass:**

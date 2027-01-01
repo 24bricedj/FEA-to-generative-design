@@ -64,7 +64,7 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 - **Heat:** the optimizer knows it, with the gradient that Dexter derived (`caldera/coupled.py`), and `caldera run` takes limits on temperature and stress together. Such a part is **checked, not verified**: the verifier does not know heat, and `verify` refuses it. Evidence and numbers: [HEAT_REPORT.md](HEAT_REPORT.md). The piston: [docs/PISTON.md](docs/PISTON.md).
 - **Films:** `caldera run --frames` saves every step of the optimizer, and `films/` makes vertical clips and GLB files from it ([films/README.md](films/README.md)). Only our own examples, never a shape of GE or SimJEB. The part is the same to the last bit with and without it. The clips are in `results/content/`, on this computer only.
 - **GT3 upright (31 December, jobs 1 and 2):** `caldera/loads.py` has Dexter's formulas for piston and upright. The part passes with 2547 g and at most 149.1 of 160 MPa, and filled with 149.2.
-  Of the estimates the grip matters most: the limit is reached near 1.59. With 0.40 or 0.50 m of height, grip 1.3, no downforce, or cornering and braking at 70% each it passes.
+  Of the estimates the grip matters most: the limit is reached near 1.59. With 0.40 or 0.50 m of height, grip 1.3, no downforce, or cornering and braking at 70% each it passes. A second design without downforce weighs 2467 g (at most 146.0 MPa), so downforce costs 81 g.
   Open: the moments from the offsets (Dexter, by hand), real inputs, and fatigue, which is not calculated. The surface is to be shot peened, so the limit of 160 MPa stays (Dexter, 31 December).
 - **Ready to print (job 3):** full size and 60.7% for a Form 4, 258 g of resin. Saved prediction: 1,040 to 1,820 N/mm and a first crack at 1.3 to 4.2 kN with clamped joints ([PRINT_TEST_GT3.md](break-testing/PRINT_TEST_GT3.md)). Open: print it.
 - **Piston loads (job 4):** a load case can have an `acceleration`, for the check of a part with heat only. Calculated: firing at the top, pull at the top, side force at 15°. **Firing decides for both pistons.**
@@ -75,7 +75,7 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 
 ## Left, in this order
 
-1. **Read and merge, in this order:** PR 20 (`content`), PR 21 (`gt3-upright`), then `piston-loads`, then `customer-report`. Each sits on the one before. PR 10 (the plate's cure) stays a draft.
+1. **Read and merge PR 23** (`customer-report`). It points at `main` and brings in PR 20, 21 and 22. PR 10 (the plate's cure) stays a draft.
 2. **The GT3 upright for grip 1.8 (estimate), shot peened** (job 9), and the moments from the offsets by hand. **Your own upright**, planned for 5 to 10 January, goes into `examples/upright.yaml`: STEP file, loads, material, hub limit.
 3. **Print one part, load it, measure it.** One measured number is worth more than another mesh study. The upright is the right part for it. For real loads on a GE bracket it is `ge_tilt5`. For the resin test print the filled `ge_tilt5` and GE's winner: predictions, orientation and reasons are in [PRINT_TEST_2026-12-30.md](break-testing/PRINT_TEST_2026-12-30.md), the files in `results/print-ready/`.
 4. **The piston with heat.** Details and sources: `docs/PISTON.md`. Nothing is designed until the first point and the stress limit are there:
