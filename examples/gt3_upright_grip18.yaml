@@ -1,0 +1,54 @@
+# GT3-style front upright, left side, for tires with a grip of 1.8 (ESTIMATE) and a SHOT-PEENED surface. Both decided by Dexter on 31 December 2026.
+# The version for grip 1.5 is gt3_upright.yaml. x forward, y outboard, z up, mm, wheel bearing at the origin.
+# Loads: Dexter's hand derivation of 31 December 2026 with 5.3 kN downforce. Many inputs are ESTIMATES. NOT FOR USE.
+# Estimates: track 1.70 m, height of the centre of mass 0.45 m, front share 0.42, caliper radius 0.165 m, grip 1.8.
+# The downforce, 540 kg, is what Porsche states for the road-going 911 GT3 with the Manthey kit, not for the race car:
+#   https://newsroom.porsche.com/en_AE/2025/products/porsche-gt3-manthey-kit-track-specialist-41144.html
+# Not derived yet, an extension: the moments from the offsets of the tire (45 mm) and the disc (35 mm) from the bearing.
+# Plain assumptions: the trail (30 mm), the kerb (3 times the static wheel load) and the steering case (900 N*m).
+name: gt3 upright, grip 1.8, shot peened
+about:                                   # for `caldera report`. Nothing is calculated with it
+  customer: nobody yet, this is a study
+  loads_from: Dexter, derived by hand on 31 December 2026
+  estimates:
+    - "grip of the tires 1.8"
+    - "track 1.70 m, height of the center of mass 0.45 m, 42% of the weight in front, disc radius 0.165 m"
+    - "downforce of 5.3 kN: Porsche states it for a road car, the 911 GT3 with the Manthey kit, not for the race car"
+    - "offsets of tire (45 mm) and disc (35 mm) from the bearing: the moments from them are not derived yet"
+    - "trail of 30 mm, a kerb with 3 times the static wheel load, 900 N·m of steering: assumptions"
+    - "all measures of the upright itself"
+  load_cycles: not known, thousands in one long race (a guess)
+  made_by: laser printing in Scalmalloy, heat treated, surface shot peened
+geometry: {file: gt3_upright.step, mesh_size: 7}
+material: {name: Scalmalloy, E: 70 GPa, nu: 0.33, density: 2.67 g/cm^3, yield: 475}      # printed, 325 °C / 4 h: materials/README.md. 160 MPa for endless load cycles needs the shot-peened surface
+regions:
+  bearing: {cylinder: {axis: y, radius: 52}}
+  bearing_bolts: {cylinder: {axis: y, radius: 5.25}}
+  upper: {cylinder: {axis: x, radius: 8, centers: [[-75, 152]]}}
+  lower: {cylinder: {axis: z, radius: 16, centers: [[15, -35]]}}
+  link: {cylinder: {axis: z, radius: 6, centers: [[-130, -60]]}}
+  caliper: {cylinder: {axis: x, radius: 6, centers: [[-6, -100], [-6, 100]]}}
+  cup_bottom: {all_of: [{plane: {normal: z, offset: -110}}, {box: [[-1, -51, -111], [31, -19, -109]]}]}          # the flat end of the lower cup
+supports:
+  - {region: lower, fix: xyz, joint: ball}
+  - {region: upper, fix: xy, joint: ball}
+  - {region: link, fix: y, joint: ball}
+load_cases:     # moments are about the middle of the bore, 38 mm inboard of the origin
+  cornering: [{region: bearing, force: [0, -12965, 7203], moment: [-3810 N*m, 0, 389 N*m]}]
+  inner: [{region: bearing, force: [0, 312, 174], moment: [121 N*m, 0, 0]}]
+  braking: [{region: bearing, force: [-11746, 0, 30728], moment: [2308 N*m, 0, 975 N*m]}, {region: caliper, force: [0, 0, -24203], moment: [-992 N*m, 1283 N*m, 0]}]
+  kerb: [{region: bearing, force: [-3000, 0, 7725], moment: [642 N*m, 0, 249 N*m]}]
+  steering: [{region: bearing, force: [0, 0, 7203], moment: [598 N*m, 0, -900 N*m]}]
+  cornering and braking at 70%: [{region: bearing, force: [-8222, -9075, 26552], moment: [-1051 N*m, 0, 955 N*m]}, {region: caliper, force: [0, 0, -16942], moment: [-695 N*m, 898 N*m, 0]}]
+keep:
+  - {around: bearing, thickness: 9}
+  - {around: bearing_bolts, thickness: 6}
+  - {around: upper, thickness: 9}
+  - {around: lower, thickness: 10}
+  - {around: cup_bottom, thickness: 10}          # added after the first run: the layer around the wall of the cup does not reach the middle of its bottom, and the design ended there in a sharp tip
+  - {around: link, thickness: 9}
+  - {around: caliper, thickness: 9}
+objective: mass
+constraints: {max_stress: 160, margin: 5%}      # designed for 152 MPa, the finished part is judged by 160
+stress: {exclude: 14}
+settings: {filter_radius: 25}

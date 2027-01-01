@@ -232,3 +232,25 @@ def test_the_study_of_the_upright_starts_from_the_loads_of_the_problem_file(monk
         for a, b in zip(p.load_cases[case], study.as_loads(rows), strict=True):
             assert a.region == b.region and np.allclose(a.force, b.force, atol=1) and np.allclose(a.moment, b.moment, atol=1000)
     assert len(study.variants()) == 21
+
+
+def test_the_upright_for_grip_18_has_the_loads_that_dexter_checked(monkeypatch):
+    """Dexter's numbers of 31 December for grip 1.8. The moments are in N mm about the middle of the bore, the totals in N m about the origin."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]/"break-testing"))
+    study = importlib.import_module("gt3_study")
+    p = load_problem(study.VERSIONS["grip18"][0])
+    rows = study.cases(grip=1.8)
+    both = study.as_loads(rows["cornering"], 0.7) + study.as_loads(rows["braking"], 0.7)
+    middle = {"bearing": np.array([0, -0.038, 0]), "caliper": np.array([0.112, -0.006, 0])}
+    total = lambda loads: (sum(a.force for a in loads), sum(np.cross(middle[a.region], a.force) + a.moment/1000 for a in loads))
+    for case, loads in {**{k: study.as_loads(v) for k, v in rows.items()}, "cornering and braking at 70%": both}.items():
+        for a, b in zip(total(p.load_cases[case]), total(loads), strict=True):
+            assert np.allclose(a, b, atol=1.5), case
+    force, moment = total(p.load_cases["cornering"])
+    assert np.allclose(force, [0, -12965, 7203], atol=1) and np.allclose(moment, [-4084, 0, 389], atol=1)
+    force, moment = total(p.load_cases["braking"])
+    assert np.allclose(force, [-11746, 0, 6525], atol=1) and np.allclose(moment, [294, 3993, 529], atol=1)
+    assert np.allclose(total(p.load_cases["inner"])[0], [0, 312, 174], atol=1)
+    old = load_problem(study.FILE)
+    assert all(np.array_equal(a.force, b.force) and np.array_equal(a.moment, b.moment) for a, b in zip(p.load_cases["kerb"], old.load_cases["kerb"], strict=True))
+    assert p.constraints == old.constraints and "1.8" in " ".join(p.about["estimates"]) and "shot peened" in p.about["made_by"]

@@ -8,6 +8,7 @@ material and the goal. These are in this folder:
 | `engine_mount.yaml` | an engine mount from a STEP file: the lightest part that stays below 300 MPa in three load cases |
 | `upright.yaml` | a suspension upright from a STEP file: lightest part with a stress limit and a displacement limit |
 | `gt3_upright.yaml` | a race car front upright from a STEP file, with five load cases. Its loads come from Dexter's hand derivation, but many inputs are estimates: not for use |
+| `gt3_upright_grip18.yaml` | the same upright for tires with a grip of 1.8 (an estimate) and with a shot-peened surface, six load cases: not for use |
 | `ge_bracket.yaml` | the GE bracket of Phases 8 to 10. Its geometry is licensed and not in this repository |
 | `heat_bracket.yaml`, `heat_bracket_cold.yaml` | a small bracket with a warm bearing, designed for its force and its heat together, and for the force alone. Every number in it is an assumption |
 | `heated_plate.yaml` | a plate with 25 hot pins and one cold bolt: heat alone, no force |

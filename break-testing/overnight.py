@@ -7,7 +7,7 @@ The GT3 upright, without Claude: the full run with every step of the optimizer (
 Run it in its own window. It keeps the computer awake (not with the lid closed). Stop it with Ctrl+C. Started again, it goes on
 where it was: finished jobs are skipped, and a design run continues from its last stored step. Tables and the chart are made again every time.
 
-Writes results/gt3/queue/summary.txt (read this first) and one log per job. It stops if the code changes in between, so that
+Writes results/gt3_grip18/queue/summary.txt (read this first) and one log per job. It stops if the code changes in between, so that
 all numbers come from the same code. Build new code in another git worktree, not in this folder.
 """
 import ctypes
@@ -22,13 +22,13 @@ from pathlib import Path
 
 from folders import RESULTS, ROOT
 
-OUT = RESULTS/"gt3"/"queue"
+OUT = RESULTS/"gt3_grip18"/"queue"
 
 JOBS = [                                                    # name, folder, arguments, exit codes that count as finished, jobs it needs
-    ("gt3_upright", ROOT, ["-m", "caldera", "run", "examples/gt3_upright.yaml", "-o", str(RESULTS/"gt3"/"run2"), "--frames"], (0, 1), []),
+    ("gt3_upright_grip18", ROOT, ["-m", "caldera", "run", "examples/gt3_upright_grip18.yaml", "-o", str(RESULTS/"gt3_grip18"/"run1"), "--frames"], (0, 1), []),
 ]
 
-PROOF = {"gt3_upright": RESULTS/"gt3"/"run2"/"summary.json"}       # name: a file that a job must have written to count, if it may also end with exit 1 (as a crash does)
+PROOF = {"gt3_upright_grip18": RESULTS/"gt3_grip18"/"run1"/"summary.json"}       # name: a file that a job must have written to count, if it may also end with exit 1 (as a crash does)
 AGAIN = ()                                                  # made again at every start
 
 
