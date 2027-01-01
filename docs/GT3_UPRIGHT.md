@@ -2,12 +2,14 @@
 
 A race car front upright in Scalmalloy, 31 December 2026. **Calculated, not tested, and not for use:** the loads come from Dexter's hand derivation, but many of their inputs are estimates.
 
+**This page is about the part for a tire grip of 1.5 (estimate).** On 31 December, after this result, Dexter set the grip to **1.8 (estimate)** and the surface to **shot peened**, so the limit of 160 MPa stays. This part does not carry a grip of 1.8: it misses with 1.7 already, and a straight line through the numbers below gives about 188 MPa. A new design for 1.8 is job 9.
+
 ## What failed or is not known
 
 - **The first run missed.** Its part (2503 g) had a sharp tip in the middle of the bottom of the lower cup. The stress there has no end: 189 MPa on the whole part, 934 MPa on the fifth mesh and still rising. I stopped the check there.
   The drawing asked for solid metal around the wall of the cup, and that layer did not reach the middle of its bottom. Try 2 keeps 10 mm behind the bottom too (`cup_bottom` in the problem file). Nothing else was changed, no limit and no load.
 - **The first two rounds of the second run missed as well:** 205.9 and 178.4 of 160 MPa. The third one passes. That is how the program works: it designs again with what the last check taught.
-- **Fatigue is not calculated.** In the source for the metal, printed Scalmalloy lasts 10 million cycles (from 0.1 of the load to the full load) at about 90 MPa as built, 193 MPa turned and 209 MPa shot peened. So 160 MPa needs a machined or peened surface, and most of this surface cannot be machined.
+- **Fatigue is not calculated.** In the source for the metal, printed Scalmalloy lasts 10 million cycles (from 0.1 of the load to the full load) at about 90 MPa as built, 193 MPa turned and 209 MPa shot peened. The surface is to be **shot peened** (Dexter, 31 December), so 160 MPa stays as the limit. Those tests pulled in one direction only. Steering and driving over kerbs turn loads around, and that is harder on the metal.
 - **The bolts, the bearing and the joints are ideal:** no preload, no contact, no play. No buckling, no vibration, no heat from the brake.
 - **The moments from the offsets of tire (45 mm) and disc (35 mm) are not derived yet.** They are in the loads all the same.
 
@@ -42,6 +44,11 @@ The finished part, checked again with other inputs, without a new design. The ke
 **The grip of the tires matters most.** With 1.7 instead of 1.5 the part misses in cornering and in braking. On a straight line between the two, cornering reaches 160 MPa at a grip of about 1.59. So a real number for the grip is worth more than anything else on the list.
 The height of the center of mass moves the stress by about 5% for every 5 cm. Without downforce the stress falls by a third in cornering and braking, and then steering decides, which is a plain assumption.
 The track, the share of the weight in front and the radius of the brake disc are estimates too. They were not varied.
+
+## What downforce costs
+
+The same drawing, designed again without downforce (grip 1.5, estimate): **2467 g, at most 146.0 of 160 MPa**, passed by the frozen verifier after four rounds (116 minutes). The first three missed: 200.2 and 168.1 MPa, then one place without a bound.
+So 5.3 kN of downforce costs **81 g, 3%**. It is that little because steering (900 N·m) and the kerb stay the same, and because the solid layers around the joints and the bearing stay too. Highest stress: cornering 117.4, inner wheel 20.4, braking 146.0, kerb 118.8, steering 143.8 MPa.
 
 ## Filled, and ready to print
 
