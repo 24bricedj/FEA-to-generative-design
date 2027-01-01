@@ -32,16 +32,17 @@ from scipy.spatial import cKDTree
 from . import __version__, heat_check, store
 from .coupled import fields
 from .curved import inside_corners
+from .frames import Frames
 from .geometry import load_geometry
 from .heat import heat_solid_part
 from .heat_check import MORE, HeatCheck, check_heat
 from .mesh import MeshError, boundary_faces
 from .model import EMPTY, build_model, check_targets
-from .optimize import fingerprint, given, optimize
+from .optimize import NO_GRADIENT, fingerprint, given, optimize
 from .overhang import STEEP, hanging, islands, least_support
 from .part import LOOK, PartError, adopt, hollows, make_part, part_size, read_stl, straight_through, thin_cad_wall, wanted_gap, write_stl
 from .pits import fill_pits
-from .problem import ProblemError, load_problem
+from .problem import ProblemError, load_problem, refuse_acceleration
 from .regions import RegionError, as_written
 from .solver import SolveError, installed_memory_gb
 from .surface import Repair
@@ -505,7 +506,7 @@ def _row(number, model, design, part, checked, kept=""):
 
 
 # --------------------------------------------------------------------------- everything
-def run(source, out=None, preview=False, rounds=4, log=print, design=None):
+def run(source, out=None, preview=False, rounds=4, log=print, design=None, frames=False):
     """Take a problem file all the way to a verified part.
 
     Parameters
@@ -522,6 +523,8 @@ def run(source, out=None, preview=False, rounds=4, log=print, design=None):
     design : path, optional
         A density that exists already (.npy, see optimize.given). Its part is made, verified, and gets more
         material where it is too hot. Nothing is optimized.
+    frames : bool
+        Save every step of the optimizer in <out>/frames/round1 and so on (frames.py). The part stays the same.
 
     A run that was interrupted goes on where it stopped when it is started again. If a round after the first one
     breaks off, because its design is not connected for example, the best part so far is strengthened and delivered.
@@ -534,7 +537,7 @@ def run(source, out=None, preview=False, rounds=4, log=print, design=None):
     (out/"work").mkdir(parents=True, exist_ok=True)
     say = Log(out/"log.txt", log)
     try:
-        result = _run(problem, out, preview, rounds, say, design)
+        result = _run(problem, out, preview, rounds, say, design, frames)
         _deliver(result, report, say)
         return result
     except KNOWN as err:
@@ -559,6 +562,7 @@ def _without_heat(problem):
     if problem.heat:
         raise ProblemError("the problem file has a heat block, and the verifier does not know heat. `caldera run` checks the parts that it designs on two meshes with their heat, and does "
                            "not call them verified. To judge this part by its loads alone, take the heat block and the states of the load cases out of the file")
+    refuse_acceleration(problem, "the verifier does not know it")
     return problem
 
 
@@ -635,7 +639,8 @@ def too_large_to_check(model):
             + (f"With settings.part_mesh_size: {larger:.3g} it would take about {each*million(larger):.2g} GB" if larger <= most else "Choose a larger mesh_size"))
 
 
-def _run(problem, out, preview, rounds, say, density=None):
+def _run(problem, out, preview, rounds, say, density=None, frames=False):
+    refuse_acceleration(problem, NO_GRADIENT)
     model, notes = _begin(problem, COARSER if preview else 1.0, say)
     if not preview and any(EMPTY in n for n in model.notes):
         raise ProblemError("a heat flux acts on a surface whose solid layer may be empty, see the note above. A finished part only takes up heat where it has a surface, so it would be judged with "
@@ -649,7 +654,7 @@ def _run(problem, out, preview, rounds, say, density=None):
         if more:
             key += " stronger " + _variant(more[0])
         try:
-            design, part, checked = _round(k, model, m, start, more, preview, file, key, say)
+            design, part, checked = _round(k, model, m, start, more, preview, file, key, say, Frames(out/"frames"/f"round{k + 1}", m) if frames else None)
         except KNOWN as err:
             if not tries:
                 raise
@@ -701,7 +706,7 @@ def _run(problem, out, preview, rounds, say, density=None):
     return Result(problem, model, design, part, checked, [t.row for t in tries], histories, ok, out, preview, time.time() - say.start, notes)
 
 
-def _round(k, model, m, start, more, preview, file, key, say):
+def _round(k, model, m, start, more, preview, file, key, say, frames=None):
     """One round: a design, its part, and what the verifier says about it. What is in the results folder already is not done again.
 
     m: the model as the optimizer should see it (taught). more: (design, what was added to it), if this round does not optimize."""
@@ -716,7 +721,7 @@ def _round(k, model, m, start, more, preview, file, key, say):
         checked = None
     if part is not None:
         say(f"round {k + 1}: " + ("already done" if checked or preview else "the part is there, only its verification is missing")
-            + ", taken from the results folder")
+            + ", taken from the results folder" + (", so nothing is recorded. For a recording, use a new folder" if frames else ""))
     else:
         if more:
             design, added = more
@@ -724,7 +729,7 @@ def _round(k, model, m, start, more, preview, file, key, say):
         else:
             say(f"round {k + 1}: optimizing" + (" again, with what the last part taught" if k else ""))
             design = optimize(m, start=start, beta_start=problem.settings.beta_max if k else 1.0, checkpoint=file.with_name(f"optimize{k}.npz"),
-                              quick=preview, log=say)
+                              quick=preview, log=say, frames=frames)
             say(f"{design.reason}. Making the part")
         part = make_part(model, design)
         say(f"part: {part.mass:.4g} g (design {design.info['mass']:.4g} g), {len(part.triangles)} triangles")

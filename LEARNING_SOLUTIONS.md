@@ -771,3 +771,22 @@ as well, so it is already the best surface. (The first method was tried on `ge_t
 **4.** If `n_i . N > 0` at all three corners: then every point of the triangle moves by a mix of the three ways, each with a part along +N. So a node may only move if all its triangles look less than 90 degrees away from its direction (the code takes 60). Nodes at sharp outside edges fail that. Nodes of drawn faces stay for another reason: something has to fit there.
 
 **5.** To first order by `(u_j n_j . n_v - u_v)/r_j`. The cone is a fixed weighted mean of these sines, so "no cone above 1.25 degrees" becomes one linear condition per node. Linear conditions, a sum of squares and bounds on u: such a problem has no second-best minimum to get stuck in.
+
+## 35. The loads of a piston and of an upright
+
+1. The pin is at `s = r cos t + L cos phi` above the crank, with `sin phi = r sin t/L`. With the root replaced by its first two terms, `s = r cos t + L - r^2 sin^2 t/(2L)`. Two derivatives at a steady w: `a = -r w^2 (cos t + (r/L) cos 2t)`.
+2. Down (a < 0) around the top, up around the bottom. With r/L = 0.321 the sign turns at t = 74 degrees (`cos t + 0.321 cos 2t = 0`). Up is positive: the gas pushes down, the rod pushes up, so `F_rod cos phi - F_gas = m a`, and `F_rod cos phi = F_gas + m a`. For a < 0 that is `F_gas - m |a|`. For a > 0 it is `F_gas + m |a|`: the formula with the minus sign must not be used there.
+3. Moments about the inner wheels: the load that moves to the outside is `m a h/t` for the whole car. The factor f gives the front axle its share of the weight and the same share of that transfer. In a real car the springs and bars decide this share, so it is an assumption.
+4. Open. It is Dexter's to derive. The numbers in the problem file are an extension and are marked so.
+
+## 36. A part that is accelerated
+
+**1.** Every slice carries what is below it: `s(z) = d a z`. At the top `2700 x 12057 x 0.200 = 6.51e6 Pa = 6.51 MPa`. For 145 MPa the bar would be `145e6/(2700 x 12057) = 4.45 m` long. So a small part feels its own acceleration little. What counts in a piston is the pin, through which all of the mass pulls.
+
+**2.** Linear: 1/4 each. Quadratic corner: `2 x 1/10 - 1/4 = -1/20`. Edge: `4 x 1/20 = 1/5`. Sum: `-4/20 + 6/5 = 1`.
+
+**3.** The shares are no forces that somebody could measure, they are the work of the load for the movement of one node alone. A corner function is negative in most of the tet, so its movement alone lifts more mass the wrong way. Together the ten do exactly the right work for every movement that the tet knows.
+
+**4.** `g m/s^2 = 0.001 kg m/s^2 = 0.001 N`, so divide by 1000.
+
+**5. and 6. are open on purpose.** They wait for Dexter's own derivation, like the coupled heat gradient did. The optimizer refuses the load until then.

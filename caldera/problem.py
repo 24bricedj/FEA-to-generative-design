@@ -42,6 +42,7 @@ UNITS = {
                "psi": LBF/IN**2, "ksi": 1e3*LBF/IN**2, "Msi": 1e6*LBF/IN**2},
     "density": {"g/mm^3": 1, "g/cm^3": 1e-3, "g/cc": 1e-3, "kg/m^3": 1e-6, "lb/in^3": LB/IN**3},
     "mass": {"g": 1, "kg": 1e3, "mg": 1e-3, "lb": LB, "oz": LB/16},
+    "acceleration": {"m/s^2": 1, "m/s2": 1, "km/s^2": 1e3, "mm/s^2": 1e-3, "g": 9.80665},
     "area": {"mm^2": 1, "cm^2": 100, "m^2": 1e6, "in^2": IN**2},
     "volume": {"mm^3": 1, "cm^3": 1e3, "cc": 1e3, "m^3": 1e9, "in^3": IN**3},
     # heat: mm, mW and degrees C. One W/(m K) is one mW/(mm K)
@@ -273,6 +274,16 @@ class Problem:
     settings: Settings = field(default_factory=Settings)
     source: Path = None
     heat: Heat = None                  # None: the problem has no heat
+    about: dict = field(default_factory=dict)              # who stands behind the numbers, for the customer's report. Nothing is calculated with it
+    acceleration: dict = field(default_factory=dict)       # load case -> m/s^2 of the whole part. Only the check knows it (heat_check), see refuse_acceleration
+
+
+def refuse_acceleration(problem, who):
+    """Stop with a sentence if one of the load cases accelerates the part, and `who` does not know that."""
+    case = next((c for c in problem.load_cases if c in problem.acceleration), None)
+    if case:
+        raise ProblemError(f"load_cases.{case} has an acceleration, and {who}. Without a word the load would be missing. "
+                           "Only the check of a finished part with a heat block knows it (heat_check)")
 
 
 # ---------------------------------------------------------------------------- checking
@@ -314,13 +325,20 @@ def _positive(x, where):
     return x
 
 
+def blanks(value, where=""):
+    """The places of a problem file that still have the ??? of `caldera new`, or nothing at all behind their name, as readable paths. A whole block may stay empty."""
+    inside = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
+    here = lambda k: f"{where}[{k}]" if isinstance(value, list) else f"{where}.{k}" if where else str(k)
+    return [where] if isinstance(value, str) and "???" in value or value is None and where.strip("abcdefghijklmnopqrstuvwxyz_") else [b for k, v in inside for b in blanks(v, here(k))]
+
+
 class _Reader:
     """Reads one problem; holds the unit defaults and the names defined so far."""
 
     def __init__(self, raw, folder):
         self.raw, self.folder = raw, folder
         self.unit = {k: SI.get(k, 1.0) for k in UNITS}
-        self.regions, self.cases = {}, {}
+        self.regions, self.cases, self.acceleration = {}, {}, {}
 
     # -- small converters
     def q(self, value, kind, where):
@@ -618,14 +636,19 @@ class _Reader:
     def load_case(self, given, where):
         """The loads of one load case, and whether the part is hot in it (None: the file does not say).
 
-        A list of loads, or {state: hot, loads: [...]}. A hot load case may have no loads at all."""
-        if not isinstance(given, dict) or not {"state", "loads"} & set(given):
+        A list of loads, or {state: hot, acceleration: [0, 0, 9.81], loads: [...]}. A load case that is hot or has an acceleration may have no loads at all."""
+        if not isinstance(given, dict) or not {"state", "loads", "acceleration"} & set(given):
             return [self.load(l, f"{where}[{i}]") for i, l in enumerate(_list(given, where))], None
-        _table(given, where, ("state",), ("loads",))
-        hot = _choice(given["state"], ("hot", "cold"), where + ".state") == "hot"
+        moves = "acceleration" in given
+        _table(given, where, () if moves else ("state",), ("state", "loads", "acceleration") if moves else ("loads",))
+        hot = _choice(given["state"], ("hot", "cold"), where + ".state") == "hot" if "state" in given else None
         if hot and "heat" not in self.raw:
             raise ProblemError(f"{where} is hot, but the file has no heat block that says what warms the part")
-        none = hot and not given.get("loads")
+        if moves:
+            self.acceleration[where.split(".", 1)[1]] = a = self.vec(given["acceleration"], "acceleration", where + ".acceleration")
+            if not np.any(a):
+                raise ProblemError(f"{where}: the acceleration is zero")
+        none = (hot or moves) and not given.get("loads")
         return [] if none else [self.load(l, f"{where}[{i}]") for i, l in enumerate(_list(given.get("loads"), where))], hot
 
     def limits_with_heat(self, heat, c, objective):
@@ -640,10 +663,18 @@ class _Reader:
             if objective == "compliance" and not loads:
                 raise ProblemError(f"objective 'compliance': the load case {name!r} has no load, and compliance is the work of the loads")
 
+    def about(self):
+        """Who gave the numbers and what they are worth. Words only, and a list of the estimates."""
+        a = _table(self.raw.get("about") or {}, "about", (), ("customer", "loads_from", "estimates", "load_cycles", "made_by"))
+        return {k: [str(e) for e in (v if isinstance(v, list) else [v])] if k == "estimates" else str(v) for k, v in a.items() if v is not None}
+
     def read(self):
         """All blocks, in an order where each finds the names it refers to, and whether they make sense together."""
         top = ("name", "units", "geometry", "material", "regions", "keep", "void", "supports", "load_cases",
-               "objective", "constraints", "stress", "manufacturing", "settings", "heat")
+               "objective", "constraints", "stress", "manufacturing", "settings", "heat", "about")
+        left = blanks(self.raw)
+        if left:
+            raise ProblemError(f"{len(left)} blank{'s are' if len(left) > 1 else ' is'} left (marked with ???, or empty): " + ", ".join(left))
         _table(self.raw, "problem file", ("geometry", "material", "regions", "supports", "load_cases", "objective"), top)
         self.units()
         material = self.material()
@@ -689,7 +720,7 @@ class _Reader:
             supports=supports, load_cases=self.cases, objective="compliance" if objective == "compliance" else "mass",
             constraints=c, stress=self.stress(), manufacturing=manufacturing, settings=self.settings(),
             keep=[self.zone(z, f"keep[{i}]") for i, z in enumerate(self.raw.get("keep") or [])],
-            void=void, heat=heat)
+            void=void, heat=heat, acceleration=self.acceleration, about=self.about())
 
 
 def is_shape(selector):

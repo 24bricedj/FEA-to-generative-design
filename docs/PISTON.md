@@ -3,12 +3,62 @@
 Our own simple aluminium piston for a bore of 86 mm, with a fixed ring-shaped oil gallery under the crown. It is a concept: a first look at what CALDERA can say about a hot part and what it cannot.
 **Every number here is calculated, not tested, and the piston is not for use.** Dexter approved the loads on 27 December 2026 for this study only.
 
-## Open before anything is designed with heat
+## The three load cases (31 December): firing, pull, side force
 
-Two loads are missing, so the loads below are **not approved for a design with heat**:
+Dexter derived the two missing loads by hand (`loads.piston_loads`, LEARNING.md, section 35). They are calculated here for a check. **No new piston was designed. Calculated, not tested.**
 
-1. **Inertia.** The piston is thrown up and down with the crankshaft, and near the end of its way that pulls on the pin bores and the crown. No number here has it. Dexter works it out by hand.
-2. **The side force from the connecting rod.** The rod stands at an angle for most of the turn and presses the skirt against the cylinder. No number here has it.
+**What fails first**
+
+- **The 505.5 g piston goes past its yield stress without the oil on its inside:** 103% in firing with the forces alone, 102% with the stress of the heat (one mesh). This was known for the gas alone (105 and 102% here). The inertia helps by 2% at most and does not save it.
+- **With that oil it stays below:** at most 72% of the yield stress in the three load cases.
+- **The pin bores are still no result.** They read up to 94 MPa on the solid piston and up to 114 MPa on the 505.5 g one, and rise with every finer mesh. A real answer needs contact.
+- **The mass of the pin (150 g) and that of the piston (506 g) in the formula are estimates**, and so are the crank (45 mm), the rod (140 mm) and the place where the cylinder pushes: the skirt within 45° of the thrust side and 16 mm of the pin.
+
+| Load case | Gas | Acceleration | What the bosses get from the pin | Skirt |
+|---|---|---|---|---|
+| Firing at the top | 150 bar, 87.1 kN | 12,057 m/s² downwards | gas minus the piston's own inertia: 81.0 kN for 506 g (the rod carries 79.2 kN) | – |
+| Pull at the top | none | the same | **6.1 kN** for 506 g, on the other side of the bore (the rod carries 7.9 kN with the pin) | – |
+| Side force at 15° | 120 bar, 69.7 kN | 11,353 m/s² downwards | 64.0 kN for 506 g, and 5.2 kN sideways | **5.20 kN** |
+| *For comparison: the gas alone* | 150 bar | none | 87.1 kN | – |
+
+The solid piston weighs 750 g, so its own inertia is larger: 9.0 kN in the pull. The code takes the mass of the part that it calculates, so the forces balance and the supports carry at most 24 N on the finest mesh of the solid piston.
+
+**The solid piston with the gallery**, finest mesh (2 mm), in brackets 4, 3 and 2 mm. "Hot" has the stress of the heat in it. "Forces alone on the hot piston" leaves it out, but the metal is as weak as at its temperature.
+
+| Share of the yield stress | Cold, at 20 °C | Forces alone on the hot piston | Hot, with the oil inside | Hot, without it |
+|---|---|---|---|---|
+| **Firing at the top** | 64 MPa, 31% (32, 28, 31) | 47%, without the oil **53%** (54, 48, 53) | 55 MPa at 207 °C, 40% (41, 37, 40) | 70 MPa at 196 °C, 47% (44, 43, 47) |
+| Pull at the top | 14 MPa, 7% (7, 7, 7) | 7% | 27 MPa at 195 °C, 18% (16, 17, 18) | 44 MPa at 219 °C, 35% (31, 34, 35) |
+| Side force at 15° | 52 MPa, 25% (26, 22, 25) | 38%, without the oil 43% | 43 MPa at 207 °C, 31% (33, 30, 31) | 57 MPa at 204 °C, 41% (38, 40, 41) |
+| *The gas alone* | 68 MPa, 32% (34, 29, 32) | 49%, without the oil 56% | 59 MPa at 207 °C, 43% (44, 39, 43) | 74 MPa at 196 °C, 49% (47, 45, 49) |
+
+**The 505.5 g piston**, one mesh only (1.4 mm, 615,000 quadratic tets), up to 239 °C with the oil inside and 288 °C without it. It was designed for the gas alone, without heat.
+
+| Share of the yield stress | Cold, at 20 °C | Forces alone on the hot piston | Hot, with the oil inside | Hot, without it |
+|---|---|---|---|---|
+| **Firing at the top** | 86 MPa, 41% | 66%, without the oil **103%** (67 MPa at 288 °C) | **146 MPa at 126 °C, 72%** | **78 MPa at 271 °C, 102%** |
+| Pull at the top | 24 MPa, 11% | 12%, without the oil 13% | 73 MPa at 131 °C, 36% | 58 MPa at 280 °C, 82% |
+| Side force at 15° | 82 MPa, 39% | 53%, without the oil 83% | 136 MPa at 126 °C, 67% | 67 MPa at 273 °C, 89% |
+| *The gas alone* | 89 MPa, 42% | 68%, without the oil 105% | 148 MPa at 126 °C, 73% | 78 MPa at 271 °C, 102% |
+
+For the gas alone the page below says 149 MPa and 106%, from the same mesh. There the pin pushes with a rounded 87.1 kN and the supports carry the small rest. Here it pushes with exactly the force of the gas on the meshed crown.
+
+The place named is the one with the largest share, and not always the one with the most MPa: without the oil the highest stress in firing is 115 MPa at a cooler place. The supports carry at most 270 N, 0.3% of the gas force and 4% of the pull.
+
+**Which case decides: firing, for both pistons, with the oil and without it.** The acceleration makes it milder, because a part of the gas force only moves the piston and never reaches the pin: 64 instead of 68 MPa in the solid piston and 86 instead of 89 MPa in the other one. So the gas alone is the safe way to calculate it, and it is also what happens when the engine turns slowly.
+The pull alone is small: a piston carries its own mass easily. Most of the stress in it comes from the heat (14 MPa cold and 27 to 44 MPa hot in the solid piston, 24 and 58 to 73 MPa in the other one). But it turns the load on the pin bores around with every turn of the crank, and that matters for fatigue, which is not calculated.
+
+`python break-testing/piston_study.py loads` (5 minutes) and `loads finished` (12 minutes, 12 GB) repeat this. A load case takes an `acceleration: [x, y, z]` in m/s² now, for the check of a part with heat only.
+
+### What the optimizer still needs for a new piston
+
+1. **The gradient of the acceleration load, by hand first.** The load of an element grows with its density. The new term is in LEARNING.md, section 36, questions 5 and 6. Until then `caldera run` refuses such a load case.
+2. **The pin force that follows the mass.** In the pull it is mass times acceleration, so it changes with the design too. Holding the piston at the pin instead avoids that, but then the pin may only push and not pull. That is contact.
+3. **A rule for empty elements under acceleration.** Where the density is nearly zero, the load falls more slowly than the stiffness. Such elements can fly away in the calculation.
+4. **The stress limit that falls with the temperature**, and its gradient. One limit of 96 MPa belongs to 200 °C.
+5. **Heat on the surfaces that the design makes**, or the decision to design without the oil inside and check both ways.
+6. **Your yes to these loads for a design**, with the masses, the crank and the rod of a real engine.
+7. Not needed to start, but needed before anybody believes the result: contact at the pin, fatigue, and the other moments of the cycle (the highest side force does not have to be at 15°).
 
 ## What does not work yet
 
@@ -150,7 +200,7 @@ The highest MPa and the highest share are at different places: a hot place yield
 - **Neither run covers the other.** Without the oil the metal is hotter and weaker, so the share of the yield stress is higher. With the oil the difference in temperature across the thin walls is larger, so the MPa are higher. At 45% of the places the stress is lower without the oil, by up to 42 MPa.
   So the rule stays: a finished part is calculated both ways, and the worse one counts, in MPa *and* as a share of the yield stress.
 - **300 °C is not enough as the only limit.** This part stays 12 °C below it without the oil and yields all the same, on paper. The stress limit has to fall with the temperature, and the tool cannot do that yet.
-- **This piston is no candidate for heat.** It needs a new design that knows the heat, and that waits for the two loads at the top of this page.
+- **This piston is no candidate for heat.** It needs a new design that knows the heat, and that waits for the list at the top of this page.
 
 `python break-testing/piston_study.py finished-dry` repeats it (4 minutes, 7 GB, `results/piston_study/finished_dry.json`, on this computer only).
 
@@ -164,8 +214,8 @@ The highest MPa and the highest share are at different places: a hot place yield
 | Gas pressure on the crown and the top land | 150 bar | [1], page 5 |
 | Force of the pin | 87.1 kN | 150 bar times the area of the bore |
 | How the pin pushes | like a round pin, on the upper half of both bores | **assumption** |
-| Side force from the rod | none | **open**, see above. [1] leaves it out too |
-| Inertia | none | **open**, see above |
+| Side force from the rod | none here, 5.20 kN in the three load cases at the top | Dexter, 31 December. [1] leaves it out |
+| Inertia | none here, 12,057 m/s² in the three load cases at the top | Dexter, 31 December |
 | Ring forces | none | [1] leaves them out too |
 | Crown | 700 W/(m² K), gas at 741 °C | [1], table 10, zones 1 to 3. That it holds for a flat crown: **assumption** |
 | Top land | 500 W/(m² K), 225 °C | [1], table 10, zone 4 |
@@ -184,7 +234,7 @@ The highest MPa and the highest share are at different places: a hot place yield
 
 ## The problem file for a design with heat
 
-It waits for the two open loads, and nothing has been designed with it. It is `examples/piston_heat.yaml` with these blocks in place of its own:
+The two loads are derived now, but the optimizer cannot use them yet (see the list above). Nothing has been designed with it. It is `examples/piston_heat.yaml` with these blocks in place of its own:
 
 ```yaml
 load_cases:
@@ -194,12 +244,14 @@ load_cases:
       - {region: crown, pressure: 15}
       - {region: land, pressure: 15}
       - {region: pin, force: [0, 0, 87.1 kN], spread: bearing}
-      # OPEN: inertia
-      # OPEN: the side force from the connecting rod
+      # inertia: leaving it out is on the safe side here, see the top
   cold firing:                            # the same loads before the piston is warm. ASSUMPTION
     state: cold
     loads: *loads
-  # OPEN: more load cases, once the two loads above are known
+  # pull at the top:                      # the optimizer refuses an acceleration until its gradient is derived
+  #   state: hot
+  #   acceleration: [0, 0, -12057]        # m/s²
+  #   loads: [{region: bosses, force: [0, 0, -6.1 kN], spread: bearing}]             # mass times acceleration: it follows the mass of the design
 constraints:
   max_stress: 96 MPa                      # ASSUMPTION as before: the yield stress at 200 °C divided by 1.5
   margin: 5%
@@ -210,14 +262,13 @@ What is missing before it can be used:
 
 | What | Why | Who |
 |---|---|---|
-| Inertia, and the side force from the connecting rod | no number here has them | Dexter, by hand |
-| The load cases that belong to them | one moment of the cycle cannot show which one decides | follows from those two |
+| The gradient of the acceleration load | the load of an element grows with its density | Dexter, by hand (LEARNING.md, section 36) |
 | A limit for the temperature | completely solid, the crown reaches 240 °C, and 257 °C without the oil on the inside | **decided: 300 °C.** Later a lower one for the ring grooves, which needs a limit that belongs to a region |
 | Heat on the surfaces that the design makes | see below. Leaving out the oil on `inside` is a way around it: safe for the temperature, not proven for the stress | a new term in the gradient, by hand first |
 | A stress limit that falls with the temperature | 96 MPa belongs to 200 °C. At 240 °C the yield stress is about 100 MPa, and divided by 1.5 that is 67 MPa | also a new term in the gradient |
 | A verifier that knows heat | until then the piston could only be called "checked, not verified" | needs Dexter's yes, `caldera/verify.py` is frozen |
 
-**The fourth row stops a useful design even with both loads.** Convection has no density in the gradient, so every surface that a fluid touches stays solid. On this piston a fluid touches every surface, the inside and the underside too.
+**The third row stops a useful design even with both loads.** Convection has no density in the gradient, so every surface that a fluid touches stays solid. On this piston a fluid touches every surface, the inside and the underside too.
 The optimizer could then only make closed cavities between solid walls, and nobody can cast those or empty them.
 
 ## What the tool is missing for a piston
@@ -225,7 +276,7 @@ The optimizer could then only make closed cavities between solid walls, and nobo
 1. Heat in the verifier. The optimizer knows it since 29 December, with the gradient that Dexter derived by hand (`caldera/coupled.py`, branch `heat-3`).
 2. Properties that change with temperature. The yield stress falls from 211 to 90 MPa between 20 and 250 °C, the tool has one number for all of it.
 3. Contact: the pin in its bore, the rings in their grooves, the skirt in the cylinder. The heat makes the crown 0.43 mm wider, so the real shape has to be smaller when it is cold. By how much, the tool cannot say.
-4. Inertia and the side force from the connecting rod (both open, see the top), and the other moments of the cycle.
+4. Inertia in the optimizer (the check knows it), and the other moments of the cycle.
 5. Fatigue, from every ignition and from every start and stop. It decides about real pistons. To be derived by hand first.
 6. Creep and ageing: aluminium loses strength over hours at these temperatures.
 7. A rule for heat on the surfaces that the design itself makes. The study script gives them all to the oil.

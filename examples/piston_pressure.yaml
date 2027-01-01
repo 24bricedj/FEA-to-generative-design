@@ -9,6 +9,12 @@
 # Not for a design with heat: inertia and the side force of the rod are missing (docs/PISTON.md).
 
 name: piston under gas pressure
+about:                                    # for `caldera report`. Nothing is calculated with it
+  customer: nobody, this is a study
+  loads_from: Baldissera and Delprete 2019 (150 bar). Dexter approved the load for this study only
+  estimates: [all measures of the piston, how the pin pushes, one temperature of 200 °C for the metal, no inertia and no side force]
+  load_cycles: one for every ignition, so hundreds of millions
+  made_by: not decided. The oil gallery has no holes yet, so it counts as a closed cavity
 geometry:
   file: piston.step                       # drawn by make_piston.py. All its measures are assumptions
   mesh_size: 3

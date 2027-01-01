@@ -36,7 +36,7 @@ from .element import add_midpoints, fix_orientation, mises, signed_volumes
 from .heat import steady_heat
 from .loads import free_motions, hang
 from .mesh import boundary_faces, typical_size
-from .model import average_displacement, may_read, near, supports_and_loads
+from .model import average_displacement, inertia, may_read, near, supports_and_loads
 from .problem import ProblemError
 from .regions import Region
 from .solver import free_memory_gb, settle
@@ -87,7 +87,8 @@ def solve(problem, X, T, regions):
     for k, r in regions.items():
         f = split_faces(r.faces, ends, n)
         on2[k] = Region(k, f[3*len(r.faces):], np.unique(f), r.patch)                            # all nodes, but only the middle quarters
-    fixed, means, F = supports_and_loads(X2, on2, problem, area=4.0)
+    fixed, means, F = supports_and_loads(X2, on2, problem, area=4.0, accelerated=True)
+    F = F + inertia(problem, X2, T2)
     loose = free_motions(X2, fixed, means)
     if loose:
         raise ProblemError(f"the finished part is not held, it can still move: {', '.join(loose)}. Too little of the support surfaces is left on it")

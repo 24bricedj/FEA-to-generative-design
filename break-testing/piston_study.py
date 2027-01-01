@@ -7,6 +7,8 @@ A first piston: its temperature, and its stress from the gas pressure alone, fro
     python break-testing/piston_study.py finished           the part that `caldera run examples/piston_pressure.yaml --out <results>/piston` has made
     python break-testing/piston_study.py finished <folder>  the same for another results folder
     python break-testing/piston_study.py finished-dry [folder]   the same part once with the oil on its inside and once without
+    python break-testing/piston_study.py loads [mm ...]     firing, pull and side force, cold and hot, on the solid piston with the gallery
+    python break-testing/piston_study.py loads finished     the same for the part in <results>/piston
 
 Loads, heat and supports come from examples/piston_heat.yaml, with a source for every value or the word ASSUMPTION.
 The temperature is calculated on linear tets (caldera/heat.py), the displacement and the stress on quadratic tets with a temperature that changes inside every
@@ -30,12 +32,12 @@ sys.path.insert(0, str(ROOT))
 from caldera import heat, store                                                                 # noqa: E402
 from caldera import heat_quadratic as hq                                                        # noqa: E402
 from caldera.element import add_midpoints, fix_orientation, mises, signed_volumes                # noqa: E402
-from caldera.heat_check import check_heat, where_read                                                       # noqa: E402
+from caldera.heat_check import check_heat, solve, where_read                                                       # noqa: E402
 from caldera.geometry import load_geometry                                                      # noqa: E402
-from caldera.loads import hang, rigid_body_modes                                                # noqa: E402
+from caldera.loads import hang, piston_loads, rigid_body_modes                                                # noqa: E402
 from caldera.mesh import boundary_faces, typical_size                                                         # noqa: E402
 from caldera.model import build_model                                                           # noqa: E402
-from caldera.problem import load_problem                                                        # noqa: E402
+from caldera.problem import Load, load_problem                                                        # noqa: E402
 from caldera.regions import Region                                                              # noqa: E402
 from caldera.verify import WholePart                                                            # noqa: E402
 
@@ -212,6 +214,103 @@ def crown(size):
     write("crown", done)
 
 
+ENGINE = dict(crank_radius=0.045, rod_length=0.140, rpm=4300, mass=0.506 + 0.150, bore=0.086)            # Dexter's example of 31 December. The masses of piston and pin are ESTIMATES
+
+
+def three_cases(mass, area):
+    """Dexter's loads of 31 December for a piston of `mass` g and a crown of `area` mm^2, in N, MPa and m/s^2. z points up and the thrust side is +y.
+
+    Acceleration and side force come from loads.piston_loads, his formulas. The pin gives the piston what is left: mass times acceleration, minus the gas and the cylinder.
+    That mass is the one of the calculated part, because the mass of the pin counts for the side force but does not reach the bosses.
+    `gas alone` is the load case of the study of 28 December: firing without any inertia."""
+    def case(degrees, bar, inertia=True):
+        f = piston_loads(degrees, bar, **ENGINE)
+        gas, side, move = bar/10*area, np.array([0, -f["side"], 0]), np.array([0, 0, f["acceleration"]*inertia])
+        return dict(pressure=bar/10, acceleration=move.tolist(), cylinder=side.tolist(), pin=(mass/1000*move + [0, 0, gas] - side).tolist())
+    return {"gas alone": case(0, 150, inertia=False), "firing at the top": case(0, 150), "pull at the top": case(0, 0), "side force at 15 degrees": case(15, 120)}
+
+
+def thrust_side(X, wall):
+    """Where the cylinder pushes: the skirt within 45 degrees of +y and 16 mm of the pin. ASSUMPTION, a real answer needs contact."""
+    c = X[wall.faces].mean(axis=1)
+    f = wall.faces[(c[:, 1] > np.abs(c[:, 0])) & (np.abs(c[:, 2]) < 16)]
+    return Region("thrust side", f, np.unique(f), X[f])
+
+
+def with_loads(problem, X, T, regions, mass):
+    """The problem with the load cases of three_cases, each one cold and hot, and the regions with the thrust side."""
+    zero, regions = np.zeros(3), regions | {"thrust side": thrust_side(X, regions["wall"])}
+    c = X[regions["crown"].faces]
+    area = float(np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0])[:, 2].sum()/2)
+    middle = regions["thrust side"]
+    q = X[middle.faces]
+    size = np.linalg.norm(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]), axis=1)
+    middle = (size[:, None]*q.mean(axis=1)).sum(axis=0)/size.sum()
+    cases, moves, given = {}, {}, three_cases(mass, area)
+    for name, v in given.items():
+        side = np.array(v["cylinder"])
+        loads = [Load("bosses", np.array(v["pin"]), zero, spread="bearing")]
+        loads += [Load(k, zero, zero, v["pressure"]) for k in ("crown", "land") if v["pressure"]]
+        loads += [Load("thrust side", side, -np.cross(middle, side))] if side.any() else []        # the moment moves the push to the height of the pin
+        for state in ("cold", "hot"):
+            cases[f"{name}, {state}"], moves[f"{name}, {state}"] = loads, np.array(v["acceleration"])
+    hot = [k for k in cases if k.endswith("hot")]
+    return dataclasses.replace(problem, load_cases=cases, acceleration=moves, heat=dataclasses.replace(problem.heat, hot=hot)), regions, given
+
+
+def judge(problem, X, T, regions, exclude, mass, solved=None):
+    """The highest stress of every load case and its share of the yield stress: hot with the stress of the heat, and cold without it. A cold case gets
+    two shares: `cold share` at 20 °C, and the others at the temperatures of the hot piston, as the engine is hot when it runs. The pin bores are listed by themselves."""
+    p, on, given = with_loads(problem, X, T, regions, mass)
+    s, size, out = solve(p, X, T, on), typical_size(signed_volumes(X, T)), {}
+    bores = np.isin(np.arange(len(X)), on["bosses"].nodes)
+    for i, case in enumerate(p.load_cases):
+        read = where_read(dataclasses.replace(p, load_cases={case: p.load_cases[case]}), on, X, exclude, size)
+        t = s.T if case in p.heat.hot else np.full(len(X), 20.0)
+        share, tell = s.stress[:, i]/strength(t), lambda k, at: dict(stress=float(s.stress[k, i]), share=float(at[k]), temperature=float(t[k]), at=X[k].round(1).tolist())
+        rows = {"most MPa": np.where(read, s.stress[:, i], -1).argmax(), "most of yield": np.where(read, share, -1).argmax(), "pin bores, no result": np.where(bores, share, -1).argmax()}
+        if case not in p.heat.hot:                                                              # the same stress, but the metal is as weak as on the hot piston
+            weak = s.stress[:, i]/strength(s.T)
+            k = np.where(read, weak, -1).argmax()
+            rows["most of yield"], share, t = k, weak, s.T
+        out[case] = {k: tell(j, share) for k, j in rows.items()} | dict(cold_share=float((s.stress[:, i]/strength(20.0))[read].max()), supports=max(abs(f) for q in s.forces.values() for f in q[case]))
+    return dict(mass=mass, tets=len(T), size=size, hottest=float(s.T.max()), loads=given, cases=out)
+
+
+def print_cases(name, r):
+    print(f"\n{name}: {r['mass']:.1f} g, {r['tets']} quadratic tets of about {r['size']:.2g} mm, up to {r['hottest']:.0f} °C")
+    for case, v in r["cases"].items():
+        a, b, c = v["most MPa"], v["most of yield"], v["pin bores, no result"]
+        first = f"{100*v['cold_share']:3.0f}% at 20 °C" if case.endswith("cold") else " "*12
+        print(f"  {case:32s} {a['stress']:4.0f} MPa {first}   {100*b['share']:3.0f}% of yield: {b['stress']:3.0f} MPa at {b['temperature']:3.0f} °C {b['at']}   bores {c['stress']:3.0f} MPa ({100*c['share']:.0f}%)   supports {v['supports']:.0f} N")
+
+
+def loads_solid(sizes):
+    problem, done = load_problem(FILE), {}
+    dry = dataclasses.replace(problem, heat=dataclasses.replace(problem.heat, surfaces=[s for s in problem.heat.surfaces if s.region != "inside"]))
+    for size in sizes:
+        p = dataclasses.replace(problem, geometry=dataclasses.replace(problem.geometry, mesh_size=size))
+        m = build_model(p, load_geometry(p.geometry, p.regions))
+        for name, q in (("with", problem), ("without", dry)):
+            done[f"solid, {name} oil inside, {size:g} mm"] = r = judge(q, m.nodes, fix_orientation(m.nodes, m.tets), m.regions, m.exclude, float(m.V.sum()*problem.material.density))
+            print_cases(f"solid, {name} oil inside, {size:g} mm", r)
+    write("loads_solid", done)
+
+
+def loads_finished(folder):
+    problem, done = load_problem(FILE), {}
+    part = last_part(folder)[0]
+    X, T = part.nodes, fix_orientation(part.nodes, part.tets)
+    regions = {**part.regions, **heated_surfaces(X, boundary_faces(T)[0], part.regions)}
+    regions = {k: v if v.patch is not None else dataclasses.replace(v, patch=X[v.faces]) for k, v in regions.items()}
+    exclude = build_model(problem, load_geometry(problem.geometry, problem.regions)).exclude
+    dry = dataclasses.replace(problem, heat=dataclasses.replace(problem.heat, surfaces=[s for s in problem.heat.surfaces if s.region != "inside"]))
+    for name, q in (("with", problem), ("without", dry)):
+        done[f"{name} oil inside"] = r = judge(q, X, T, regions, exclude, float(signed_volumes(X, T).sum()*problem.material.density))
+        print_cases(f"the finished part, {name} oil inside", r)
+    write("loads_finished", done)
+
+
 def last_part(folder):
     """The part that a results folder reports, its summary, and the file it is in."""
     best = json.loads((folder/"summary.json").read_text(encoding="utf-8"))
@@ -293,6 +392,10 @@ if __name__ == "__main__":
         dry([float(a) for a in sys.argv[2:]] or SIZES)
     elif sys.argv[1:2] == ["crown"]:
         crown(float(sys.argv[2]) if len(sys.argv) > 2 else 4.0)
+    elif sys.argv[1:3] == ["loads", "finished"]:
+        loads_finished(RESULTS/"piston")
+    elif sys.argv[1:2] == ["loads"]:
+        loads_solid([float(a) for a in sys.argv[2:]] or SIZES)
     elif sys.argv[1:2] == ["finished"]:
         finished(Path(sys.argv[2]) if len(sys.argv) > 2 else RESULTS/"piston")
     elif sys.argv[1:2] == ["finished-dry"]:

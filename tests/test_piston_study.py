@@ -61,3 +61,19 @@ def test_without_the_oil_on_one_surface_every_place_gets_warmer():
     s = [HeatSurface("top", convection=0.7, fluid=741.0), HeatSurface("bottom", convection=1.5, fluid=110.0), HeatSurface("side", convection=1.5, fluid=110.0)]
     rise = heat.steady_heat(X, T, regions, 157.3, s[:2]).T - heat.steady_heat(X, T, regions, 157.3, s).T
     assert rise.min() > 0 and rise.max() > 20
+
+
+def test_the_three_load_cases_balance_themselves(monkeypatch):
+    """Gas, pin, cylinder and inertia add up to nothing in every case, so the supports carry nothing. With the 506 g of Dexter's test the bosses see 6.1 kN in the pull."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]/"break-testing"))
+    study = importlib.import_module("piston_study")
+    kg, area = 0.506, np.pi*43**2
+    cases = study.three_cases(kg*1000, area)
+    assert list(cases) == ["gas alone", "firing at the top", "pull at the top", "side force at 15 degrees"]
+    for name, c in cases.items():
+        total = np.array(c["pin"]) + c["cylinder"] - np.array([0, 0, c["pressure"]*area]) - kg*np.array(c["acceleration"])
+        assert np.abs(total).max() < 1e-6, name
+    assert np.allclose(cases["pull at the top"]["pin"], [0, 0, -6101], atol=1)
+    assert np.isclose(cases["firing at the top"]["pin"][2], 87132 - 6101, atol=5)
+    side = cases["side force at 15 degrees"]
+    assert np.allclose(side["cylinder"], [0, -5200, 0], atol=10) and np.isclose(side["pin"][2], 69705 - 0.506*11353, atol=20)

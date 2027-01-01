@@ -16,6 +16,8 @@ You give CALDERA a text file: the space a part may use, where it is held, the lo
 | [GE bracket](#two-sound-parts), contest version | 284.5 g, 17% less than GE's winner | 650.6 MPa (706) | passes if the bolts hold the hole walls and the rings around them. Walls only: misses by 5% near the bolts |
 | [GE bracket for real loads](#brackets-for-pulls-that-are-not-quite-straight), `ge_tilt5` | 297.9 g, 13% less than the winner | 679.2 MPa (706) | passes, also with its loads tilted by up to 6°. The filled version for printing is [not shown to pass](break-testing/PRINT_TEST_2026-12-30.md) |
 | GE bracket for a side force, `ge_side5` | 296.9 g | **711.3 MPa** (706) | **misses by 0.7%**, and stays a miss |
+| [GT3 upright](docs/GT3_UPRIGHT.md), designed for a tire grip of 1.5 (estimate), surface to be shot peened | 2547 g | 149.1 (160) | passes for grip 1.5 only. Misses with 1.7: 174.7 MPa. For grip 1.8 see the next row |
+| [GT3 upright](docs/GT3_UPRIGHT_GRIP18.md), designed for a tire grip of 1.8 (estimate), surface to be shot peened | 2642 g | 156.7 (160) | passes |
 | Suspension upright | 428.4 g | no bound at one sharp corner (120) | **does not pass** |
 | [Small bracket](HEAT_REPORT.md) for force and heat | 40.4 g | 127.3 MPa (140), 46.7 °C (50) | meets its limits. Checked on two meshes, not verified |
 
@@ -46,7 +48,10 @@ pip install -e .                                 # Python 3.11 or newer
 caldera check   examples/engine_mount.yaml       # complete? possible at all? (seconds)
 caldera preview examples/engine_mount.yaml       # a coarse design in a minute or two, not verified
 caldera run     examples/engine_mount.yaml       # the real thing: results/engine_mount/report.html, part.stl
+caldera run     problem.yaml --frames            # the same part, and every step of the optimizer on disk, for a film (films/README.md)
 caldera verify  part.stl problem.yaml            # judge a part that was made elsewhere
+caldera new     "rear bracket"                   # a blank problem file with the questions of docs/INTAKE.md
+caldera report  results/part                     # the result on two sheets, for the customer
 caldera fill    part.stl problem.yaml            # before printing: fill its flat pits, then verify it again
 caldera run     problem.yaml --design rho.npy    # make a verified part from a density that exists already
 ```
