@@ -1,6 +1,6 @@
 # Status of CALDERA
 
-Branch `content`, 31 December 2026. `release-1` (PR 18) and `print-ready` (PR 19) are in `main`. Every number here is calculated, not tested: nothing has been printed or loaded yet.
+Branch `gt3-upright`, 31 December 2026. `release-1` (PR 18) and `print-ready` (PR 19) are in `main`. Every number here is calculated, not tested: nothing has been printed or loaded yet.
 The reports, one page each: [SIDE_LOADS_REPORT.md](SIDE_LOADS_REPORT.md), [HEAT_REPORT.md](HEAT_REPORT.md), and the older [NIGHT_REPORT_2.md](NIGHT_REPORT_2.md) and [DAY_REPORT.md](DAY_REPORT.md).
 
 How each part got there, the comparison with the phase scripts and the findings 1 to 58 (code and documents name them by number) are in [docs/HISTORY.md](docs/HISTORY.md).
@@ -20,6 +20,8 @@ How each part got there, the comparison with the phase scripts and the findings 
 - **The small plate** in `tests/test_end_to_end.py` meets its stress limit but is often too heavy: 5.8 to 8.7 g from computer to computer, and 7.78 g are allowed. The cure that was tried does not cure it (finding 56). The limit stays. That one check is a test of its own now, `test_open_point_the_plate_is_light`, marked as a known open point, so it no longer turns a run red. The stress check beside it is a real test.
 - **The same problem file does not always give the same part.** The number of threads changes it (finding 41), and until 30 December starting a run again did too (finding 57). The heated bracket weighs 39.9 to 40.4 g that way, always within its limits. The restart is repaired: a run that is started again gives the same part now, to the last bit. That is shown for the direct solver, not for the one that takes over when PARDISO is missing. The threads are not repaired.
 - **The small bracket designed for the force alone, under force and heat:** 204.1 of 140 MPa and 51.6 of 50 °C (30 December, final code). That is what it is there to show.
+
+- **The GT3 upright if the tires grip with 1.7 instead of the estimated 1.5:** 174.6 of 160 MPa. Its first run missed too, at a sharp tip in the lower cup. [docs/GT3_UPRIGHT.md](docs/GT3_UPRIGHT.md)
 
 ## What the verifier does not see
 
@@ -50,6 +52,7 @@ All from 28 to 30 December and from the third frozen verifier (`caldera/verify.p
 | GE bracket for a 5% side force, walls only | 296.9 g | **711.3** (706) | 548.3 | **misses by 0.7%** |
 | GE bracket for 5° of tilt, walls only | 297.9 g | 679.2 (706) | 550.3 | passes, tilt up to 6° |
 | The same with its pits filled | 297.9 g | 673.3 (706), no bound at one place | 562.9 | **not shown to pass**, probably a false alarm |
+| **GT3 upright** (loads rest on estimates) | 2547 g | 149.1 (160) | – | passes. **Misses with grip 1.7:** 174.6 |
 | GE's winner, walls only | 343.3 g | **1,229 computed** (706). No bound at 61 places | **737.0** | misses |
 
 The model is linear and static, with perfectly rigid supports or free ball joints. Read a peak as good to about 3%. That is why designs keep a margin of 5%.
@@ -64,6 +67,11 @@ The model is linear and static, with perfectly rigid supports or free ball joint
 - None of the three parts was close to buckling (finding 34), but that was checked once, with a separate script and slightly lighter versions of them.
 
 - **Films:** `caldera run --frames` saves every step of the optimizer, and `films/` makes vertical clips and GLB files from it ([films/README.md](films/README.md)). Only our own examples, never a shape of GE or SimJEB. The part is the same to the last bit with and without it. The clips are in `results/content/`, on this computer only.
+
+- **GT3 upright (31 December, jobs 1 and 2):** `caldera/loads.py` has Dexter's formulas for piston and upright. The part passes with 2547 g and at most 149.1 of 160 MPa, and filled with the same.
+  Of the estimates the grip matters most: the limit is reached near 1.59. With 0.40 or 0.50 m of height, grip 1.3, no downforce, or cornering and braking at 70% each it passes.
+  Open: the moments from the offsets (Dexter, by hand), real inputs, and fatigue: 160 MPa needs a peened or machined surface.
+- **Ready to print (job 3):** full size and 60.7% for a Form 4, 258 g of resin. Saved prediction: 1,040 to 1,820 N/mm and a first crack at 1.3 to 4.2 kN with clamped joints ([PRINT_TEST_GT3.md](break-testing/PRINT_TEST_GT3.md)). Open: print it.
 
 ## Left, in this order
 
@@ -82,7 +90,7 @@ Later: fatigue, contact and bolt preload, buckling as a check inside the package
 
 ## Before printing
 
-A part that gets printed goes through both steps, in this order. Only `ge_tilt5` has been through them so far:
+A part that gets printed goes through both steps, in this order. `ge_tilt5` and the GT3 upright have been through them:
 
 1. **Fill its flat pits:** `caldera fill part.stl problem.yaml`. It only adds material, and a part without pits comes back unchanged. Pits right at an outside edge are not found. `ge_tilt5` had three and has none now. Not filled yet: the designed piston has two, the 284.5 g bracket two, the upright two and the bell crank 16.
 2. **Check the filled part again** with the frozen verifier. Filling changes the shape, so the check from before does not count for it. `ge_tilt5` missed here, see the top.
