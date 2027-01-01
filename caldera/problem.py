@@ -651,7 +651,7 @@ class _Reader:
     def about(self):
         """Who gave the numbers and what they are worth. Words only, and a list of the estimates."""
         a = _table(self.raw.get("about") or {}, "about", (), ("customer", "loads_from", "estimates", "load_cycles", "made_by"))
-        return {k: [str(e) for e in _list(v, "about.estimates")] if k == "estimates" else str(v) for k, v in a.items() if v is not None}
+        return {k: [str(e) for e in (v if isinstance(v, list) else [v])] if k == "estimates" else str(v) for k, v in a.items() if v is not None}
 
     def read(self):
         """All blocks, in an order where each finds the names it refers to, and whether they make sense together."""

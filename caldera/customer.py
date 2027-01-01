@@ -185,6 +185,8 @@ def write_customer_report(folder, about=None, out=None):
     estimates = who.get("estimates")
     listed = "<ul>" + "".join(f"<li>{esc(e)}</li>" for e in estimates) + "</ul>" if estimates else (
         "<p>The customer says that no number is an estimate.</p>" if estimates is not None else '<p class="bad">No list of estimates was given. Treat every load as an estimate.</p>')
+    n = len(estimates or [])
+    rests = f"This rests on {n} estimate{'s' if n > 1 else ''}, listed below." if n else "" if estimates is not None else "There is no list of estimates, so treat every load as one."
     shown = [(pictures[0], "The part in the space it may fill")] if pictures else []
     if peak and len(pictures) > 2:
         shown.append((pictures[2], "Stress in the worst load case, dark = high, red = above the limit, gray = not read"))
@@ -192,9 +194,9 @@ def write_customer_report(folder, about=None, out=None):
     facts = [("For", who.get("customer") or "not stated"), ("Metal", f"{m.name}, yields at {num(m.yield_stress, 4)} MPa" if m.yield_stress else m.name), ("Made by", who.get("made_by") or "not stated"),
              ("Loads given by", who.get("loads_from") or '<span class="bad">Nobody is named</span>'), ("How often the loads come", cycles or "not stated")]
     also = [("Heat", "The temperature of the part was not calculated.")] if not p.heat else []
-    skipped = [(a, b + (f" This part should carry {cycles} load cycles, and nothing here says that it does." if a == "Fatigue" and cycles else "")) for a, b in NOT_CHECKED + also]
+    skipped = [(a, b + (f" How often the loads come: {cycles}. Nothing here says that the part carries that." if a == "Fatigue" and cycles else "")) for a, b in NOT_CHECKED + also]
     body = (f'<header><h1>{esc(s["name"])}</h1><p class="dim">Result of {esc(s["created"][:10])}. Every number is calculated, not tested.</p>'
-            f'<div class="verdict {kind}"><b>{"&#10003;" if kind == "pass" else "&#10007;" if kind == "miss" else "?"} {head}</b>{esc(sentence)}</div></header>'
+            f'<div class="verdict {kind}"><b>{"&#10003;" if kind == "pass" else "&#10007;" if kind == "miss" else "?"} {head}</b>{esc(sentence)}{"<br>" + rests if rests else ""}</div></header>'
             + '<div class="tiles">' + "".join(f"<div><b>{esc(a)}</b>{esc(b)}</div>" for a, b in tiles) + "</div>"
             + '<div class="pictures">' + "".join(f'<figure><img src="{d}" alt="{esc(c)}"><figcaption>{esc(c)}</figcaption></figure>' for d, c in shown) + "</div>"
             + table(["", ""], facts) + '<section class="second"><h2>The loads</h2>' + _loads(p) + ("<h2>What the part feels</h2>" + _stresses(s, p) if peak else "")

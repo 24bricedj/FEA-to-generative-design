@@ -107,3 +107,14 @@ def test_a_folder_without_results_is_explained(tmp_path, capsys):
         read_result(tmp_path)
     assert main(["report", str(tmp_path)]) == 2
     assert main(["report", str(result(tmp_path/"r"))]) == 0 and (tmp_path/"r"/"customer.html").exists()
+
+
+def test_the_verdict_itself_says_that_it_rests_on_estimates(tmp_path):
+    """Nobody should have to turn the page for that."""
+    def top(name, **options):
+        text = page(result(tmp_path/name, **options))
+        return text[text.index('class="verdict'):text.index("</header>")]
+    assert "rests on 2 estimates" in top("two") and "rests on 2 estimates" in top("miss", ok=False)
+    assert "rests on 1 estimate," in top("one", about={**ABOUT, "estimates": ["grip 1.5"]})
+    assert "estimate" not in top("none", about={**ABOUT, "estimates": []})
+    assert "no list of estimates" in top("unknown", about=None)
