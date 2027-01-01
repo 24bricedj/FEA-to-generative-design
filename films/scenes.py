@@ -29,6 +29,8 @@ RUNS, OUT, EXAMPLES = CONTENT/"recordings", CONTENT/"shapes", HERE.parents[1]/"e
 RATE, GROW, HOLD, FADE = 30, 285, 90, 16                                  # pictures per second, pictures for the growing and for the finished part: 12.5 s
 LINE = "Calculated, not printed yet"
 GREY, GOLD = (0.62, 0.66, 0.72), (1.0, 0.80, 0.45)
+GT3 = {"gt3_upright": RESULTS/"gt3"/"run2", "gt3_upright_grip18": RESULTS/"gt3_grip18"/"run1"}
+GRIP18 = "Tire grip 1.8 is an estimate. Surface shot peened", "Calculated, not printed yet"
 UPRIGHT = {"y": [[1, 0, 0], [0, 0, -1], [0, 1, 0]],             # which axis of the drawing points up. Rows: x, y (away from the camera), z (up) of the film
            "z": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
            "plate": [[0, -1, 0], [0, 0, -1], [1, 0, 0]]}        # the heated plate: its long side up, the cold bolt at the bottom, its face to the camera
@@ -77,7 +79,7 @@ def skin(vtu, *fields):
 
 def home(run):
     """The results folder of a run. The upright of the race car was no run for a film, so it has its own place."""
-    return RESULTS/"gt3"/"run2" if run == "gt3_upright" else RUNS/run
+    return GT3[run] if run in GT3 else RUNS/run
 
 
 def summary(run):
@@ -159,17 +161,23 @@ def mount_grows():
                 words(LINE, (0.5, 0.155), 44, color=GOLD, row=5)])
 
 
-def gt3_grows():
+def below(lines, size, last):
+    """One line under the picture, or two."""
+    lines = [lines] if isinstance(lines, str) else lines
+    return [words(t, (0.5, 0.155 - 0.027*k), size, 0, last, color=GOLD, row=5 + k) for k, t in enumerate(lines)]
+
+
+def gt3_grows(film="gt3_grows", run="gt3_upright", cases="five", line="Loads rest on estimates. Calculated, not printed yet"):
     """The front upright of a race car: from the solid block to the finished part. Its loads rest on estimates."""
-    folder, (zone, m) = fresh("gt3_grows"), zone_of(EXAMPLES/"gt3_upright.yaml")
-    files, masses = grows(folder, "gt3_upright", "a", zone)
-    X, F, _ = skin(home("gt3_upright")/"part.vtu")
+    folder, (zone, m) = fresh(film), zone_of(EXAMPLES/f"{run}.yaml")
+    files, masses = grows(folder, run, "a", zone)
+    X, F, _ = skin(home(run)/"part.vtu")
     write(folder, "end", X, F)
     p, r = part("upright", m.nodes, "z")
     p["shapes"] = files + ["end.npz"]*HOLD
     note(folder, pictures=GROW + HOLD, scale=0.98/r, look_down=14, turn=swing(-68, 32, GROW + HOLD), zoom=closer(1.12), parts=[p],
-         words=[*counting(masses, summary("gt3_upright")["mass_g"], (0.5, 0.86), 130, row=3), words("race car upright, five load cases", (0.5, 0.79), 44, color=GREY, row=4),
-                words("Loads rest on estimates. Calculated, not printed yet", (0.5, 0.155), 38, color=GOLD, row=5)])
+         words=[*counting(masses, summary(run)["mass_g"], (0.5, 0.86), 130, row=3), words(f"race car upright, {cases} load cases", (0.5, 0.79), 44, color=GREY, row=4),
+                *below(line, 38, GROW + HOLD)])
 
 
 def plate_grows():
@@ -192,6 +200,16 @@ def mount_loads():
 def gt3_loads():
     """The finished upright: cornering, braking, a kerb and steering. The load of the inner wheel is a tenth of that and not shown."""
     loads("gt3_loads", "gt3_upright", "bearing", "z", 160, (75, 150/20e3, 6.5), "Loads rest on estimates. Calculated, not printed yet", scale=1.08, look_down=14, first=-62, last=30, skip=("inner",), small=38, turning={"steering": 900})
+
+
+def gt3_grip18_grows():
+    """The same for the upright that is made for a grip of 1.8."""
+    gt3_grows("gt3_grip18_grows", "gt3_upright_grip18", "six", GRIP18)
+
+
+def gt3_grip18_loads():
+    """Cornering, braking, both at 70% and steering. The kerb and the inner wheel are the small ones here."""
+    loads("gt3_grip18_loads", "gt3_upright_grip18", "bearing", "z", 160, (75, 150/25e3, 6.5), GRIP18, scale=1.08, look_down=14, first=-62, last=30, skip=("inner", "kerb"), small=38, turning={"steering": 900})
 
 
 def loads(film, run, where, stand, top, arrow, line, scale, look_down, first, last, skip=(), small=44, turning={}):          # noqa: B006
@@ -218,7 +236,7 @@ def loads(film, run, where, stand, top, arrow, line, scale, look_down, first, la
     p["shapes"] = shapes
     n = len(shapes)
     note(folder, pictures=n, scale=scale/r, look_down=look_down, turn=swing(first, last, n), parts=[p], arrows=arrows, arrow_thick=arrow[2], bar=True,
-         words=[words(f"{summary(run)['mass_g']:.1f} g", (0.5, 0.86), 130, 0, n, bold=True, row=3), *text, words(line, (0.5, 0.155), small, 0, n, color=GOLD, row=5),
+         words=[words(f"{summary(run)['mass_g']:.1f} g", (0.5, 0.86), 130, 0, n, bold=True, row=3), *text, *below(line, small, n),
                 *[{**w, "to": n} for w in legend(folder, "turbo", "0", f"{top} MPa")]])
 
 
@@ -252,7 +270,7 @@ def brackets():
          words=[*text, words(LINE, (0.5, 0.055), 44, color=GOLD, row=9), *legend(folder, "plasma", "20 °C", "52 °C", line=1745)])
 
 
-FILMS = {f.__name__: f for f in (mount_grows, plate_grows, mount_loads, brackets, gt3_grows, gt3_loads)}
+FILMS = {f.__name__: f for f in (mount_grows, plate_grows, mount_loads, brackets, gt3_grows, gt3_loads, gt3_grip18_grows, gt3_grip18_loads)}
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or FILMS:

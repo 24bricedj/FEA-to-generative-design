@@ -2,7 +2,7 @@
 
 A race car front upright in Scalmalloy, 31 December 2026. **Calculated, not tested, and not for use:** the loads come from Dexter's hand derivation, but many of their inputs are estimates.
 
-**This page is about the part for a tire grip of 1.5 (estimate).** On 31 December, after this result, Dexter set the grip to **1.8 (estimate)** and the surface to **shot peened**, so the limit of 160 MPa stays. This part does not carry a grip of 1.8: it misses with 1.7 already, and a straight line through the numbers below gives about 188 MPa. A new design for 1.8 is job 9.
+**This page is about the part for a tire grip of 1.5 (estimate).** On 31 December, after this result, Dexter set the grip to **1.8 (estimate)** and the surface to **shot peened**, so the limit of 160 MPa stays. This part does not carry a grip of 1.8: it misses with 1.7 already, and a straight line through the numbers below gives about 188 MPa. The design for 1.8 weighs 2642 g and passes with at most 156.7 MPa: [GT3_UPRIGHT_GRIP18.md](GT3_UPRIGHT_GRIP18.md).
 
 ## What failed or is not known
 

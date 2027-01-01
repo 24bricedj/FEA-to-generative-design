@@ -23,6 +23,7 @@ from caldera.problem import Load, load_problem          # noqa: E402
 from caldera.verify import unsettled, verify          # noqa: E402
 
 FILE, RUN, READY = ROOT/"examples"/"gt3_upright.yaml", RESULTS/"gt3"/"run2", RESULTS/"print-ready"
+VERSIONS = {"grip15": (FILE, RUN, READY/"gt3_upright"), "grip18": (ROOT/"examples"/"gt3_upright_grip18.yaml", RESULTS/"gt3_grip18"/"run1", READY/"gt3_upright_grip18")}
 CAR = dict(mass=1250, wheelbase=2.507, track=1.70, height=0.45, front_share=0.42, wheel_radius=0.34, caliper_radius=0.165, grip=1.5, downforce=5300)
 TIRE, DISC, TRAIL, PAD, BOLTS = 0.083, 0.073, 0.030, 0.053, 0.041         # m: tire and disc outboard of the middle of the bore, trail, and the pads in front of and outboard of the caliper bolts
 CHANGES = {"no downforce": dict(downforce=0), "height 0.40 m": dict(height=0.40), "height 0.50 m": dict(height=0.50), "grip 1.3": dict(grip=1.3), "grip 1.7": dict(grip=1.7)}
@@ -82,10 +83,11 @@ def estimates():
         (RESULTS/"gt3"/"estimates.json").write_text(json.dumps(dict(mass_g=part.mass, cases=done), indent=1), encoding="utf-8")
 
 
-def fill_it():
+def fill_it(version="grip15"):
+    file, run, ready = VERSIONS[version]
     from caldera.pipeline import fill
-    new, places, clean = fill(FILE, RUN/"part.stl", READY/"gt3_upright")
-    store.save(READY/"gt3_upright"/"filled.npz", "filled", (None, new, None))
+    new, places, clean = fill(file, run/"part.stl", ready)
+    store.save(ready/"filled.npz", "filled", (None, new, None))
     print(json.dumps(dict(pits=len(places), all_filled=clean, mass_g=new.mass)))
 
 
@@ -145,4 +147,4 @@ def resin():
 
 
 if __name__ == "__main__":
-    dict(estimates=estimates, fill=fill_it, resin=resin)[sys.argv[1]]()
+    dict(estimates=estimates, fill=fill_it, resin=resin)[sys.argv[1]](*sys.argv[2:])
