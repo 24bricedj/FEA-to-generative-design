@@ -25,10 +25,10 @@ from folders import RESULTS, ROOT
 OUT = RESULTS/"gt3"/"queue"
 
 JOBS = [                                                    # name, folder, arguments, exit codes that count as finished, jobs it needs
-    ("gt3_upright", ROOT, ["-m", "caldera", "run", "examples/gt3_upright.yaml", "-o", str(RESULTS/"gt3"/"run1"), "--frames"], (0, 1), []),
+    ("gt3_upright", ROOT, ["-m", "caldera", "run", "examples/gt3_upright.yaml", "-o", str(RESULTS/"gt3"/"run2"), "--frames"], (0, 1), []),
 ]
 
-PROOF = {"gt3_upright": RESULTS/"gt3"/"run1"/"summary.json"}       # name: a file that a job must have written to count, if it may also end with exit 1 (as a crash does)
+PROOF = {"gt3_upright": RESULTS/"gt3"/"run2"/"summary.json"}       # name: a file that a job must have written to count, if it may also end with exit 1 (as a crash does)
 AGAIN = ()                                                  # made again at every start
 
 
