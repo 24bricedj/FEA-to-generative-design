@@ -41,6 +41,8 @@ The solid piston weighs 750 g, so its own inertia is larger: 9.0 kN in the pull.
 | Side force at 15° | 82 MPa, 39% | 53%, without the oil 83% | 136 MPa at 126 °C, 67% | 67 MPa at 273 °C, 89% |
 | *The gas alone* | 89 MPa, 42% | 68%, without the oil 105% | 148 MPa at 126 °C, 73% | 78 MPa at 271 °C, 102% |
 
+For the gas alone the page below says 149 MPa and 106%, from the same mesh. There the pin pushes with a rounded 87.1 kN and the supports carry the small rest. Here it pushes with exactly the force of the gas on the meshed crown.
+
 The place named is the one with the largest share, and not always the one with the most MPa: without the oil the highest stress in firing is 115 MPa at a cooler place. The supports carry at most 270 N, 0.3% of the gas force and 4% of the pull.
 
 **Which case decides: firing, for both pistons, with the oil and without it.** The acceleration makes it milder, because a part of the gas force only moves the piston and never reaches the pin: 64 instead of 68 MPa in the solid piston and 86 instead of 89 MPa in the other one. So the gas alone is the safe way to calculate it, and it is also what happens when the engine turns slowly.
