@@ -16,7 +16,7 @@ about:                                   # for `caldera report`. Nothing is calc
     - "trail of 30 mm, a kerb with 3 times the static wheel load, 900 N·m of steering: assumptions"
     - "all measures of the upright itself"
   load_cycles: not known, thousands in one long race (a guess)
-  made_by: laser printing in Scalmalloy, heat treated
+  made_by: laser printing in Scalmalloy, heat treated, surface shot peened
 geometry: {file: gt3_upright.step, mesh_size: 7}
 material: {name: Scalmalloy, E: 70 GPa, nu: 0.33, density: 2.67 g/cm^3, yield: 475}      # printed, 325 °C / 4 h: materials/README.md. 160 MPa for endless load cycles needs a turned or shot-peened surface
 regions:

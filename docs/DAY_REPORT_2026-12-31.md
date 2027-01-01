@@ -12,7 +12,7 @@ Everything here is calculated, not tested. Jobs 0 to 7B of the master run are do
 
 | Part | Mass | Result | Verdict |
 |---|---|---|---|
-| GT3 upright, loads rest on **estimates** | 2547 g | at most 149.1 of 160 MPa (cornering) | passes |
+| GT3 upright, grip 1.5 (**estimate**), surface to be shot peened | 2547 g | at most 149.1 of 160 MPa (cornering) | passes |
 | The same, pits filled, to print | 2547 g | at most 149.2 of 160 MPa | passes |
 | Solid piston, firing decides | 750 g | 40% of yield with the oil inside, 53% without | checked, no limit set |
 | 505.5 g piston, firing decides | 505.5 g | 72% of yield with the oil inside, **103% without** | **fails without the oil** |
