@@ -684,3 +684,19 @@ wall every reading was up to 1% too low, however fine the ball was.
 **Hint.** For 1: `cos phi = sqrt(1 - (r/L)^2 sin^2 t)`, about `1 - (r/L)^2 sin^2 t/2`. For 3: half of the transfer of a whole axle would need the roll stiffness.
 
 **Where.** `caldera/loads.py`: `piston_loads`, `upright_loads`. Tests: `tests/test_loads.py`.
+
+## 36. A part that is accelerated
+
+**What it does.** A load case can have an `acceleration`. Then every gram of the part pulls the other way, and a piston needs that at the top of its way. The check of a finished part with heat knows this load. The optimizer refuses it, because the load changes with the density.
+
+**Derive.**
+1. A bar with the length l and the density d is held at its top and accelerated upwards with a. How large is the stress at the height z above its lower end? Take 200 mm, 2.7 g/cm^3 and 12,057 m/s^2. What is it at the top, and how long would the bar have to be to reach 145 MPa?
+2. The load of one tet on node i is the integral of `-d a N_i`. How much of the force does each of the 4 corners of a linear tet get? Now the 10 nodes of a quadratic one: `N = L (2L - 1)` at a corner and `4 L_i L_j` at an edge. The mean of `L^2` over a tet is 1/10, and that of `L_i L_j` is 1/20.
+3. Why do the corners get a negative share, and why is that no mistake?
+4. The units: g/mm^3 times mm^3 times m/s^2. By what do you divide to get N?
+5. **For the optimizer, by hand, before anything is built:** the density of an element is `x_e`, its stiffness is `x_e^p K_e`, its load is `x_e` times the full one. Write down the derivative of the compliance `F . u` with respect to `x_e`. Which term is new, and which sign can it have? What happens to `u` in an element with a tiny density, where the load falls like x and the stiffness like x^3?
+6. The pin holds the piston in the pull, so its force is the mass times a. What does that add to the derivative if the pin is a load, and what if it is a support?
+
+**Hint.** For 2: the ten shares add up to 1.
+
+**Where.** `caldera/model.py`: `inertia`. `caldera/problem.py`: `refuse_acceleration`. Tests: `test_gate_a_hanging_bar_carries_its_own_weight`, `test_an_acceleration_and_a_force_that_holds_it_balance`.

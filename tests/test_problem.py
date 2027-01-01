@@ -156,3 +156,10 @@ def test_a_limit_on_overhangs_needs_a_build_direction():
     assert p.constraints.max_overhang == pytest.approx(500) and np.allclose(p.manufacturing.build_direction, [0, 0, -1])
     with pytest.raises(ProblemError, match="max_overhang.*build_direction"):
         load_problem(variant(constraints=limits, manufacturing={}))
+
+
+def test_a_load_case_can_accelerate_the_part():
+    p = load_problem(variant(load_cases={"top": {"acceleration": [0, 0, "-12.057 km/s^2"]}, "both": {"acceleration": ["2 g", 0, 0], "loads": GOOD["load_cases"][next(iter(GOOD["load_cases"]))]}}))
+    assert np.allclose(p.acceleration["top"], [0, 0, -12057]) and p.load_cases["top"] == [] and np.allclose(p.acceleration["both"], [19.6133, 0, 0]) and len(p.load_cases["both"]) >= 1
+    with pytest.raises(ProblemError, match="acceleration is zero"):
+        load_problem(variant(load_cases={"top": {"acceleration": [0, 0, 0]}}))

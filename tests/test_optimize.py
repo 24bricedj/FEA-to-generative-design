@@ -230,3 +230,11 @@ def test_a_limit_on_overhangs_is_kept():
                        manufacturing={"build_direction": "z"}), log=quiet)
     assert area > 40 and b.info["overhang"] <= 1.01*0.5*area
     assert a.info["compliance"]["down"] < b.info["compliance"]["down"] < 1.25*a.info["compliance"]["down"]
+
+
+def test_an_acceleration_is_refused_by_the_optimizer_and_shown_by_the_model():
+    """The load depends on the density then, and its gradient is Dexter's to derive. The whole force is known: mass times acceleration, the other way."""
+    m = model(constraints={"max_stress": 14}, load_cases={"jolt": {"acceleration": [0, 0, "5000 m/s^2"]}})
+    assert np.allclose(m.F.reshape(-1, 3).sum(axis=0), [0, 0, -40*24*4*2.7e-6*5000])
+    with pytest.raises(ProblemError, match="jolt.*acceleration.*derived"):
+        optimize(m, log=quiet)

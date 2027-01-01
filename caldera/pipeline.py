@@ -38,11 +38,11 @@ from .heat import heat_solid_part
 from .heat_check import MORE, HeatCheck, check_heat
 from .mesh import MeshError, boundary_faces
 from .model import EMPTY, build_model, check_targets
-from .optimize import fingerprint, given, optimize
+from .optimize import NO_GRADIENT, fingerprint, given, optimize
 from .overhang import STEEP, hanging, islands, least_support
 from .part import LOOK, PartError, adopt, hollows, make_part, part_size, read_stl, straight_through, thin_cad_wall, wanted_gap, write_stl
 from .pits import fill_pits
-from .problem import ProblemError, load_problem
+from .problem import ProblemError, load_problem, refuse_acceleration
 from .regions import RegionError, as_written
 from .solver import SolveError, installed_memory_gb
 from .surface import Repair
@@ -562,6 +562,7 @@ def _without_heat(problem):
     if problem.heat:
         raise ProblemError("the problem file has a heat block, and the verifier does not know heat. `caldera run` checks the parts that it designs on two meshes with their heat, and does "
                            "not call them verified. To judge this part by its loads alone, take the heat block and the states of the load cases out of the file")
+    refuse_acceleration(problem, "the verifier does not know it")
     return problem
 
 
@@ -639,6 +640,7 @@ def too_large_to_check(model):
 
 
 def _run(problem, out, preview, rounds, say, density=None, frames=False):
+    refuse_acceleration(problem, NO_GRADIENT)
     model, notes = _begin(problem, COARSER if preview else 1.0, say)
     if not preview and any(EMPTY in n for n in model.notes):
         raise ProblemError("a heat flux acts on a surface whose solid layer may be empty, see the note above. A finished part only takes up heat where it has a surface, so it would be judged with "

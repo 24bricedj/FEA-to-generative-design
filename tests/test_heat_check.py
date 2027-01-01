@@ -383,3 +383,40 @@ def test_a_joint_whose_limit_is_read_nowhere_is_named():
     """As in the verifier. Its limit of 5 MPa was missing without a word."""
     c = judged(cooled_pad(5, stress={"exclude": 5, "joints": [{"region": "side", "within": 4, "max_stress": 5}]}))
     assert any("5 MPa near side is not checked" in n for n in c.notes)
+
+
+# ------------------------------------------------------------------------------ a load case that accelerates the part
+def hanging(a, **changes):
+    """A bar of 10 x 10 x 200 mm that is held at its top and accelerated along z. It has one temperature everywhere. Without Poisson's
+    ratio, or the flat end that is held would keep the bar from getting thinner there, and density a length would not be exact."""
+    return heated(*box_mesh((3, 3, 40), (10.0, 10.0, 200.0), 0.15), {"x0": plane("x", 0), "y0": plane("y", 0), "top": plane("z", 200)},
+                  [{"region": "x0", "fix": "x"}, {"region": "y0", "fix": "y"}, {"region": "top", "fix": "z"}],
+                  {"up": {"state": "cold", "acceleration": [0, 0, a]}}, [{"region": "top", "temperature": 20}], {"max_stress": 200, "max_temperature": 150}, material={**METAL, "nu": 0.0}, **changes)
+
+
+def test_gate_a_hanging_bar_carries_its_own_weight():
+    """Held at the top and accelerated upwards with a, every slice carries what is below it: density a length at the top, half of it in the middle, nothing at the lower end."""
+    m, a = hanging("12057 m/s^2"), 12057.0
+    s = heat_check.solve(m.problem, m.nodes, m.tets, m.regions).stress[:, 0]
+    top = 2700*a*0.200/1e6                                                                      # kg/m^3 m/s^2 m = Pa
+    assert np.isclose(top, 6.51, atol=0.01)
+    at = lambda z: s[np.abs(m.nodes[:, 2] - z) < 1e-9]
+    assert np.allclose(at(200), top, rtol=0.01) and np.allclose(s, top*m.nodes[:, 2]/200, atol=0.01*top)
+    c = judged(m)
+    assert 0.97*top < c.peak < 1.01*top and c.bounded                                           # not read within 2 mm of the support
+
+
+def test_an_acceleration_and_a_force_that_holds_it_balance():
+    """The held end feels nothing if a force carries the bar: mass times acceleration. A wrong sign or unit would double the reaction."""
+    m = hanging("-1000 m/s^2")
+    bar = 2700*0.01*0.01*0.2                                                                    # kg
+    F = heat_check.inertia(m.problem, m.nodes, m.tets)[:, 0].reshape(-1, 3)
+    assert np.allclose(F.sum(axis=0), [0, 0, 1000*bar], atol=1e-9)
+    assert np.allclose((F[:, 2]*m.nodes[:, 2]).sum(), 1000*bar*100)                              # it acts in the middle
+
+
+def test_the_verifier_refuses_an_acceleration():
+    """It is frozen and does not know it. Without a word it would judge the part as if the load were not there."""
+    m = hanging("1000 m/s^2")
+    with pytest.raises(ProblemError, match="acceleration.*verifier"):
+        WholePart(m.problem, m.nodes, m.tets, m.regions, m.exclude)
